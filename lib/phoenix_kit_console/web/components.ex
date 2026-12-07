@@ -1,31 +1,19 @@
 defmodule PhoenixKitConsole.Web.Components do
   @moduledoc """
-  Shared pieces of the console's pages: the page frame (the host's user-dashboard layout;
-  bare when `config :phoenix_kit_console, bare_layout: true`, as in this package's tests)
-  and the site state badge.
+  Shared pieces of the console's pages: the page frame (the admin area's live session
+  supplies the layout, menu and breadcrumb; this is only the content's wrapper) and the
+  site state badge.
   """
   use Phoenix.Component
   use Gettext, backend: PhoenixKitConsole.Gettext
-
-  import PhoenixKitWeb.LayoutHelpers, only: [dashboard_assigns: 1]
 
   attr(:parent, :map, required: true, doc: "the LiveView's assigns")
   slot(:inner_block, required: true)
 
   def page(assigns) do
-    if Application.get_env(:phoenix_kit_console, :bare_layout, false) do
-      ~H"""
-      <div id="console-page">{render_slot(@inner_block)}</div>
-      """
-    else
-      assigns = assign(assigns, :layout, dashboard_assigns(assigns.parent))
-
-      ~H"""
-      <PhoenixKitWeb.Layouts.dashboard {@layout}>
-        <div id="console-page">{render_slot(@inner_block)}</div>
-      </PhoenixKitWeb.Layouts.dashboard>
-      """
-    end
+    ~H"""
+    <div id="console-page">{render_slot(@inner_block)}</div>
+    """
   end
 
   attr(:state, :atom, required: true)

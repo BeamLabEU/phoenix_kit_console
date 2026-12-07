@@ -1,6 +1,6 @@
 defmodule PhoenixKitConsole.Web.ConsoleLive do
   @moduledoc """
-  The console (`/dashboard/console`): the sites of an organisation, one site's details, and
+  The console (`/admin/console`): the sites of an organisation, one site's details, and
   the organisation's members. One LiveView, patched by query:
 
     * `?org=<uuid>`: which organisation (default: the first, the personal one)
@@ -79,7 +79,24 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
 
   defp load(%{assigns: %{user: nil}} = socket, _params), do: socket
 
-  defp load(socket, params) do
+  defp load(socket, params), do: socket |> load_view(params) |> put_trail()
+
+  # The admin header's trail: Console, then the page (a site's name, Members).
+  defp put_trail(%{assigns: %{view: :site, site: %{} = site}} = socket),
+    do: trail(socket, site.name)
+
+  defp put_trail(%{assigns: %{view: :members}} = socket), do: trail(socket, gettext("Members"))
+  defp put_trail(socket), do: trail(socket, gettext("Sites"))
+
+  defp trail(socket, title) do
+    assign(socket,
+      page_title: title,
+      page_section: gettext("Console"),
+      page_section_path: Routes.path("/admin/console")
+    )
+  end
+
+  defp load_view(socket, params) do
     user = socket.assigns.user
     orgs = Orgs.list_for_user(user)
 
@@ -259,7 +276,7 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
   defp member_error(:last_owner), do: gettext("An organisation needs at least one owner.")
   defp member_error(_), do: gettext("That didn't work.")
 
-  defp path(query), do: Routes.path("/dashboard/console") <> "?" <> URI.encode_query(query)
+  defp path(query), do: Routes.path("/admin/console") <> "?" <> URI.encode_query(query)
 
   defp org_path(org, extra \\ %{}), do: path(Map.put(extra, "org", org.uuid))
 

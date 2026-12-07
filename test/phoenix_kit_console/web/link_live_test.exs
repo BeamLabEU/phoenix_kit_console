@@ -11,11 +11,11 @@ defmodule PhoenixKitConsole.Web.LinkLiveTest do
   defp sign_in(conn, user),
     do: put_test_scope(conn, fake_scope(user_uuid: user.uuid, email: user.email))
 
-  defp link_path(params), do: "/dashboard/console/link?" <> URI.encode_query(params)
+  defp link_path(params), do: "/admin/console/link?" <> URI.encode_query(params)
 
   test "GET /console/link forwards the query to the approval page", %{conn: conn} do
     conn = get(conn, "/console/link?a=1&b=2")
-    assert redirected_to(conn) == "/dashboard/console/link?a=1&b=2"
+    assert redirected_to(conn) == "/admin/console/link?a=1&b=2"
   end
 
   test "shows the site and its fingerprint, approves into the personal organisation", %{

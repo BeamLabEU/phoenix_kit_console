@@ -1,6 +1,6 @@
 defmodule PhoenixKitConsole.Web.LinkLive do
   @moduledoc """
-  The approval page a site's admin lands on (`/dashboard/console/link`, reached through
+  The approval page a site's admin lands on (`/admin/console/link`, reached through
   `GET /console/link`): which site wants to link, with which key, and into which
   organisation. Only organisations where the person may approve links are offered
   (`Authz` `:approve_link`), and the choice is checked again on submit.
@@ -14,6 +14,7 @@ defmodule PhoenixKitConsole.Web.LinkLive do
 
   import PhoenixKitConsole.Web.Components
 
+  alias PhoenixKit.Utils.Routes
   alias PhoenixKitConsole.{Authz, Linking, Orgs}
 
   @impl true
@@ -23,6 +24,8 @@ defmodule PhoenixKitConsole.Web.LinkLive do
     socket =
       socket
       |> assign(:page_title, gettext("Link a site"))
+      |> assign(:page_section, gettext("Console"))
+      |> assign(:page_section_path, Routes.path("/admin/console"))
       |> assign(:user, user)
 
     socket =

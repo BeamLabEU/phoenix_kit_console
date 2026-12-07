@@ -1,6 +1,6 @@
 defmodule PhoenixKitConsole.Routes do
   @moduledoc """
-  The console's routes that are not user-dashboard pages: the protocol endpoints and the
+  The console's routes that are not admin pages: the protocol endpoints and the
   linking entry point. Returned from `PhoenixKitConsole.route_module/0`.
 
   They live at the **root** (`/console/...`), not under the host's PhoenixKit URL prefix: a

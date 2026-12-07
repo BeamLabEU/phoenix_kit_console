@@ -44,9 +44,6 @@ config :phoenix_kit_console, PhoenixKitConsole.Test.Endpoint,
   url: [host: "console.test"],
   render_errors: [formats: [html: PhoenixKitConsole.Test.Layouts]]
 
-# The pages render bare in tests (no host dashboard layout to wrap them).
-config :phoenix_kit_console, bare_layout: true
-
 config :phoenix, :json_library, Jason
 
 config :logger, level: :warning

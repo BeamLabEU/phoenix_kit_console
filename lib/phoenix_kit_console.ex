@@ -6,8 +6,10 @@ defmodule PhoenixKitConsole do
   be a console). The **site** side lives in core (`PhoenixKit.ConsoleAgent`): a site links
   itself from Settings → Console and checks in on its own clock.
 
-  * Pages for signed-in people (not admins), on the user dashboard: `/dashboard/console`
-    (organisations, sites, members) and `/dashboard/console/link` (approving a site).
+  * Pages in the admin area, behind the `console` permission: `/admin/console`
+    (organisations, sites, members) and `/admin/console/link` (approving a site). On a
+    public console (phoenixkit.eu) the role new accounts get holds `console`, so a customer
+    sees this and nothing else of the admin area.
   * The protocol at the root of the site (`PhoenixKitConsole.Routes`):
     `GET /console/link`, `POST /console/api/v1/link/exchange`,
     `POST /console/api/v1/check-in`, `POST /console/api/v1/unlink`.
@@ -54,7 +56,17 @@ defmodule PhoenixKitConsole do
   def get_config, do: %{enabled: enabled?()}
 
   @impl PhoenixKit.Module
-  def permission_metadata, do: nil
+  def permission_metadata do
+    %{
+      key: module_key(),
+      label: "Console",
+      icon: "hero-signal",
+      description:
+        "Link PhoenixKit sites and see them together: their organisations, sites and members",
+      gettext_backend: PhoenixKitConsole.Gettext,
+      gettext_domain: "default"
+    }
+  end
 
   @impl PhoenixKit.Module
   def migration_module, do: PhoenixKitConsole.Migrations
@@ -72,29 +84,33 @@ defmodule PhoenixKitConsole do
   def css_sources, do: [:phoenix_kit_console]
 
   @impl PhoenixKit.Module
-  def user_dashboard_tabs do
+  def admin_tabs do
     [
       %Tab{
-        id: :dashboard_console,
+        id: :admin_console,
         label: "Console",
         gettext_backend: PhoenixKitConsole.Gettext,
         gettext_domain: "default",
         icon: "hero-signal",
         path: "console",
-        priority: 260,
+        priority: 660,
+        level: :admin,
+        permission: module_key(),
         match: :prefix,
-        group: :main,
+        group: :admin_modules,
         live_view: {PhoenixKitConsole.Web.ConsoleLive, :index}
       },
       %Tab{
-        id: :dashboard_console_link,
+        id: :admin_console_link,
         label: "Link a site",
         gettext_backend: PhoenixKitConsole.Gettext,
         gettext_domain: "default",
         path: "console/link",
-        priority: 261,
+        priority: 661,
+        level: :admin,
+        permission: module_key(),
         visible: false,
-        group: :main,
+        parent: :admin_console,
         live_view: {PhoenixKitConsole.Web.LinkLive, :index}
       }
     ]

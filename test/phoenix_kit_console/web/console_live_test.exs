@@ -12,17 +12,26 @@ defmodule PhoenixKitConsole.Web.ConsoleLiveTest do
 
   test "a first visit creates the personal organisation and shows how to link", %{conn: conn} do
     user = user_fixture()
-    {:ok, _view, html} = live(sign_in(conn, user), "/dashboard/console")
+    {:ok, _view, html} = live(sign_in(conn, user), "/admin/console")
     assert html =~ "No sites yet"
     assert [%Org{type: "personal"}] = Repo.all(Org)
     assert [%Membership{role: "owner"}] = Repo.all(Membership)
+  end
+
+  test "the admin header trail: Console, then the page", %{conn: conn} do
+    user = user_fixture()
+    {:ok, view, _html} = live(sign_in(conn, user), "/admin/console")
+    assigns = :sys.get_state(view.pid).socket.assigns
+    assert assigns.page_section == "Console"
+    assert assigns.page_section_path == "/admin/console"
+    assert assigns.page_title == "Sites"
   end
 
   test "lists a linked site as online and opens its page", %{conn: conn} do
     user = user_fixture()
     s = linked_site(user)
 
-    {:ok, view, html} = live(sign_in(conn, user), "/dashboard/console")
+    {:ok, view, html} = live(sign_in(conn, user), "/admin/console")
     assert html =~ "Shop"
     assert html =~ ~s(data-state="online")
 
@@ -35,7 +44,7 @@ defmodule PhoenixKitConsole.Web.ConsoleLiveTest do
     s = linked_site(user_fixture())
     stranger = user_fixture()
 
-    {:ok, _view, html} = live(sign_in(conn, stranger), "/dashboard/console?site=#{s.site_id}")
+    {:ok, _view, html} = live(sign_in(conn, stranger), "/admin/console?site=#{s.site_id}")
     refute html =~ "site-detail-"
     refute html =~ "Shop"
   end
@@ -46,7 +55,7 @@ defmodule PhoenixKitConsole.Web.ConsoleLiveTest do
     org = Orgs.ensure_personal_org(user)
 
     {:ok, view, _} =
-      live(sign_in(conn, user), "/dashboard/console?org=#{org.uuid}&site=#{s.site_id}")
+      live(sign_in(conn, user), "/admin/console?org=#{org.uuid}&site=#{s.site_id}")
 
     html = view |> element("button", "Revoke link") |> render_click()
     assert html =~ ~s(data-state="unlinked")
@@ -57,7 +66,7 @@ defmodule PhoenixKitConsole.Web.ConsoleLiveTest do
     member = user_fixture()
     org = Orgs.ensure_personal_org(owner)
 
-    {:ok, view, _} = live(sign_in(conn, owner), "/dashboard/console?org=#{org.uuid}&view=members")
+    {:ok, view, _} = live(sign_in(conn, owner), "/admin/console?org=#{org.uuid}&view=members")
 
     html =
       view
@@ -68,7 +77,7 @@ defmodule PhoenixKitConsole.Web.ConsoleLiveTest do
     assert Orgs.role(org.uuid, member.uuid) == "member"
 
     {:ok, _view, html} =
-      live(sign_in(build_conn(), member), "/dashboard/console?org=#{org.uuid}&view=members")
+      live(sign_in(build_conn(), member), "/admin/console?org=#{org.uuid}&view=members")
 
     assert html =~ owner.email
     refute html =~ "console-add-member-form"
@@ -79,7 +88,7 @@ defmodule PhoenixKitConsole.Web.ConsoleLiveTest do
     org = Orgs.ensure_personal_org(owner)
     [%{membership: m}] = Orgs.members(org.uuid)
 
-    {:ok, view, _} = live(sign_in(conn, owner), "/dashboard/console?org=#{org.uuid}&view=members")
+    {:ok, view, _} = live(sign_in(conn, owner), "/admin/console?org=#{org.uuid}&view=members")
 
     html = render_change(view, "change_role", %{"membership" => m.uuid, "role" => "member"})
     assert html =~ "at least one owner"
@@ -142,7 +151,7 @@ defmodule PhoenixKitConsole.Web.ConsoleLiveTest do
         extra: %{"items" => items, "manifest" => manifest, "manifest_hash" => "h"}
       )
 
-    {:ok, _view, html} = live(sign_in(conn, user), "/dashboard/console?site=#{s.site_id}")
+    {:ok, _view, html} = live(sign_in(conn, user), "/admin/console?site=#{s.site_id}")
     assert html =~ "console-item-core-failed_jobs"
     assert html =~ "1 234"
     assert html =~ "&lt;b&gt;3.12&lt;/b&gt;"
@@ -150,7 +159,7 @@ defmodule PhoenixKitConsole.Web.ConsoleLiveTest do
     assert html =~ "Top pages"
     assert html =~ ~s(data-kind="series")
 
-    {:ok, _view, html} = live(sign_in(conn, user), "/dashboard/console")
+    {:ok, _view, html} = live(sign_in(conn, user), "/admin/console")
     assert html =~ ~s(data-attention="warning")
   end
 
@@ -169,7 +178,7 @@ defmodule PhoenixKitConsole.Web.ConsoleLiveTest do
     {200, _} = check_in(s.link_id, s.keys, s.token, token(), extra: %{"items" => items})
 
     # An owner sees business (unlisted) items.
-    {:ok, _view, html} = live(sign_in(conn, user), "/dashboard/console?site=#{s.site_id}")
+    {:ok, _view, html} = live(sign_in(conn, user), "/admin/console?site=#{s.site_id}")
     assert html =~ "console-item-x-big"
     assert html =~ "…"
   end

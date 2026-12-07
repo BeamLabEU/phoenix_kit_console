@@ -7,7 +7,7 @@ end
 defmodule PhoenixKitConsole.Test.Router do
   @moduledoc """
   Minimal router for the test suite: the protocol routes exactly as the host gets them
-  (`PhoenixKitConsole.Routes.generate/1`), and the two dashboard pages at the paths
+  (`PhoenixKitConsole.Routes.generate/1`), and the two admin pages at the paths
   `PhoenixKit.Utils.Routes.path/1` produces on a single-language test site.
   """
 
@@ -28,7 +28,7 @@ defmodule PhoenixKitConsole.Test.Router do
   require RouteMacros
   RouteMacros.console_routes()
 
-  scope "/dashboard", PhoenixKitConsole.Web do
+  scope "/admin", PhoenixKitConsole.Web do
     pipe_through(:browser)
 
     live_session :console_test,
