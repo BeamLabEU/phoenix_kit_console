@@ -122,6 +122,10 @@ defmodule PhoenixKitConsole.Sites do
           set: [status: "unlinked", unlinked_at: now(), updated_at: now()]
         )
 
+        # Unlinked: what the site shared goes at once (the plan's 30-day ceiling is met
+        # trivially); the site row stays as a tombstone.
+        PhoenixKitConsole.Snapshots.delete_for_site(site_uuid)
+
         repo().get(Site, site_uuid)
       end)
 

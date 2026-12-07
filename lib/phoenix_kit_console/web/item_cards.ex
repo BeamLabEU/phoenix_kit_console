@@ -1,0 +1,226 @@
+defmodule PhoenixKitConsole.Web.ItemCards do
+  @moduledoc """
+  Renders a site's shared items by kind (`stat`, `status`, `key_values`, `series`,
+  `table`); anything else as a plain card naming its kind. Everything a site sent is
+  shown as text, never as markup, and every list is cut to a fixed length.
+  """
+  use Phoenix.Component
+  use Gettext, backend: PhoenixKitConsole.Gettext
+
+  attr(:items, :list, required: true)
+
+  def item_cards(assigns) do
+    ~H"""
+    <div id="console-items" class="flex flex-col gap-3">
+      <h3 class="text-lg font-semibold">{gettext("Shared by the site")}</h3>
+      <p :if={@items == []} class="text-sm text-base-content/60">
+        {gettext(
+          "Nothing yet. The site sends only a heartbeat until its admin switches items on, on the site's Settings → Console page."
+        )}
+      </p>
+      <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <.item_card :for={item <- @items} item={item} />
+      </div>
+    </div>
+    """
+  end
+
+  attr(:item, :map, required: true)
+
+  defp item_card(assigns) do
+    ~H"""
+    <div
+      class={["card bg-base-100 border", border(@item.attention)]}
+      id={"console-item-#{slug(@item.key)}"}
+      data-kind={@item.kind}
+    >
+      <div class="card-body p-4 gap-2">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <h4 class="font-semibold text-sm">{@item.title}</h4>
+            <p :if={@item.description} class="text-xs text-base-content/60">{@item.description}</p>
+          </div>
+          <span :if={@item.sensitivity == "business"} class="badge badge-ghost badge-xs">
+            {gettext("business")}
+          </span>
+        </div>
+
+        <p :if={@item.error} class="text-sm text-error">
+          {gettext("The site couldn't collect this:")} {@item.error}
+        </p>
+
+        <.body :if={is_nil(@item.error)} item={@item} />
+
+        <p :if={@item.collected_at} class="text-xs text-base-content/50">
+          {Calendar.strftime(@item.collected_at, "%Y-%m-%d %H:%M UTC")}
+        </p>
+      </div>
+    </div>
+    """
+  end
+
+  attr(:item, :map, required: true)
+
+  defp body(%{item: %{kind: "stat", data: %{"value" => _}}} = assigns) do
+    ~H"""
+    <p class="text-3xl font-bold tabular-nums">
+      {format(@item.data["value"])}<span
+        :if={@item.unit}
+        class="text-base font-normal text-base-content/60"
+      > {@item.unit}</span>
+    </p>
+    """
+  end
+
+  defp body(%{item: %{kind: "status", data: %{"state" => _}}} = assigns) do
+    ~H"""
+    <div class="flex items-center gap-2 text-sm">
+      <span class={["badge badge-sm", state_class(@item.data["state"])]}>
+        {state_label(@item.data["state"])}
+      </span>
+      <span :if={is_binary(@item.data["text"])}>{@item.data["text"]}</span>
+    </div>
+    """
+  end
+
+  defp body(%{item: %{kind: "key_values", data: %{"pairs" => pairs}}} = assigns)
+       when is_list(pairs) do
+    assigns = assign(assigns, :pairs, pairs |> Enum.take(100) |> Enum.filter(&pair?/1))
+
+    ~H"""
+    <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs max-h-64 overflow-auto">
+      <%= for [k, v] <- @pairs do %>
+        <dt class="text-base-content/60">{k}</dt>
+        <dd class="font-mono break-all">{text(v)}</dd>
+      <% end %>
+    </dl>
+    """
+  end
+
+  defp body(%{item: %{kind: "table", data: %{"rows" => rows} = data}} = assigns)
+       when is_list(rows) do
+    assigns =
+      assign(assigns,
+        columns: data |> Map.get("columns") |> list() |> Enum.take(8),
+        rows: rows |> Enum.take(50) |> Enum.filter(&is_list/1)
+      )
+
+    ~H"""
+    <div class="overflow-x-auto max-h-72">
+      <table class="table table-xs">
+        <thead :if={@columns != []}>
+          <tr><th :for={c <- @columns}>{text(c)}</th></tr>
+        </thead>
+        <tbody>
+          <tr :for={row <- @rows}>
+            <td :for={cell <- Enum.take(row, 8)} class="break-all">{text(cell)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    """
+  end
+
+  defp body(%{item: %{kind: "series", data: %{"points" => points}}} = assigns)
+       when is_list(points) do
+    points =
+      points
+      |> Enum.take(-120)
+      |> Enum.filter(&match?([_, v] when is_number(v), &1))
+
+    assigns =
+      assign(assigns,
+        points: points,
+        total: points |> Enum.map(&List.last/1) |> Enum.sum(),
+        bars: bars(points)
+      )
+
+    ~H"""
+    <div class="flex flex-col gap-1">
+      <p class="text-2xl font-bold tabular-nums">
+        {format(@total)}<span :if={@item.unit} class="text-sm font-normal text-base-content/60"> {@item.unit}</span>
+      </p>
+      <svg
+        :if={@bars != []}
+        viewBox={"0 0 #{length(@bars) * 6} 40"}
+        preserveAspectRatio="none"
+        class="w-full h-12 text-primary"
+        role="img"
+        aria-label={@item.title}
+      >
+        <rect
+          :for={{h, i} <- Enum.with_index(@bars)}
+          x={i * 6}
+          y={40 - h}
+          width="5"
+          height={h}
+          fill="currentColor"
+        >
+          <title>{text(Enum.at(@points, i) |> List.first())}: {format(Enum.at(@points, i) |> List.last())}</title>
+        </rect>
+      </svg>
+      <p :if={@points != []} class="text-xs text-base-content/50">
+        {text(@points |> List.first() |> List.first())} – {text(@points |> List.last() |> List.first())}
+      </p>
+    </div>
+    """
+  end
+
+  defp body(assigns) do
+    ~H"""
+    <p class="text-xs text-base-content/60">
+      {gettext("A %{kind} item this console can't show yet.", kind: text(@item.kind))}
+    </p>
+    """
+  end
+
+  @doc false
+  def bars([]), do: []
+
+  def bars(points) do
+    max = points |> Enum.map(&List.last/1) |> Enum.max() |> max(1)
+    Enum.map(points, fn [_, v] -> max(round(v / max * 38), if(v > 0, do: 2, else: 0)) end)
+  end
+
+  defp pair?([k, v]) when is_binary(k) and (is_binary(v) or is_number(v) or is_boolean(v)),
+    do: true
+
+  defp pair?(_), do: false
+
+  defp list(l) when is_list(l), do: l
+  defp list(_), do: []
+
+  defp text(v) when is_binary(v), do: String.slice(v, 0, 200)
+  defp text(v) when is_number(v), do: format(v)
+  defp text(v) when is_boolean(v), do: to_string(v)
+  defp text(nil), do: "—"
+  defp text(_), do: "…"
+
+  defp format(v) when is_integer(v) and abs(v) >= 1000 do
+    v
+    |> Integer.to_string()
+    |> String.reverse()
+    |> String.replace(~r/(\d{3})(?=\d)/, "\\1 ")
+    |> String.reverse()
+  end
+
+  defp format(v) when is_float(v), do: :erlang.float_to_binary(v, decimals: 2)
+  defp format(v) when is_number(v), do: to_string(v)
+  defp format(v), do: text(v)
+
+  defp border("error"), do: "border-error"
+  defp border("warning"), do: "border-warning"
+  defp border(_), do: "border-base-300"
+
+  defp state_class("ok"), do: "badge-success"
+  defp state_class("warning"), do: "badge-warning"
+  defp state_class("error"), do: "badge-error"
+  defp state_class(_), do: "badge-ghost"
+
+  defp state_label("ok"), do: gettext("OK")
+  defp state_label("warning"), do: gettext("Warning")
+  defp state_label("error"), do: gettext("Error")
+  defp state_label(_), do: gettext("Unknown")
+
+  defp slug(key), do: String.replace(key, ~r/[^a-zA-Z0-9_-]/, "-")
+end

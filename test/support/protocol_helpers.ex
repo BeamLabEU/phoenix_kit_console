@@ -106,6 +106,8 @@ defmodule PhoenixKitConsole.ProtocolHelpers do
       "future_field" => "ignored"
     }
 
+    body = Map.merge(body, Keyword.get(opts, :extra, %{}))
+
     signed_post(
       "/console/api/v1/check-in",
       "check_in",

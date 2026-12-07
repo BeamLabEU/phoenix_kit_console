@@ -33,6 +33,8 @@ defmodule PhoenixKitConsole.Schemas.SiteLink do
     field(:last_delay, :integer, default: 60)
     field(:capabilities, :map, default: %{})
     field(:site_info, :map, default: %{})
+    field(:manifest, {:array, :map}, default: [])
+    field(:manifest_hash, :string)
     field(:activated_at, :utc_datetime)
     field(:revoked_at, :utc_datetime)
 

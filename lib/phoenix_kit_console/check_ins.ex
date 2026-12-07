@@ -28,7 +28,7 @@ defmodule PhoenixKitConsole.CheckIns do
   import Ecto.Query
 
   alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
-  alias PhoenixKitConsole.{Events, Nonces}
+  alias PhoenixKitConsole.{Events, Nonces, Snapshots}
   alias PhoenixKitConsole.Schemas.{Site, SiteLink}
 
   @default_delay 60
@@ -190,14 +190,17 @@ defmodule PhoenixKitConsole.CheckIns do
     |> seen(body, ip)
     |> repo().update!()
     |> touch_site("active", body)
+    |> Snapshots.store(body)
   end
 
+  # A resent check-in: its items are stored again (an upsert, so idempotent).
   defp apply_verdict(link, :retry, _hp, _hn, body, ip) do
     link
     |> Ecto.Changeset.change()
     |> seen(body, ip)
     |> repo().update!()
     |> touch_site("active", body)
+    |> Snapshots.store(body)
   end
 
   defp apply_verdict(link, :fork, _hp, _hn, _body, ip) do
@@ -290,16 +293,19 @@ defmodule PhoenixKitConsole.CheckIns do
     end
   end
 
-  defp answer(verdict, _link) when verdict in [:activate, :rotate, :retry, :adopt] do
+  defp answer(verdict, link) when verdict in [:activate, :rotate, :retry, :adopt] do
     {200,
      %{
        "status" => "ok",
        "ack" => true,
        "next_delay" => default_delay(),
-       "capabilities" => %{},
+       "capabilities" => %{"items" => 1},
        "directives" => %{},
        "services" => %{}
-     }}
+     }
+     |> then(fn reply ->
+       if link.manifest_hash, do: Map.put(reply, "manifest_ack", link.manifest_hash), else: reply
+     end)}
   end
 
   defp answer(verdict, _link) when verdict in [:fork, :forked],

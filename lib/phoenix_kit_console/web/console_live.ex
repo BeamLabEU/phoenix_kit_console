@@ -17,11 +17,12 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
   use Gettext, backend: PhoenixKitConsole.Gettext
 
   import PhoenixKitConsole.Web.Components
+  import PhoenixKitConsole.Web.ItemCards
 
   alias PhoenixKit.ConsoleAgent.Crypto
   alias PhoenixKit.PubSub.Manager
   alias PhoenixKit.Utils.Routes
-  alias PhoenixKitConsole.{Authz, Events, Orgs, Sites}
+  alias PhoenixKitConsole.{Authz, Events, Items, Orgs, Sites}
   alias PhoenixKitConsole.Schemas.Membership
 
   @tick_ms 30_000
@@ -272,7 +273,12 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
           <% :sites -> %>
             <.sites_list sites={@sites} org={@org} />
           <% :site -> %>
-            <.site_detail site={@site} org={@org} can_manage={can?(assigns, :manage_sites)} />
+            <.site_detail
+              site={@site}
+              org={@org}
+              can_manage={can?(assigns, :manage_sites)}
+              business={can?(assigns, :view_business)}
+            />
           <% :members -> %>
             <.members_list
               members={@members}
@@ -334,7 +340,22 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
                 </.link>
                 <div class="text-xs text-base-content/60 break-all">{site.url}</div>
               </td>
-              <td><.state_badge state={Sites.state(site)} /></td>
+              <td>
+                <div class="flex gap-1 flex-wrap items-center">
+                  <.state_badge state={Sites.state(site)} />
+                  <span
+                    :if={Items.attention(site)}
+                    class={[
+                      "badge badge-sm badge-outline",
+                      Items.attention(site) == "error" && "badge-error",
+                      Items.attention(site) == "warning" && "badge-warning"
+                    ]}
+                    data-attention={Items.attention(site)}
+                  >
+                    {gettext("Needs attention")}
+                  </span>
+                </div>
+              </td>
               <td class="text-sm">{when_text(site.last_seen_at)}</td>
               <td class="text-sm">{site.phoenix_kit_version || "—"}</td>
             </tr>
@@ -348,9 +369,16 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
   attr(:site, :map, required: true)
   attr(:org, :map, required: true)
   attr(:can_manage, :boolean, required: true)
+  attr(:business, :boolean, default: false)
 
   defp site_detail(assigns) do
-    assigns = assign(assigns, :link, Sites.current_link(assigns.site))
+    link = Sites.current_link(assigns.site)
+
+    assigns =
+      assign(assigns,
+        link: link,
+        items: Items.for_site(assigns.site, link, business: assigns.business)
+      )
 
     ~H"""
     <div class="flex flex-col gap-4" id={"site-detail-#{@site.uuid}"}>
@@ -387,6 +415,8 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
           </dl>
         </div>
       </div>
+
+      <.item_cards items={@items} />
 
       <div :if={@can_manage and @site.status != "unlinked"} class="flex gap-2 flex-wrap">
         <button

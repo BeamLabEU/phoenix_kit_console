@@ -12,6 +12,9 @@ defmodule PhoenixKitConsole.Authz do
   | `:approve_link` (link a site into the organisation) | ✓ | ✓ | |
   | `:manage_sites` (revoke a link, accept a restored installation) | ✓ | | |
   | `:manage_members` | ✓ | | |
+  | `:view_business` (items a site marks business: revenue, user counts) | ✓ | ✓ | |
+
+  A member sees a site's operational items only (versions, migrations, jobs, uptime).
 
   `actor` is a user (`%{uuid: …}`); `resource` an organisation or a site (by its
   `org_uuid`). The role is read from the database on every call, never cached.
@@ -21,8 +24,8 @@ defmodule PhoenixKitConsole.Authz do
   alias PhoenixKitConsole.Schemas.{Org, Site}
 
   @grants %{
-    "owner" => [:view, :approve_link, :manage_sites, :manage_members],
-    "admin" => [:view, :approve_link],
+    "owner" => [:view, :approve_link, :manage_sites, :manage_members, :view_business],
+    "admin" => [:view, :approve_link, :view_business],
     "member" => [:view]
   }
 

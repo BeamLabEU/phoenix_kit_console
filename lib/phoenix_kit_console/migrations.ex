@@ -13,6 +13,10 @@ defmodule PhoenixKitConsole.Migrations do
     * `1`: organisations, memberships, sites, site links, link requests, nonces and org
       services and the console's own signing key (`phoenix_kit_console_*`), UUIDv7
       primary keys
+    * `2`: what sites share (phase 2): `manifest` / `manifest_hash` on site links,
+      `attention` on sites, and `phoenix_kit_console_snapshots`, the latest value of each
+      item per site (`encoding` says how `body` is stored: `json`, or `enc:v1` for items
+      that carry personal data)
 
   Every statement is schema-qualified with the prefix, index names are bare, and existence
   checks are anchored to the target schema.
@@ -23,7 +27,7 @@ defmodule PhoenixKitConsole.Migrations do
   alias PhoenixKit.Migrations.Postgres.Helpers
 
   @initial_version 1
-  @current_version 1
+  @current_version 2
   @default_prefix "public"
   @version_table "phoenix_kit_console_orgs"
 
@@ -214,6 +218,50 @@ defmodule PhoenixKitConsole.Migrations do
     ]
   end
 
+  @doc false
+  # V2 (phase 2): what sites share. The manifest of a link's enabled items, the latest
+  # snapshot of each item per site, and a site's attention (the worst of its items).
+  def up_v2_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+    id = Helpers.uuid_v7_call(prefix)
+
+    [
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS manifest jsonb NOT NULL DEFAULT '[]'::jsonb",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS manifest_hash varchar(64)",
+      "ALTER TABLE #{p}phoenix_kit_console_sites ADD COLUMN IF NOT EXISTS attention varchar(10)",
+      """
+      CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_console_snapshots (
+        uuid uuid PRIMARY KEY DEFAULT #{id},
+        site_uuid uuid NOT NULL REFERENCES #{p}phoenix_kit_console_sites(uuid) ON DELETE CASCADE,
+        item_key varchar(120) NOT NULL,
+        kind varchar(20) NOT NULL,
+        encoding varchar(16) NOT NULL DEFAULT 'json',
+        body text,
+        attention varchar(10),
+        error text,
+        collected_at timestamp(0) without time zone,
+        inserted_at timestamp(0) without time zone NOT NULL DEFAULT now(),
+        updated_at timestamp(0) without time zone NOT NULL DEFAULT now()
+      )
+      """,
+      "CREATE UNIQUE INDEX IF NOT EXISTS phoenix_kit_console_snapshots_site_item_index ON #{p}phoenix_kit_console_snapshots (site_uuid, item_key)"
+    ]
+  end
+
+  @doc false
+  def down_v2_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+
+    [
+      "DROP TABLE IF EXISTS #{p}phoenix_kit_console_snapshots",
+      "ALTER TABLE #{p}phoenix_kit_console_sites DROP COLUMN IF EXISTS attention",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links DROP COLUMN IF EXISTS manifest_hash",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links DROP COLUMN IF EXISTS manifest"
+    ]
+  end
+
   defp up_v1(prefix) do
     Helpers.ensure_uuid_v7_function(prefix)
     Enum.each(up_v1_statements(prefix), &execute/1)
@@ -241,6 +289,8 @@ defmodule PhoenixKitConsole.Migrations do
 
   defp apply_step(:up, 1, prefix), do: up_v1(prefix)
   defp apply_step(:down, 1, prefix), do: down_v1(prefix)
+  defp apply_step(:up, 2, prefix), do: Enum.each(up_v2_statements(prefix), &execute/1)
+  defp apply_step(:down, 2, prefix), do: Enum.each(down_v2_statements(prefix), &execute/1)
 
   defp apply_step(direction, version, _prefix) do
     raise ArgumentError,

@@ -1,7 +1,7 @@
 defmodule PhoenixKitConsole.Web.ConsoleLiveTest do
   use PhoenixKitConsole.LiveCase, async: false
 
-  import PhoenixKitConsole.ProtocolHelpers, only: [linked_site: 1]
+  import PhoenixKitConsole.ProtocolHelpers, only: [linked_site: 1, check_in: 5, token: 0]
 
   alias PhoenixKitConsole.Orgs
   alias PhoenixKitConsole.Schemas.{Membership, Org}
@@ -84,5 +84,73 @@ defmodule PhoenixKitConsole.Web.ConsoleLiveTest do
     html = render_change(view, "change_role", %{"membership" => m.uuid, "role" => "member"})
     assert html =~ "at least one owner"
     assert Orgs.role(org.uuid, owner.uuid) == "owner"
+  end
+
+  test "the site page shows shared items by kind, text only", %{conn: conn} do
+    user = user_fixture()
+    s = linked_site(user)
+
+    manifest = [
+      %{
+        "key" => "core.failed_jobs",
+        "kind" => "stat",
+        "title" => "Failed jobs",
+        "sensitivity" => "ops"
+      },
+      %{
+        "key" => "core.versions",
+        "kind" => "key_values",
+        "title" => "Versions",
+        "sensitivity" => "ops"
+      },
+      %{
+        "key" => "wa.top",
+        "kind" => "table",
+        "title" => "Top pages",
+        "sensitivity" => "business"
+      },
+      %{
+        "key" => "wa.visits",
+        "kind" => "series",
+        "title" => "Visits",
+        "sensitivity" => "business"
+      }
+    ]
+
+    items = %{
+      "core.failed_jobs" => %{
+        "kind" => "stat",
+        "data" => %{"value" => 1234},
+        "attention" => "warning"
+      },
+      "core.versions" => %{
+        "kind" => "key_values",
+        "data" => %{"pairs" => [["PhoenixKit", "<b>3.12</b>"]]}
+      },
+      "wa.top" => %{
+        "kind" => "table",
+        "data" => %{"columns" => ["Page", "Views"], "rows" => [["/", 7]]}
+      },
+      "wa.visits" => %{
+        "kind" => "series",
+        "data" => %{"points" => [["2026-12-01", 3], ["2026-12-02", 5]]}
+      }
+    }
+
+    {200, _} =
+      check_in(s.link_id, s.keys, s.token, token(),
+        extra: %{"items" => items, "manifest" => manifest, "manifest_hash" => "h"}
+      )
+
+    {:ok, _view, html} = live(sign_in(conn, user), "/dashboard/console?site=#{s.site_id}")
+    assert html =~ "console-item-core-failed_jobs"
+    assert html =~ "1 234"
+    assert html =~ "&lt;b&gt;3.12&lt;/b&gt;"
+    refute html =~ "<b>3.12</b>"
+    assert html =~ "Top pages"
+    assert html =~ ~s(data-kind="series")
+
+    {:ok, _view, html} = live(sign_in(conn, user), "/dashboard/console")
+    assert html =~ ~s(data-attention="warning")
   end
 end
