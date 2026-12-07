@@ -271,7 +271,7 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
 
         <%= case @view do %>
           <% :sites -> %>
-            <.sites_list sites={@sites} org={@org} />
+            <.sites_list sites={@sites} org={@org} business={can?(assigns, :view_business)} />
           <% :site -> %>
             <.site_detail
               site={@site}
@@ -308,6 +308,7 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
 
   attr(:sites, :list, required: true)
   attr(:org, :map, required: true)
+  attr(:business, :boolean, default: false)
 
   defp sites_list(assigns) do
     ~H"""
@@ -344,13 +345,13 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
                 <div class="flex gap-1 flex-wrap items-center">
                   <.state_badge state={Sites.state(site)} />
                   <span
-                    :if={Items.attention(site)}
+                    :for={attention <- List.wrap(Items.attention(site, business: @business))}
                     class={[
                       "badge badge-sm badge-outline",
-                      Items.attention(site) == "error" && "badge-error",
-                      Items.attention(site) == "warning" && "badge-warning"
+                      attention == "error" && "badge-error",
+                      attention == "warning" && "badge-warning"
                     ]}
-                    data-attention={Items.attention(site)}
+                    data-attention={attention}
                   >
                     {gettext("Needs attention")}
                   </span>

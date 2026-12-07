@@ -27,10 +27,15 @@ defmodule PhoenixKitConsole.Items do
     |> Enum.sort_by(&{Map.get(order, &1.key, 10_000), &1.key})
   end
 
-  @doc "How many items of `site` need attention (`warning` or `error`), for the site list."
-  @spec attention(Site.t()) :: String.t() | nil
-  def attention(%Site{attention: a}) when a in ["warning", "error"], do: a
-  def attention(_), do: nil
+  @doc """
+  Whether `site` needs attention (`"warning"` or `"error"`), for the site list: from all its
+  items with `business: true`, from its operational items only otherwise.
+  """
+  @spec attention(Site.t(), keyword()) :: String.t() | nil
+  def attention(%Site{} = site, opts \\ []) do
+    a = if Keyword.get(opts, :business, false), do: site.attention, else: site.ops_attention
+    if a in ["warning", "error"], do: a
+  end
 
   defp manifest(%SiteLink{manifest: m}) when is_list(m), do: Enum.filter(m, &is_binary(&1["key"]))
   defp manifest(_), do: []
@@ -51,7 +56,7 @@ defmodule PhoenixKitConsole.Items do
       description: meta["description"],
       unit: meta["unit"],
       source: meta["source"],
-      sensitivity: if(meta["sensitivity"] == "ops", do: "ops", else: "business"),
+      sensitivity: if(snapshot.sensitivity == "ops", do: "ops", else: "business"),
       attention: snapshot.attention,
       error: snapshot.error,
       collected_at: snapshot.collected_at,

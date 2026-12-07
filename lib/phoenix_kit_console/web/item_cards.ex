@@ -7,6 +7,9 @@ defmodule PhoenixKitConsole.Web.ItemCards do
   use Phoenix.Component
   use Gettext, backend: PhoenixKitConsole.Gettext
 
+  # Larger numbers (a site can send a 300-digit one) show as "…" and are left out of charts.
+  @max_number 1.0e15
+
   attr(:items, :list, required: true)
 
   def item_cards(assigns) do
@@ -78,7 +81,7 @@ defmodule PhoenixKitConsole.Web.ItemCards do
       <span class={["badge badge-sm", state_class(@item.data["state"])]}>
         {state_label(@item.data["state"])}
       </span>
-      <span :if={is_binary(@item.data["text"])}>{@item.data["text"]}</span>
+      <span :if={is_binary(@item.data["text"])}>{text(@item.data["text"])}</span>
     </div>
     """
   end
@@ -90,7 +93,7 @@ defmodule PhoenixKitConsole.Web.ItemCards do
     ~H"""
     <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs max-h-64 overflow-auto">
       <%= for [k, v] <- @pairs do %>
-        <dt class="text-base-content/60">{k}</dt>
+        <dt class="text-base-content/60">{text(k)}</dt>
         <dd class="font-mono break-all">{text(v)}</dd>
       <% end %>
     </dl>
@@ -126,7 +129,7 @@ defmodule PhoenixKitConsole.Web.ItemCards do
     points =
       points
       |> Enum.take(-120)
-      |> Enum.filter(&match?([_, v] when is_number(v), &1))
+      |> Enum.filter(&match?([_, v] when is_number(v) and abs(v) <= @max_number, &1))
 
     assigns =
       assign(assigns,
@@ -175,11 +178,16 @@ defmodule PhoenixKitConsole.Web.ItemCards do
   end
 
   @doc false
+  # Bar heights 0–38 for the SVG; negative values draw as 0. Values are bounded by
+  # @max_number before they get here, so nothing overflows.
   def bars([]), do: []
 
   def bars(points) do
     max = points |> Enum.map(&List.last/1) |> Enum.max() |> max(1)
-    Enum.map(points, fn [_, v] -> max(round(v / max * 38), if(v > 0, do: 2, else: 0)) end)
+
+    Enum.map(points, fn [_, v] ->
+      if v > 0, do: max(round(v / max * 38), 2), else: 0
+    end)
   end
 
   defp pair?([k, v]) when is_binary(k) and (is_binary(v) or is_number(v) or is_boolean(v)),
@@ -195,6 +203,8 @@ defmodule PhoenixKitConsole.Web.ItemCards do
   defp text(v) when is_boolean(v), do: to_string(v)
   defp text(nil), do: "—"
   defp text(_), do: "…"
+
+  defp format(v) when is_number(v) and abs(v) > @max_number, do: "…"
 
   defp format(v) when is_integer(v) and abs(v) >= 1000 do
     v

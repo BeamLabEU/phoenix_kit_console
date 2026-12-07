@@ -19,6 +19,7 @@ defmodule PhoenixKitConsole.Schemas.Snapshot do
     field(:encoding, :string, default: "json")
     field(:body, :string, redact: true)
     field(:attention, :string)
+    field(:sensitivity, :string, default: "business")
     field(:error, :string)
     field(:collected_at, :utc_datetime)
 

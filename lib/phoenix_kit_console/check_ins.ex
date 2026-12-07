@@ -108,17 +108,29 @@ defmodule PhoenixKitConsole.CheckIns do
   end
 
   defp decide(link_uuid, presented, next, body, ip) do
-    {:ok, {verdict, link}} =
+    result =
       repo().transaction(fn ->
-        link = repo().one!(from(l in SiteLink, where: l.uuid == ^link_uuid, lock: "FOR UPDATE"))
-        hp = if presented == "", do: nil, else: Crypto.hash(presented)
-        hn = Crypto.hash(next)
-        verdict = verdict(link, hp, hn)
-        {verdict, apply_verdict(link, verdict, hp, hn, body, ip)}
+        case repo().one(from(l in SiteLink, where: l.uuid == ^link_uuid, lock: "FOR UPDATE")) do
+          # Deleted by the pending-link sweep between the lookup and the lock.
+          nil ->
+            repo().rollback(:unknown_link)
+
+          link ->
+            hp = if presented == "", do: nil, else: Crypto.hash(presented)
+            hn = Crypto.hash(next)
+            verdict = verdict(link, hp, hn)
+            {verdict, apply_verdict(link, verdict, hp, hn, body, ip)}
+        end
       end)
 
-    announce(verdict, link)
-    answer(verdict, link)
+    case result do
+      {:ok, {verdict, link}} ->
+        announce(verdict, link)
+        answer(verdict, link)
+
+      {:error, reason} ->
+        error(reason)
+    end
   end
 
   @doc false
@@ -250,7 +262,7 @@ defmodule PhoenixKitConsole.CheckIns do
     site
     |> Map.take(["url", "name", "phoenix_kit_version"])
     |> Map.filter(fn {_k, v} -> is_binary(v) end)
-    |> Map.new(fn {k, v} -> {k, String.slice(v, 0, 200)} end)
+    |> Map.new(fn {k, v} -> {k, Snapshots.clean(v, 200)} end)
   end
 
   defp site_info(_), do: %{}
@@ -259,8 +271,11 @@ defmodule PhoenixKitConsole.CheckIns do
   defp map_or_empty(_), do: %{}
 
   defp touch_site(link, status, body) do
-    version = get_in(body, ["site", "phoenix_kit_version"])
-    version = if is_binary(version), do: String.slice(version, 0, 40)
+    version =
+      case body["site"] do
+        %{"phoenix_kit_version" => v} when is_binary(v) -> Snapshots.clean(v, 40)
+        _ -> nil
+      end
 
     repo().update_all(from(s in Site, where: s.uuid == ^link.site_uuid),
       set: [status: status, last_seen_at: now(), phoenix_kit_version: version, updated_at: now()]

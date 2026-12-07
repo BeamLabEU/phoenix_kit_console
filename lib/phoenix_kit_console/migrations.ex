@@ -14,7 +14,7 @@ defmodule PhoenixKitConsole.Migrations do
       services and the console's own signing key (`phoenix_kit_console_*`), UUIDv7
       primary keys
     * `2`: what sites share (phase 2): `manifest` / `manifest_hash` on site links,
-      `attention` on sites, and `phoenix_kit_console_snapshots`, the latest value of each
+      `attention` and `ops_attention` on sites, and `phoenix_kit_console_snapshots`, the latest value of each
       item per site (`encoding` says how `body` is stored: `json`, or `enc:v1` for items
       that carry personal data)
 
@@ -230,6 +230,7 @@ defmodule PhoenixKitConsole.Migrations do
       "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS manifest jsonb NOT NULL DEFAULT '[]'::jsonb",
       "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS manifest_hash varchar(64)",
       "ALTER TABLE #{p}phoenix_kit_console_sites ADD COLUMN IF NOT EXISTS attention varchar(10)",
+      "ALTER TABLE #{p}phoenix_kit_console_sites ADD COLUMN IF NOT EXISTS ops_attention varchar(10)",
       """
       CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_console_snapshots (
         uuid uuid PRIMARY KEY DEFAULT #{id},
@@ -239,12 +240,15 @@ defmodule PhoenixKitConsole.Migrations do
         encoding varchar(16) NOT NULL DEFAULT 'json',
         body text,
         attention varchar(10),
+        sensitivity varchar(10) NOT NULL DEFAULT 'business',
         error text,
         collected_at timestamp(0) without time zone,
         inserted_at timestamp(0) without time zone NOT NULL DEFAULT now(),
         updated_at timestamp(0) without time zone NOT NULL DEFAULT now()
       )
       """,
+      # For a database that ran this version before the column was added to it (dev boxes).
+      "ALTER TABLE #{p}phoenix_kit_console_snapshots ADD COLUMN IF NOT EXISTS sensitivity varchar(10) NOT NULL DEFAULT 'business'",
       "CREATE UNIQUE INDEX IF NOT EXISTS phoenix_kit_console_snapshots_site_item_index ON #{p}phoenix_kit_console_snapshots (site_uuid, item_key)"
     ]
   end
@@ -256,6 +260,7 @@ defmodule PhoenixKitConsole.Migrations do
 
     [
       "DROP TABLE IF EXISTS #{p}phoenix_kit_console_snapshots",
+      "ALTER TABLE #{p}phoenix_kit_console_sites DROP COLUMN IF EXISTS ops_attention",
       "ALTER TABLE #{p}phoenix_kit_console_sites DROP COLUMN IF EXISTS attention",
       "ALTER TABLE #{p}phoenix_kit_console_site_links DROP COLUMN IF EXISTS manifest_hash",
       "ALTER TABLE #{p}phoenix_kit_console_site_links DROP COLUMN IF EXISTS manifest"

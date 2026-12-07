@@ -7,15 +7,20 @@ defmodule PhoenixKitConsole.Snapshots do
     * `manifest` (when sent): stored on the link with its hash; the reply acknowledges the
       hash (`manifest_ack`) so the site stops sending it
     * `items`: each upserted as the site's latest snapshot; a tombstone deletes it
-    * the site's `attention` becomes the worst attention of its snapshots
+    * the site's `attention` becomes the worst attention of its snapshots, `ops_attention`
+      the worst of its operational ones (what a member may see)
 
-  Bounded: at most #{100} items and #{200} manifest entries a check-in, a key at most 120
-  characters, a body at most 64 KB. Unknown kinds are stored as they came (the page shows
+  Bounded: at most #{100} items and #{200} manifest entries a check-in, at most #{200} items
+  kept per site (a new key past that is dropped), a key at most 120 characters, a body at most
+  64 KB; NUL characters (which PostgreSQL text refuses) are removed from every string kept
+  outside the JSON body. Unknown kinds are stored as they came (the page shows
   a plain card); nothing is rendered through code the site supplies.
 
-  Items the manifest marks `personal_data` are always stored encrypted (`enc:v1`); others
-  plainly unless `config :phoenix_kit_console, encrypt_snapshots: true` (the operator's
-  choice).
+  Items the manifest marks `personal_data` are always stored encrypted (`enc:v1`); when the
+  console has no encryption key such an item is not stored at all (its card says so). Others
+  are stored plainly unless `config :phoenix_kit_console, encrypt_snapshots: true` (the
+  operator's choice). Whether an item is personal is read from the stored manifest, so a site
+  that later sends a manifest saying otherwise changes it only from then on.
   """
 
   import Ecto.Query
@@ -25,6 +30,7 @@ defmodule PhoenixKitConsole.Snapshots do
 
   @max_items 100
   @max_manifest 200
+  @max_per_site 200
   @max_body 64 * 1024
   @attention_rank %{"ok" => 0, "warning" => 1, "error" => 2}
 
@@ -36,11 +42,29 @@ defmodule PhoenixKitConsole.Snapshots do
   def store(%SiteLink{} = link, %{} = body) do
     link = store_manifest(link, body)
     personal = personal_keys(link.manifest)
+    ops = ops_keys(link.manifest)
+    known = MapSet.new(keys_of(link.site_uuid))
+    {tombstones, values} = body |> Map.get("items") |> items()
 
-    body
-    |> Map.get("items")
-    |> items()
-    |> Enum.each(fn {key, item} -> store_item(link.site_uuid, key, item, key in personal) end)
+    # Tombstones first and outside the cap: the site forgets one only once it is acknowledged.
+    Enum.each(tombstones, fn {key, _} -> delete_item(link.site_uuid, key) end)
+    known = Enum.reduce(tombstones, known, fn {key, _}, acc -> MapSet.delete(acc, key) end)
+
+    Enum.reduce(values, MapSet.size(known), fn {key, item}, count ->
+      new? = not MapSet.member?(known, key)
+
+      if new? and count >= @max_per_site do
+        count
+      else
+        meta = %{
+          personal?: key in personal,
+          sensitivity: if(key in ops, do: "ops", else: "business")
+        }
+
+        store_item(link.site_uuid, key, item, meta)
+        if new?, do: count + 1, else: count
+      end
+    end)
 
     refresh_attention(link.site_uuid)
     link
@@ -55,7 +79,7 @@ defmodule PhoenixKitConsole.Snapshots do
       |> Enum.map(&sanitize_entry/1)
 
     link
-    |> Ecto.Changeset.change(manifest: entries, manifest_hash: hash)
+    |> Ecto.Changeset.change(manifest: entries, manifest_hash: clean(hash, 64))
     |> repo().update!()
   end
 
@@ -67,7 +91,7 @@ defmodule PhoenixKitConsole.Snapshots do
     entry
     |> Map.take(@entry_fields)
     |> Map.new(fn
-      {k, v} when is_binary(v) -> {k, String.slice(v, 0, 300)}
+      {k, v} when is_binary(v) -> {k, clean(v, 300)}
       {k, v} when is_boolean(v) -> {k, v}
       {k, _} -> {k, nil}
     end)
@@ -77,25 +101,35 @@ defmodule PhoenixKitConsole.Snapshots do
     for %{"key" => key, "personal_data" => true} <- manifest || [], do: key
   end
 
-  defp items(%{} = items) do
-    items
-    |> Enum.filter(fn {k, v} -> is_binary(k) and byte_size(k) <= 120 and is_map(v) end)
-    |> Enum.take(@max_items)
+  defp ops_keys(manifest) do
+    for %{"key" => key, "sensitivity" => "ops"} <- manifest || [], do: key
   end
 
-  defp items(_), do: []
+  # `{tombstones, values}`, each bounded.
+  defp items(%{} = items) do
+    {tombstones, values} =
+      items
+      |> Enum.filter(fn {k, v} ->
+        is_binary(k) and byte_size(k) <= 120 and not String.contains?(k, <<0>>) and is_map(v)
+      end)
+      |> Enum.split_with(fn {_k, v} -> Map.get(v, "tombstone") == true end)
 
-  defp store_item(site_uuid, key, %{"tombstone" => true}, _personal?) do
+    {Enum.take(tombstones, @max_manifest), Enum.take(values, @max_items)}
+  end
+
+  defp items(_), do: {[], []}
+
+  defp delete_item(site_uuid, key) do
     repo().delete_all(
       from(s in Snapshot, where: s.site_uuid == ^site_uuid and s.item_key == ^key)
     )
   end
 
-  defp store_item(site_uuid, key, item, personal?) do
+  defp store_item(site_uuid, key, item, %{personal?: personal?, sensitivity: sensitivity}) do
     json = Jason.encode!(item)
 
-    if byte_size(json) <= @max_body do
-      {encoding, body} = encode(json, personal?)
+    with true <- byte_size(json) <= @max_body,
+         {encoding, body, error} <- encode(json, personal?) do
       now = DateTime.utc_now() |> DateTime.truncate(:second)
 
       repo().insert!(
@@ -106,28 +140,48 @@ defmodule PhoenixKitConsole.Snapshots do
           encoding: encoding,
           body: body,
           attention: attention(item["attention"]),
-          error: text(item["error"], 200),
+          sensitivity: sensitivity,
+          error: error || text(item["error"], 200),
           collected_at: collected_at(item["at"]),
           inserted_at: now,
           updated_at: now
         },
         on_conflict:
-          {:replace, [:kind, :encoding, :body, :attention, :error, :collected_at, :updated_at]},
+          {:replace,
+           [:kind, :encoding, :body, :attention, :sensitivity, :error, :collected_at, :updated_at]},
         conflict_target: [:site_uuid, :item_key]
       )
     end
   end
 
+  # `{encoding, body, error}`. Personal data never falls back to plain text: without an
+  # encryption key it isn't stored, and the card says why. Other items asked to be encrypted
+  # by the operator's setting do fall back, as the rest of PhoenixKit does.
   defp encode(json, personal?) do
     if personal? or Application.get_env(:phoenix_kit_console, :encrypt_snapshots, false) do
       case Encryption.encrypt_value(json) do
-        "enc:v1:" <> _ = enc -> {"enc:v1", enc}
-        _plain -> {"json", json}
+        "enc:v1:" <> _ = enc -> {"enc:v1", enc, nil}
+        _plain when personal? -> {"json", nil, "not stored: this console has no encryption key"}
+        _plain -> {"json", json, nil}
       end
     else
-      {"json", json}
+      {"json", json, nil}
     end
   end
+
+  defp keys_of(site_uuid),
+    do: repo().all(from(s in Snapshot, where: s.site_uuid == ^site_uuid, select: s.item_key))
+
+  @doc false
+  # A string as the console keeps it outside a JSON body: at most `max` characters, no NUL.
+  # Counted in code points, as varchar(n) counts: a grapheme can hold several.
+  def clean(v, max) when is_binary(v) do
+    if String.valid?(v) do
+      v |> String.replace(<<0>>, "") |> String.codepoints() |> Enum.take(max) |> Enum.join()
+    end
+  end
+
+  def clean(_, _), do: nil
 
   @doc "The item map stored in a snapshot (`{:error, :unreadable}` when it can't be read)."
   @spec decode(Snapshot.t()) :: {:ok, map()} | {:error, :unreadable}
@@ -178,20 +232,32 @@ defmodule PhoenixKitConsole.Snapshots do
 
   @doc false
   def refresh_attention(site_uuid) do
-    worst =
-      from(s in Snapshot, where: s.site_uuid == ^site_uuid, select: s.attention)
+    rows =
+      from(s in Snapshot,
+        where: s.site_uuid == ^site_uuid and not is_nil(s.attention),
+        group_by: [s.attention, s.sensitivity],
+        select: {s.attention, s.sensitivity}
+      )
       |> repo().all()
-      |> Enum.max_by(&Map.get(@attention_rank, &1, -1), fn -> nil end)
 
-    worst = if worst in Map.keys(@attention_rank), do: worst
+    repo().update_all(from(s in Site, where: s.uuid == ^site_uuid),
+      set: [
+        attention: worst(Enum.map(rows, &elem(&1, 0))),
+        ops_attention: worst(for {a, "ops"} <- rows, do: a)
+      ]
+    )
+  end
 
-    repo().update_all(from(s in Site, where: s.uuid == ^site_uuid), set: [attention: worst])
+  defp worst(attentions) do
+    worst = Enum.max_by(attentions, &Map.get(@attention_rank, &1, -1), fn -> nil end)
+    if worst in Map.keys(@attention_rank), do: worst
   end
 
   defp attention(a) when a in ["ok", "warning", "error"], do: a
   defp attention(_), do: nil
 
-  defp collected_at(ts) when is_integer(ts) do
+  # Within 2000–2200: PostgreSQL's timestamp range is far wider, but a site's clock isn't.
+  defp collected_at(ts) when is_integer(ts) and ts > 946_684_800 and ts < 7_258_118_400 do
     case DateTime.from_unix(ts) do
       {:ok, dt} -> DateTime.truncate(dt, :second)
       _ -> nil
@@ -200,8 +266,7 @@ defmodule PhoenixKitConsole.Snapshots do
 
   defp collected_at(_), do: nil
 
-  defp text(v, max) when is_binary(v), do: String.slice(v, 0, max)
-  defp text(_, _), do: nil
+  defp text(v, max), do: clean(v, max)
 
   defp text(v), do: text(v, 20) || "unknown"
 

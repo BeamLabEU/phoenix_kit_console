@@ -173,4 +173,87 @@ defmodule PhoenixKitConsole.SnapshotsTest do
     :ok = Sites.unlink_site(t.site_id, :owner)
     assert Snapshots.for_site(t.site_id) == []
   end
+
+  describe "hostile site input (panel review, 2026-12-07)" do
+    test "a scalar site, NUL characters and long graphemes don't crash a check-in" do
+      s = linked_site()
+      kind = String.duplicate("a\u0301", 20)
+
+      assert {200, %{"status" => "ok"}} =
+               check_in(s.link_id, s.keys, s.token, token(),
+                 extra: %{
+                   "site" => 123,
+                   "items" => %{
+                     "x.nul" => %{
+                       "kind" => kind,
+                       "data" => %{"value" => 1},
+                       "error" => "a\u0000b"
+                     },
+                     "x\u0000key" => stat(1)
+                   }
+                 }
+               )
+
+      assert [%Snapshot{item_key: "x.nul", error: "ab"} = snap] = Snapshots.for_site(s.site_id)
+      assert String.length(snap.kind) <= 20
+    end
+
+    test "tombstones are applied beyond the per-check-in cap; a site keeps at most 200 items" do
+      s = linked_site()
+      many = Map.new(1..100, &{"x.k#{&1}", stat(&1)})
+      n2 = token()
+      {200, _} = check_in(s.link_id, s.keys, s.token, n2, items(many))
+      more = Map.new(101..250, &{"x.k#{&1}", stat(&1)})
+      n3 = token()
+      {200, _} = check_in(s.link_id, s.keys, n2, n3, items(Map.new(Enum.take(more, 100))))
+
+      {200, _} =
+        check_in(s.link_id, s.keys, n3, n4 = token(), items(Map.new(Enum.drop(more, 100))))
+
+      assert length(Snapshots.for_site(s.site_id)) == 200
+
+      # 120 tombstones and 80 values in one check-in: every tombstone lands.
+      tombs = Map.new(1..120, &{"x.k#{&1}", %{"tombstone" => true}})
+      vals = Map.new(1..80, &{"y.v#{&1}", stat(&1)})
+      {200, _} = check_in(s.link_id, s.keys, n4, token(), items(Map.merge(tombs, vals)))
+      keys = s.site_id |> Snapshots.for_site() |> Enum.map(& &1.item_key)
+      refute Enum.any?(keys, &(&1 in Map.keys(tombs)))
+      assert Enum.count(keys, &String.starts_with?(&1, "y.")) == 80
+      assert length(keys) <= 200
+    end
+
+    test "a personal-data item is not stored when the console can't encrypt" do
+      s = linked_site()
+      Application.put_env(:phoenix_kit, :integration_encryption_enabled, false)
+
+      on_exit(fn -> Application.delete_env(:phoenix_kit, :integration_encryption_enabled) end)
+
+      table = %{"kind" => "table", "data" => %{"rows" => [["a@b.c"]]}}
+
+      {200, _} =
+        check_in(s.link_id, s.keys, s.token, token(), with_manifest(%{"x.emails" => table}))
+
+      case Snapshots.for_site(s.site_id) do
+        [%Snapshot{encoding: "enc:v1"}] -> :ok
+        [snap] -> assert is_nil(snap.body) and snap.error =~ "not stored"
+      end
+    end
+
+    test "a member doesn't see the attention of business items" do
+      s = linked_site()
+
+      {200, _} =
+        check_in(
+          s.link_id,
+          s.keys,
+          s.token,
+          token(),
+          with_manifest(%{"core.users" => stat(5, "error"), "core.failed_jobs" => stat(0, "ok")})
+        )
+
+      site = Repo.get!(Site, s.site_id)
+      assert Items.attention(site, business: true) == "error"
+      assert Items.attention(site) == nil
+    end
+  end
 end

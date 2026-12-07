@@ -20,6 +20,7 @@ defmodule PhoenixKitConsole.Schemas.Site do
     field(:url, :string)
     field(:status, :string, default: "pending")
     field(:attention, :string)
+    field(:ops_attention, :string)
     field(:created_via, :string, default: "admin_link")
     field(:service_key, :string)
     field(:phoenix_kit_version, :string)

@@ -226,7 +226,7 @@ defmodule PhoenixKitConsole.Linking do
     result =
       repo().transaction(fn ->
         request =
-          repo().one!(from(r in LinkRequest, where: r.uuid == ^request.uuid, lock: "FOR UPDATE"))
+          repo().one(from(r in LinkRequest, where: r.uuid == ^request.uuid, lock: "FOR UPDATE"))
 
         case exchange_step(request) do
           {:error, reason} -> repo().rollback(reason)
@@ -258,6 +258,9 @@ defmodule PhoenixKitConsole.Linking do
   end
 
   defp exchange_step(%LinkRequest{status: "exchanged"}), do: {:error, :expired}
+
+  # Deleted by the expiry sweep between the lookup and the lock.
+  defp exchange_step(nil), do: {:error, :expired}
 
   defp exchange_step(%LinkRequest{} = request) do
     if DateTime.compare(request.expires_at, now()) == :lt,

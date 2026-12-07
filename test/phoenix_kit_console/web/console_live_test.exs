@@ -153,4 +153,24 @@ defmodule PhoenixKitConsole.Web.ConsoleLiveTest do
     {:ok, _view, html} = live(sign_in(conn, user), "/dashboard/console")
     assert html =~ ~s(data-attention="warning")
   end
+
+  test "series values that would overflow don't break the site page", %{conn: conn} do
+    user = user_fixture()
+    s = linked_site(user)
+
+    items = %{
+      "x.big" => %{
+        "kind" => "series",
+        "data" => %{"points" => [["a", -1.0e307], ["b", 1.0e308], ["c", 1.0e308], ["d", 4]]}
+      },
+      "x.huge" => %{"kind" => "stat", "data" => %{"value" => Integer.pow(10, 320)}}
+    }
+
+    {200, _} = check_in(s.link_id, s.keys, s.token, token(), extra: %{"items" => items})
+
+    # An owner sees business (unlisted) items.
+    {:ok, _view, html} = live(sign_in(conn, user), "/dashboard/console?site=#{s.site_id}")
+    assert html =~ "console-item-x-big"
+    assert html =~ "…"
+  end
 end
