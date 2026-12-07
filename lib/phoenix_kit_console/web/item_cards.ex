@@ -21,9 +21,16 @@ defmodule PhoenixKitConsole.Web.ItemCards do
           "Nothing yet. The site sends only a heartbeat until its admin switches items on, on the site's Settings → Console page."
         )}
       </p>
-      <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        <.item_card :for={item <- @items} item={item} />
-      </div>
+      <section
+        :for={{source, items} <- groups(@items)}
+        class="flex flex-col gap-2"
+        id={"console-source-#{slug(source)}"}
+      >
+        <h4 class="text-sm font-semibold text-base-content/70">{source_label(source)}</h4>
+        <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <.item_card :for={item <- items} item={item} />
+        </div>
+      </section>
     </div>
     """
   end
@@ -115,6 +122,11 @@ defmodule PhoenixKitConsole.Web.ItemCards do
           <tr><th :for={c <- @columns}>{text(c)}</th></tr>
         </thead>
         <tbody>
+          <tr :if={@rows == []}>
+            <td colspan={max(length(@columns), 1)} class="text-base-content/50">
+              {gettext("Nothing yet")}
+            </td>
+          </tr>
           <tr :for={row <- @rows}>
             <td :for={cell <- Enum.take(row, 8)} class="break-all">{text(cell)}</td>
           </tr>
@@ -175,6 +187,22 @@ defmodule PhoenixKitConsole.Web.ItemCards do
       {gettext("A %{kind} item this console can't show yet.", kind: text(@item.kind))}
     </p>
     """
+  end
+
+  # Items grouped by the source the site named (core first), keeping their order.
+  defp groups(items) do
+    items
+    |> Enum.group_by(&(&1.source || "other"))
+    |> Enum.sort_by(fn {source, list} -> {source != "core", list |> hd() |> Map.get(:key)} end)
+  end
+
+  defp source_label("core"), do: "PhoenixKit"
+
+  defp source_label(source) when is_binary(source) do
+    source
+    |> String.slice(0, 60)
+    |> String.split("_")
+    |> Enum.map_join(" ", &String.capitalize/1)
   end
 
   @doc false
