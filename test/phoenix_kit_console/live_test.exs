@@ -27,17 +27,24 @@ defmodule PhoenixKitConsole.LiveTest do
 
     test_pid = self()
 
-    wake_plug = fn conn ->
-      {:ok, body, conn} = Plug.Conn.read_body(conn)
+    # Stands in for the Mint request: the wake as the site would receive it.
+    transport = fn target, headers, body ->
+      conn =
+        Enum.reduce(
+          headers,
+          Plug.Test.conn("POST", "https://#{target.hostname}#{target.path}", body),
+          fn {k, v}, conn -> Plug.Conn.put_req_header(conn, k, v) end
+        )
+
       send(test_pid, {:wake, conn, body})
-      Plug.Conn.send_resp(conn, 202, ~s({"status":"accepted"}))
+      {:ok, 202}
     end
 
-    Application.put_env(:phoenix_kit_console, :wake_req_options, plug: wake_plug)
+    Application.put_env(:phoenix_kit_console, :wake_transport, transport)
     Application.put_env(:phoenix_kit_console, :egress_allow_hosts, ["shop.example"])
 
     on_exit(fn ->
-      Application.delete_env(:phoenix_kit_console, :wake_req_options)
+      Application.delete_env(:phoenix_kit_console, :wake_transport)
       Application.delete_env(:phoenix_kit_console, :egress_allow_hosts)
     end)
 
@@ -164,6 +171,14 @@ defmodule PhoenixKitConsole.LiveTest do
     end
   end
 
+  defp declare(ctx, keys) do
+    manifest = for key <- keys, do: %{"key" => key, "kind" => "stat"}
+
+    repo().update_all(from(l in SiteLink, where: l.uuid == ^ctx.site.link_id),
+      set: [manifest: manifest]
+    )
+  end
+
   describe "Egress.check/1" do
     test "refuses internal addresses and plain http; pins a public one" do
       Application.delete_env(:phoenix_kit_console, :egress_allow_hosts)
@@ -179,14 +194,15 @@ defmodule PhoenixKitConsole.LiveTest do
         assert {:error, _} = Egress.check(url), url
       end
 
-      assert {:ok, %{url: "https://93.184.215.14/w", hostname: "93.184.215.14"}} =
+      assert {:ok,
+              %{address: {93, 184, 215, 14}, hostname: "93.184.215.14", port: 443, path: "/w"}} =
                Egress.check("https://93.184.215.14/w")
     end
 
     test "an operator's allowed host passes as it is" do
       Application.put_env(:phoenix_kit_console, :egress_allow_hosts, ["intranet.example"])
 
-      assert {:ok, %{url: "https://intranet.example/w"}} =
+      assert {:ok, %{address: "intranet.example", hostname: "intranet.example"}} =
                Egress.check("https://intranet.example/w")
     end
   end
@@ -284,7 +300,8 @@ defmodule PhoenixKitConsole.LiveTest do
     end
 
     test "stores values (at most once a second) and ignores tombstones", ctx do
-      state = open(ctx, 1)
+      declare(ctx, ["core.failed_jobs", "core.users", "core.x"])
+      state = %{open(ctx, 1) | streaming?: true}
 
       values = %{
         "core.failed_jobs" => %{"kind" => "stat", "v" => 1, "data" => %{"value" => 7}},
@@ -304,6 +321,28 @@ defmodule PhoenixKitConsole.LiveTest do
                from(s in Snapshot, where: s.site_uuid == ^ctx.site.site_id),
                :count
              ) == 1
+    end
+
+    test "values are dropped while idle, and keys the site never declared", ctx do
+      declare(ctx, ["core.failed_jobs"])
+      stat = %{"kind" => "stat", "v" => 1, "data" => %{"value" => 7}}
+      frame = Jason.encode!(%{"type" => "values", "values" => %{"core.failed_jobs" => stat}})
+
+      assert {:ok, _} = LiveSocket.handle_in({frame, [opcode: :text]}, open(ctx, 1))
+      assert repo().all(from(s in Snapshot, where: s.site_uuid == ^ctx.site.site_id)) == []
+
+      other = Jason.encode!(%{"type" => "values", "values" => %{"core.secret" => stat}})
+      state = %{open(ctx, 2) | streaming?: true}
+      assert {:ok, _} = LiveSocket.handle_in({other, [opcode: :text]}, state)
+      assert repo().all(from(s in Snapshot, where: s.site_uuid == ^ctx.site.site_id)) == []
+    end
+
+    test "an equal fence is refused: one socket per link", ctx do
+      _first = open(ctx, 1)
+      assert :stale = Live.connected(link(ctx), 1)
+
+      assert {:stop, :normal, {4001, _}, _} =
+               LiveSocket.init(%{link_uuid: ctx.site.link_id, fence: 1})
     end
 
     test "one socket per link: a newer one closes the older", ctx do

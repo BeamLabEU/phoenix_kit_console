@@ -10,6 +10,7 @@ defmodule PhoenixKitConsole.Web.LiveSocketController do
   use Phoenix.Controller, formats: [:json]
 
   alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
+  alias PhoenixKit.Users.RateLimiter.Backend
   alias PhoenixKitConsole.{LiveSocket, Nonces}
   alias PhoenixKitConsole.Schemas.SiteLink
 
@@ -21,6 +22,7 @@ defmodule PhoenixKitConsole.Web.LiveSocketController do
          {:ok, link} <- find(env.link),
          {:ok, key} <- key(link),
          {:ok, env} <- verify(conn, key, fence),
+         :ok <- allow(link.uuid),
          :ok <- Nonces.claim(link.uuid, env.nonce) do
       conn
       |> WebSockAdapter.upgrade(LiveSocket, %{link_uuid: link.uuid, fence: fence},
@@ -34,7 +36,8 @@ defmodule PhoenixKitConsole.Web.LiveSocketController do
     end
   end
 
-  defp fence(%{"fence" => raw}) when is_binary(raw) and byte_size(raw) <= 19 do
+  # At most 15 digits: always inside a bigint.
+  defp fence(%{"fence" => raw}) when is_binary(raw) and byte_size(raw) <= 15 do
     case Integer.parse(raw) do
       {fence, ""} when fence > 0 -> {:ok, fence}
       _ -> {:error, :bad_request}
@@ -42,6 +45,14 @@ defmodule PhoenixKitConsole.Web.LiveSocketController do
   end
 
   defp fence(_params), do: {:error, :bad_request}
+
+  # At most 20 upgrades a minute per link (a healthy site reconnects a few times at most).
+  defp allow(link_uuid) do
+    case Backend.hit("console_live:#{link_uuid}", 60_000, 20) do
+      {:allow, _} -> :ok
+      {:deny, _} -> {:error, :too_many}
+    end
+  end
 
   defp read(conn) do
     case Envelope.read(conn) do
@@ -79,6 +90,7 @@ defmodule PhoenixKitConsole.Web.LiveSocketController do
         :bad_signature -> 401
         :unknown_link -> 404
         :replay -> 409
+        :too_many -> 429
         _ -> 400
       end
 

@@ -47,6 +47,7 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
      |> assign(:site, nil)
      |> assign(:live_state, nil)
      |> assign(:live_timer, false)
+     |> assign(:reload_pending, false)
      |> assign(:sites, [])
      |> assign(:members, [])}
   end
@@ -121,8 +122,24 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
   end
 
   @impl true
+  # Events reach every open page of the organisation; live values arrive every few seconds
+  # per site. A page reloads at most twice a second, and a site page ignores another
+  # site's live values.
+  def handle_info({:phoenix_kit_console, :site_live, %{site_uuid: uuid}}, socket) do
+    case socket.assigns do
+      %{view: :site, site: %{uuid: ^uuid}} -> {:noreply, schedule_reload(socket)}
+      %{view: :site} -> {:noreply, socket}
+      _ -> {:noreply, schedule_reload(socket)}
+    end
+  end
+
   def handle_info({:phoenix_kit_console, _event, _payload}, socket),
-    do: {:noreply, load(socket, socket.assigns.params)}
+    do: {:noreply, schedule_reload(socket)}
+
+  def handle_info(:reload, socket) do
+    socket = assign(socket, :reload_pending, false)
+    {:noreply, load(socket, socket.assigns.params)}
+  end
 
   def handle_info(:live_want, socket) do
     socket = assign(socket, :live_timer, false)
@@ -135,6 +152,13 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
   end
 
   def handle_info(_msg, socket), do: {:noreply, socket}
+
+  defp schedule_reload(%{assigns: %{reload_pending: true}} = socket), do: socket
+
+  defp schedule_reload(socket) do
+    Process.send_after(self(), :reload, 500)
+    assign(socket, :reload_pending, true)
+  end
 
   @impl true
   def handle_event("select_org", %{"org" => org_uuid}, socket),
@@ -436,7 +460,7 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
       </div>
       <p :if={@live_state == :unreachable} class="text-sm text-base-content/70" id="live-unreachable">
         {gettext(
-          "Live view can't start this site: the console can't reach it (a firewall, a private network or a password in front of it). Its admin can turn on \"Always stay connected\" in the site's Settings → Console; the next check-in tells them."
+          "The console can't start live view for this site itself: its address isn't https, or wake-up calls get no answer (a firewall, a private network, a password in front of it, or the site is paused). It still goes live at its next check-in, within a few minutes. To make it instant, the site's admin can turn on \"Always stay connected\" in its Settings → Console."
         )}
       </p>
 

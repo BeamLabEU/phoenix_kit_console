@@ -27,6 +27,7 @@ defmodule PhoenixKitConsole.Live do
   @lease_seconds 120
   @wake_every 10
   @max_wake_failures 3
+  @wake_credit_seconds 15
   @retry_after 3_600
 
   @doc "The viewer lease, in seconds."
@@ -102,7 +103,7 @@ defmodule PhoenixKitConsole.Live do
 
   @doc "Whether the console has stopped waking `link` (wakes never produced a socket)."
   @spec gave_up?(SiteLink.t()) :: boolean()
-  def gave_up?(%SiteLink{wake_failures: failures, wake_ok_at: nil})
+  def gave_up?(%SiteLink{wake_failures: failures})
       when is_integer(failures) and failures >= @max_wake_failures,
       do: true
 
@@ -206,23 +207,61 @@ defmodule PhoenixKitConsole.Live do
           body: body
         )
 
-      Req.request(
-        [
-          url: target.url,
-          method: :post,
-          body: body,
-          headers: headers,
-          receive_timeout: 5_000,
-          connect_options: Egress.connect_options(target, timeout: 5_000),
-          retry: false,
-          redirect: false
-        ] ++ Application.get_env(:phoenix_kit_console, :wake_req_options, [])
-      )
+      transport().(target, headers, body)
     end
 
     :ok
   rescue
     _ -> :ok
+  catch
+    :exit, _ -> :ok
+  end
+
+  # Tests replace the transport (`config :phoenix_kit_console, :wake_transport, fun/3`).
+  defp transport, do: Application.get_env(:phoenix_kit_console, :wake_transport, &post/3)
+
+  @doc false
+  # One Mint connection to the checked address, the site's name for TLS and `Host`; waits
+  # at most 5 s for the status line and reads nothing else, then closes. No pool, so a
+  # site's name creates nothing that outlives the request, and its answer can't be large.
+  def post(target, headers, body) do
+    host_header =
+      if target.port == 443, do: target.hostname, else: "#{target.hostname}:#{target.port}"
+
+    with {:ok, conn} <-
+           Mint.HTTP1.connect(:https, target.address, target.port,
+             hostname: target.hostname,
+             transport_opts: [timeout: 5_000]
+           ),
+         {:ok, conn, ref} <-
+           Mint.HTTP1.request(conn, "POST", target.path, [{"host", host_header} | headers], body) do
+      status = await_status(conn, ref, System.monotonic_time(:millisecond) + 5_000)
+      Mint.HTTP1.close(conn)
+      status
+    end
+  end
+
+  defp await_status(conn, ref, deadline) do
+    left = max(deadline - System.monotonic_time(:millisecond), 0)
+
+    receive do
+      message -> on_message(conn, ref, deadline, message)
+    after
+      left -> {:error, :timeout}
+    end
+  end
+
+  defp on_message(conn, ref, deadline, message) do
+    case Mint.HTTP1.stream(conn, message) do
+      {:ok, conn, responses} ->
+        case Enum.find(responses, &match?({:status, ^ref, _}, &1)) do
+          {:status, ^ref, status} -> {:ok, status}
+          nil -> await_status(conn, ref, deadline)
+        end
+
+      _ ->
+        {:error, :closed}
+    end
   end
 
   @doc false
@@ -243,7 +282,9 @@ defmodule PhoenixKitConsole.Live do
 
   @doc """
   A socket of `link` connected with `fence`: records it (and that a wake worked, when one
-  was sent before it). `:ok`, or `:stale` when a newer socket already connected.
+  was sent in the #{@wake_credit_seconds} s before it: a socket that came later came from a
+  check-in, and says nothing about wakes). `:ok`, or `:stale` when this fence is not newer
+  than the last one seen.
   """
   @spec connected(SiteLink.t(), integer()) :: :ok | :stale
   def connected(%SiteLink{uuid: uuid}, fence) do
@@ -251,14 +292,15 @@ defmodule PhoenixKitConsole.Live do
 
     {count, _} =
       repo().update_all(
-        from(l in SiteLink, where: l.uuid == ^uuid and l.live_fence <= ^fence),
+        from(l in SiteLink, where: l.uuid == ^uuid and l.live_fence < ^fence),
         set: [live_fence: fence, live_connected_at: now, live_seen_at: now]
       )
 
     if count == 1 do
       repo().update_all(
         from(l in SiteLink,
-          where: l.uuid == ^uuid and not is_nil(l.wake_sent_at) and l.wake_sent_at <= ^now
+          where: l.uuid == ^uuid and not is_nil(l.wake_sent_at) and l.wake_sent_at <= ^now,
+          where: l.wake_sent_at >= ^DateTime.add(now, -@wake_credit_seconds)
         ),
         set: [wake_ok_at: now, wake_failures: 0]
       )
