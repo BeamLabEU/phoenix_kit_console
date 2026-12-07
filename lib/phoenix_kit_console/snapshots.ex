@@ -50,25 +50,35 @@ defmodule PhoenixKitConsole.Snapshots do
     Enum.each(tombstones, fn {key, _} -> delete_item(link.site_uuid, key) end)
     known = Enum.reduce(tombstones, known, fn {key, _}, acc -> MapSet.delete(acc, key) end)
 
-    Enum.reduce(values, MapSet.size(known), fn {key, item}, count ->
-      new? = not MapSet.member?(known, key)
-
-      if new? and count >= @max_per_site do
-        count
-      else
-        meta = %{
-          personal?: key in personal,
-          sensitivity: if(key in ops, do: "ops", else: "business")
-        }
-
-        store_item(link.site_uuid, key, item, meta)
-        if new?, do: count + 1, else: count
-      end
-    end)
+    _kept =
+      Enum.reduce(values, MapSet.size(known), fn {key, item}, count ->
+        keep(link.site_uuid, key, item, item_meta(key, personal, ops), known, count)
+      end)
 
     refresh_attention(link.site_uuid)
     link
   end
+
+  # Stores one value unless it is a new key past the per-site cap; returns the new count.
+  defp keep(site_uuid, key, item, meta, known, count) do
+    new? = not MapSet.member?(known, key)
+
+    cond do
+      new? and count >= @max_per_site ->
+        count
+
+      new? ->
+        store_item(site_uuid, key, item, meta)
+        count + 1
+
+      true ->
+        store_item(site_uuid, key, item, meta)
+        count
+    end
+  end
+
+  defp item_meta(key, personal, ops),
+    do: %{personal?: key in personal, sensitivity: if(key in ops, do: "ops", else: "business")}
 
   defp store_manifest(link, %{"manifest" => manifest, "manifest_hash" => hash})
        when is_list(manifest) and is_binary(hash) and byte_size(hash) <= 64 do

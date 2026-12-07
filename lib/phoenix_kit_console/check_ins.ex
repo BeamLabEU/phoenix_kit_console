@@ -110,17 +110,9 @@ defmodule PhoenixKitConsole.CheckIns do
   defp decide(link_uuid, presented, next, body, ip) do
     result =
       repo().transaction(fn ->
-        case repo().one(from(l in SiteLink, where: l.uuid == ^link_uuid, lock: "FOR UPDATE")) do
-          # Deleted by the pending-link sweep between the lookup and the lock.
-          nil ->
-            repo().rollback(:unknown_link)
-
-          link ->
-            hp = if presented == "", do: nil, else: Crypto.hash(presented)
-            hn = Crypto.hash(next)
-            verdict = verdict(link, hp, hn)
-            {verdict, apply_verdict(link, verdict, hp, hn, body, ip)}
-        end
+        link_uuid
+        |> lock_link()
+        |> decide_locked(presented, next, body, ip)
       end)
 
     case result do
@@ -131,6 +123,19 @@ defmodule PhoenixKitConsole.CheckIns do
       {:error, reason} ->
         error(reason)
     end
+  end
+
+  defp lock_link(uuid),
+    do: repo().one(from(l in SiteLink, where: l.uuid == ^uuid, lock: "FOR UPDATE"))
+
+  # Deleted by the pending-link sweep between the lookup and the lock.
+  defp decide_locked(nil, _presented, _next, _body, _ip), do: repo().rollback(:unknown_link)
+
+  defp decide_locked(link, presented, next, body, ip) do
+    hp = if presented == "", do: nil, else: Crypto.hash(presented)
+    hn = Crypto.hash(next)
+    verdict = verdict(link, hp, hn)
+    {verdict, apply_verdict(link, verdict, hp, hn, body, ip)}
   end
 
   @doc false
