@@ -205,6 +205,20 @@ defmodule PhoenixKitConsole.LiveTest do
       refute Map.has_key?(reply, "go_live")
     end
 
+    test "a site the console can't wake at all (plain http) is told at once", ctx do
+      repo().update_all(from(l in SiteLink, where: l.uuid == ^ctx.site.link_id),
+        set: [bound_url: "http://localhost:4001"]
+      )
+
+      assert Live.live_state(site_row(ctx)) == :unreachable
+      Live.want(site_row(ctx))
+      refute_receive {:wake, _, _}
+
+      {200, reply} = check_in(ctx.site.link_id, ctx.site.keys, ctx.token, token(), extra: @caps)
+      assert reply["directives"]["suggest_always_connected"] == true
+      assert reply["go_live"] == 120
+    end
+
     test "after wakes stopped working, the site admin is told", ctx do
       repo().update_all(from(l in SiteLink, where: l.uuid == ^ctx.site.link_id),
         set: [wake_failures: 3]

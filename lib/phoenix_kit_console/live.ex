@@ -88,7 +88,7 @@ defmodule PhoenixKitConsole.Live do
     cond do
       not live_capable?(link) -> :unavailable
       connected?(link) -> :live
-      gave_up?(link) -> :unreachable
+      unwakeable?(link) -> :unreachable
       true -> :connecting
     end
   end
@@ -109,6 +109,13 @@ defmodule PhoenixKitConsole.Live do
   def gave_up?(_link), do: false
 
   @doc """
+  Whether the console can't start `link`'s socket itself: wakes stopped working, or the
+  site's address can't be woken at all (not https: a dev site on localhost).
+  """
+  @spec unwakeable?(SiteLink.t()) :: boolean()
+  def unwakeable?(%SiteLink{} = link), do: gave_up?(link) or match?({:error, _}, wake_url(link))
+
+  @doc """
   Adds live view to a check-in reply: `go_live` while someone wants the site and no socket
   is connected, and the directive suggesting "Always stay connected" once wakes stopped
   working. A site too old for live view gets neither.
@@ -117,7 +124,9 @@ defmodule PhoenixKitConsole.Live do
   def add_to_reply(reply, %SiteLink{} = link) do
     if live_capable?(link) do
       directives =
-        reply |> Map.get("directives", %{}) |> Map.put("suggest_always_connected", gave_up?(link))
+        reply
+        |> Map.get("directives", %{})
+        |> Map.put("suggest_always_connected", unwakeable?(link))
 
       reply
       |> Map.put("directives", directives)
