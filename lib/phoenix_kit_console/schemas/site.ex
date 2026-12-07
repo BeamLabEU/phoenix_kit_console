@@ -26,6 +26,7 @@ defmodule PhoenixKitConsole.Schemas.Site do
     field(:phoenix_kit_version, :string)
     field(:last_seen_at, :utc_datetime)
     field(:unlinked_at, :utc_datetime)
+    field(:live_wanted_until, :utc_datetime)
 
     belongs_to(:org, PhoenixKitConsole.Schemas.Org,
       foreign_key: :org_uuid,

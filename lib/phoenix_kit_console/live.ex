@@ -1,0 +1,302 @@
+defmodule PhoenixKitConsole.Live do
+  @moduledoc """
+  Live view, the console's side.
+
+  * **The viewer lease** (`sites.live_wanted_until`): a member's site page calls `want/1`
+    when it opens and every ~45 s while it stays open. The lease is relative (120 s),
+    in the database, so every node of the console sees it.
+  * **Wake**: `want/1` also asks the site to connect, with a signed
+    `POST <site>/…/console/wake` (the path the site gave in its check-in capabilities). At
+    most one per site every 10 s, never while a socket is connected, only to a public
+    address (`PhoenixKitConsole.Egress`). A wake counts as working only when a socket from
+    that link arrives afterwards; after 3 that never did, the console stops waking the
+    site (once an hour it tries again) and suggests "Always stay connected" to the site
+    admin in its check-in replies.
+  * **Fallback**: a check-in while the lease runs is answered with `go_live`.
+  * **The socket** (`PhoenixKitConsole.LiveSocket`) forwards the lease to the site
+    (`stream` / `idle`), stores what the site sends and tells the open pages.
+  """
+
+  import Ecto.Query
+
+  alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
+  alias PhoenixKit.PubSub.Manager
+  alias PhoenixKitConsole.{Egress, Identity}
+  alias PhoenixKitConsole.Schemas.{Site, SiteLink}
+
+  @lease_seconds 120
+  @wake_every 10
+  @max_wake_failures 3
+  @retry_after 3_600
+
+  @doc "The viewer lease, in seconds."
+  @spec lease_seconds() :: pos_integer()
+  def lease_seconds, do: @lease_seconds
+
+  @doc "The PubSub topic of one link's live socket."
+  @spec link_topic(String.t()) :: String.t()
+  def link_topic(link_uuid), do: "phoenix_kit_console:live:" <> link_uuid
+
+  @doc """
+  Someone is looking at `site`: extends its viewer lease, tells a connected socket, and
+  wakes the site when no socket is connected. Returns the site's live state
+  (`live_state/1`).
+  """
+  @spec want(Site.t()) :: atom()
+  def want(%Site{uuid: uuid} = site) do
+    until = DateTime.add(now(), @lease_seconds)
+    repo().update_all(from(s in Site, where: s.uuid == ^uuid), set: [live_wanted_until: until])
+
+    case active_link(uuid) do
+      %SiteLink{} = link ->
+        Manager.broadcast(link_topic(link.uuid), {:want, @lease_seconds})
+        unless connected?(link), do: maybe_wake(link)
+        live_state(%{site | live_wanted_until: until})
+
+      nil ->
+        :unavailable
+    end
+  rescue
+    _ -> :unavailable
+  catch
+    :exit, _ -> :unavailable
+  end
+
+  @doc "Whether someone wants `site` live right now."
+  @spec wanted?(Site.t() | String.t()) :: boolean()
+  def wanted?(%Site{live_wanted_until: until}), do: future?(until)
+
+  def wanted?(site_uuid) when is_binary(site_uuid) do
+    repo().one(from(s in Site, where: s.uuid == ^site_uuid, select: s.live_wanted_until))
+    |> future?()
+  end
+
+  @doc """
+  What a site page shows: `:live` (values arriving), `:connecting` (asked, waiting),
+  `:unreachable` (wakes don't work and the site isn't always connected), `:unavailable`
+  (no active link, or a site too old for live view).
+  """
+  @spec live_state(Site.t()) :: atom()
+  def live_state(%Site{uuid: uuid}) do
+    case active_link(uuid) do
+      nil -> :unavailable
+      %SiteLink{} = link -> link_state(link)
+    end
+  end
+
+  defp link_state(link) do
+    cond do
+      not live_capable?(link) -> :unavailable
+      connected?(link) -> :live
+      gave_up?(link) -> :unreachable
+      true -> :connecting
+    end
+  end
+
+  @doc "Whether a socket of `link` was heard from in the last 30 s."
+  @spec connected?(SiteLink.t()) :: boolean()
+  def connected?(%SiteLink{live_seen_at: %DateTime{} = seen}),
+    do: DateTime.diff(now(), seen) <= 30
+
+  def connected?(_link), do: false
+
+  @doc "Whether the console has stopped waking `link` (wakes never produced a socket)."
+  @spec gave_up?(SiteLink.t()) :: boolean()
+  def gave_up?(%SiteLink{wake_failures: failures, wake_ok_at: nil})
+      when is_integer(failures) and failures >= @max_wake_failures,
+      do: true
+
+  def gave_up?(_link), do: false
+
+  @doc """
+  Adds live view to a check-in reply: `go_live` while someone wants the site and no socket
+  is connected, and the directive suggesting "Always stay connected" once wakes stopped
+  working. A site too old for live view gets neither.
+  """
+  @spec add_to_reply(map(), SiteLink.t()) :: map()
+  def add_to_reply(reply, %SiteLink{} = link) do
+    if live_capable?(link) do
+      directives =
+        reply |> Map.get("directives", %{}) |> Map.put("suggest_always_connected", gave_up?(link))
+
+      reply
+      |> Map.put("directives", directives)
+      |> maybe_go_live(wanted?(link.site_uuid) and not connected?(link))
+    else
+      reply
+    end
+  rescue
+    _ -> reply
+  end
+
+  defp maybe_go_live(reply, true), do: Map.put(reply, "go_live", @lease_seconds)
+  defp maybe_go_live(reply, false), do: reply
+
+  # A wake, if the rules allow one now. The decision and its bookkeeping are one locked
+  # step, so two pages opening at once send one wake.
+  defp maybe_wake(%SiteLink{} = link) do
+    with true <- live_capable?(link),
+         {:ok, url} <- wake_url(link),
+         {:ok, link} <- claim_wake(link.uuid) do
+      Task.Supervisor.start_child(PhoenixKit.TaskSupervisor, fn -> send_wake(link, url) end)
+    end
+  end
+
+  defp claim_wake(link_uuid) do
+    repo().transaction(fn ->
+      link = repo().one(from(l in SiteLink, where: l.uuid == ^link_uuid, lock: "FOR UPDATE"))
+
+      case wake_refusal(link, now()) do
+        nil ->
+          failures =
+            if last_wake_failed?(link), do: link.wake_failures + 1, else: link.wake_failures
+
+          link
+          |> Ecto.Changeset.change(wake_sent_at: now(), wake_failures: failures)
+          |> repo().update!()
+
+        reason ->
+          repo().rollback(reason)
+      end
+    end)
+  end
+
+  defp wake_refusal(nil, _now), do: :inactive
+  defp wake_refusal(%SiteLink{status: status}, _now) when status != "active", do: :inactive
+  defp wake_refusal(%SiteLink{wake_sent_at: nil}, _now), do: nil
+
+  defp wake_refusal(%SiteLink{wake_sent_at: sent} = link, now) do
+    cond do
+      DateTime.diff(now, sent) < @wake_every -> :too_soon
+      gave_up?(link) and DateTime.diff(now, sent) < @retry_after -> :gave_up
+      true -> nil
+    end
+  end
+
+  # The previous wake produced no socket.
+  defp last_wake_failed?(%SiteLink{wake_sent_at: nil}), do: false
+  defp last_wake_failed?(%SiteLink{live_connected_at: nil}), do: true
+
+  defp last_wake_failed?(%SiteLink{wake_sent_at: sent, live_connected_at: connected}),
+    do: DateTime.compare(connected, sent) == :lt
+
+  defp send_wake(link, url) do
+    with {:ok, private} <- Identity.private_key(),
+         {:ok, public} <- Crypto.decode_public_key(Identity.public_key()),
+         {:ok, target} <- Egress.check(url) do
+      body = Jason.encode!(%{"ttl" => @lease_seconds})
+
+      headers =
+        Envelope.sign_headers(
+          type: "wake",
+          method: "POST",
+          url: url,
+          link_id: link.uuid,
+          public_key: public,
+          private_key: private,
+          body: body
+        )
+
+      Req.request(
+        [
+          url: target.url,
+          method: :post,
+          body: body,
+          headers: headers,
+          receive_timeout: 5_000,
+          connect_options: Egress.connect_options(target, timeout: 5_000),
+          retry: false,
+          redirect: false
+        ] ++ Application.get_env(:phoenix_kit_console, :wake_req_options, [])
+      )
+    end
+
+    :ok
+  rescue
+    _ -> :ok
+  end
+
+  @doc false
+  # The wake URL: the site's own origin (from its link) and the path it gave.
+  def wake_url(%SiteLink{bound_url: bound, capabilities: caps}) do
+    path = Map.get(caps || %{}, "wake_path")
+    uri = URI.parse(bound || "")
+
+    if is_binary(path) and byte_size(path) <= 200 and String.starts_with?(path, "/") and
+         not String.starts_with?(path, "//") and uri.scheme == "https" and is_binary(uri.host) do
+      {:ok, URI.to_string(%URI{scheme: "https", host: uri.host, port: uri.port, path: path})}
+    else
+      {:error, :no_wake_url}
+    end
+  end
+
+  defp live_capable?(%SiteLink{capabilities: caps}), do: Map.get(caps || %{}, "live") == 1
+
+  @doc """
+  A socket of `link` connected with `fence`: records it (and that a wake worked, when one
+  was sent before it). `:ok`, or `:stale` when a newer socket already connected.
+  """
+  @spec connected(SiteLink.t(), integer()) :: :ok | :stale
+  def connected(%SiteLink{uuid: uuid}, fence) do
+    now = now()
+
+    {count, _} =
+      repo().update_all(
+        from(l in SiteLink, where: l.uuid == ^uuid and l.live_fence <= ^fence),
+        set: [live_fence: fence, live_connected_at: now, live_seen_at: now]
+      )
+
+    if count == 1 do
+      repo().update_all(
+        from(l in SiteLink,
+          where: l.uuid == ^uuid and not is_nil(l.wake_sent_at) and l.wake_sent_at <= ^now
+        ),
+        set: [wake_ok_at: now, wake_failures: 0]
+      )
+
+      :ok
+    else
+      :stale
+    end
+  end
+
+  @doc "The socket of `link` under `fence` is still there."
+  @spec seen(String.t(), integer()) :: :ok
+  def seen(link_uuid, fence) do
+    repo().update_all(
+      from(l in SiteLink, where: l.uuid == ^link_uuid and l.live_fence == ^fence),
+      set: [live_seen_at: now()]
+    )
+
+    :ok
+  end
+
+  @doc "The socket of `link` under `fence` closed."
+  @spec closed(String.t(), integer()) :: :ok
+  def closed(link_uuid, fence) do
+    repo().update_all(
+      from(l in SiteLink, where: l.uuid == ^link_uuid and l.live_fence == ^fence),
+      set: [live_seen_at: nil]
+    )
+
+    :ok
+  rescue
+    _ -> :ok
+  end
+
+  defp active_link(site_uuid) do
+    repo().one(
+      from(l in SiteLink,
+        where: l.site_uuid == ^site_uuid and l.status == "active",
+        order_by: [desc: l.activated_at],
+        limit: 1
+      )
+    )
+  end
+
+  defp future?(%DateTime{} = at), do: DateTime.compare(at, now()) == :gt
+  defp future?(_), do: false
+
+  defp now, do: DateTime.utc_now() |> DateTime.truncate(:second)
+  defp repo, do: PhoenixKit.RepoHelper.repo()
+end

@@ -22,10 +22,12 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
   alias PhoenixKit.ConsoleAgent.Crypto
   alias PhoenixKit.PubSub.Manager
   alias PhoenixKit.Utils.Routes
-  alias PhoenixKitConsole.{Authz, Events, Items, Orgs, Sites}
+  alias PhoenixKitConsole.{Authz, Events, Items, Live, Orgs, Sites}
   alias PhoenixKitConsole.Schemas.Membership
 
   @tick_ms 30_000
+  # Renews the viewer lease (120 s) while a site page stays open.
+  @live_ms 45_000
 
   @impl true
   def mount(_params, _session, socket) do
@@ -43,6 +45,8 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
      |> assign(:role, nil)
      |> assign(:view, :sites)
      |> assign(:site, nil)
+     |> assign(:live_state, nil)
+     |> assign(:live_timer, false)
      |> assign(:sites, [])
      |> assign(:members, [])}
   end
@@ -56,8 +60,21 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    {:noreply, socket |> assign(:params, params) |> load(params)}
+    {:noreply, socket |> assign(:params, params) |> load(params) |> want_live()}
   end
+
+  # A site page asks for live values when it opens and every 45 s while it stays open;
+  # other views ask for nothing (the lease runs out on its own).
+  defp want_live(%{assigns: %{view: :site, site: %{} = site}} = socket) do
+    if connected?(socket) do
+      unless socket.assigns.live_timer, do: Process.send_after(self(), :live_want, @live_ms)
+      assign(socket, live_state: Live.want(site), live_timer: true)
+    else
+      socket
+    end
+  end
+
+  defp want_live(socket), do: socket
 
   defp load(%{assigns: %{user: nil}} = socket, _params), do: socket
 
@@ -80,7 +97,7 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
       is_binary(params["site"]) ->
         case Sites.get_site(org.uuid, params["site"]) do
           nil -> assign(socket, view: :sites, site: nil, sites: Sites.list_sites(org.uuid))
-          site -> assign(socket, view: :site, site: site)
+          site -> assign(socket, view: :site, site: site, live_state: Live.live_state(site))
         end
 
       true ->
@@ -106,6 +123,11 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
   @impl true
   def handle_info({:phoenix_kit_console, _event, _payload}, socket),
     do: {:noreply, load(socket, socket.assigns.params)}
+
+  def handle_info(:live_want, socket) do
+    socket = assign(socket, :live_timer, false)
+    {:noreply, want_live(socket)}
+  end
 
   def handle_info(:tick, socket) do
     Process.send_after(self(), :tick, @tick_ms)
@@ -278,6 +300,7 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
               org={@org}
               can_manage={can?(assigns, :manage_sites)}
               business={can?(assigns, :view_business)}
+              live_state={@live_state}
             />
           <% :members -> %>
             <.members_list
@@ -367,10 +390,32 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
     """
   end
 
+  attr(:state, :atom, default: nil)
+
+  defp live_badge(%{state: :live} = assigns) do
+    ~H"""
+    <span class="badge badge-success gap-1" id="live-badge" title={gettext("Values update as the site sends them")}>
+      <span class="inline-block w-2 h-2 rounded-full bg-current animate-pulse"></span>
+      {gettext("Live")}
+    </span>
+    """
+  end
+
+  defp live_badge(%{state: :connecting} = assigns) do
+    ~H"""
+    <span class="badge badge-ghost gap-1" id="live-badge">
+      <span class="loading loading-dots loading-xs"></span> {gettext("Waiting for the site…")}
+    </span>
+    """
+  end
+
+  defp live_badge(assigns), do: ~H""
+
   attr(:site, :map, required: true)
   attr(:org, :map, required: true)
   attr(:can_manage, :boolean, required: true)
   attr(:business, :boolean, default: false)
+  attr(:live_state, :atom, default: nil)
 
   defp site_detail(assigns) do
     link = Sites.current_link(assigns.site)
@@ -387,7 +432,13 @@ defmodule PhoenixKitConsole.Web.ConsoleLive do
         <.link patch={org_path(@org)} class="btn btn-ghost btn-sm">← {gettext("Sites")}</.link>
         <h2 class="text-xl font-semibold">{@site.name}</h2>
         <.state_badge state={Sites.state(@site)} />
+        <.live_badge state={@live_state} />
       </div>
+      <p :if={@live_state == :unreachable} class="text-sm text-base-content/70" id="live-unreachable">
+        {gettext(
+          "Live view can't start this site: the console can't reach it (a firewall, a private network or a password in front of it). Its admin can turn on \"Always stay connected\" in the site's Settings → Console; the next check-in tells them."
+        )}
+      </p>
 
       <div :if={Sites.state(@site) == :forked} class="alert alert-error text-sm">
         {gettext(

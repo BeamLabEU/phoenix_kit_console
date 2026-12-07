@@ -17,6 +17,10 @@ defmodule PhoenixKitConsole.Migrations do
       `attention` and `ops_attention` on sites, and `phoenix_kit_console_snapshots`, the latest value of each
       item per site (`encoding` says how `body` is stored: `json`, or `enc:v1` for items
       that carry personal data)
+    * `3`: live view (phase 4): `live_wanted_until` on sites (until when someone wants the
+      site live), and on site links what the wake-up calls did (`wake_sent_at`,
+      `wake_ok_at`, `wake_failures`) and the live socket (`live_connected_at`,
+      `live_seen_at`, `live_fence`)
 
   Every statement is schema-qualified with the prefix, index names are bare, and existence
   checks are anchored to the target schema.
@@ -27,7 +31,7 @@ defmodule PhoenixKitConsole.Migrations do
   alias PhoenixKit.Migrations.Postgres.Helpers
 
   @initial_version 1
-  @current_version 2
+  @current_version 3
   @default_prefix "public"
   @version_table "phoenix_kit_console_orgs"
 
@@ -267,6 +271,36 @@ defmodule PhoenixKitConsole.Migrations do
     ]
   end
 
+  @doc false
+  # V3 (phase 4): live view. When someone last wanted a site live (the viewer lease), and
+  # per link what the wake-up calls and the live socket did.
+  def up_v3_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+
+    [
+      "ALTER TABLE #{p}phoenix_kit_console_sites ADD COLUMN IF NOT EXISTS live_wanted_until timestamp(0) without time zone",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS wake_sent_at timestamp(0) without time zone",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS wake_ok_at timestamp(0) without time zone",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS wake_failures integer NOT NULL DEFAULT 0",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS live_connected_at timestamp(0) without time zone",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS live_seen_at timestamp(0) without time zone",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS live_fence bigint NOT NULL DEFAULT 0"
+    ]
+  end
+
+  @doc false
+  def down_v3_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+
+    ["ALTER TABLE #{p}phoenix_kit_console_sites DROP COLUMN IF EXISTS live_wanted_until"] ++
+      for column <-
+            ~w(live_fence live_seen_at live_connected_at wake_failures wake_ok_at wake_sent_at) do
+        "ALTER TABLE #{p}phoenix_kit_console_site_links DROP COLUMN IF EXISTS #{column}"
+      end
+  end
+
   defp up_v1(prefix) do
     Helpers.ensure_uuid_v7_function(prefix)
     Enum.each(up_v1_statements(prefix), &execute/1)
@@ -296,6 +330,8 @@ defmodule PhoenixKitConsole.Migrations do
   defp apply_step(:down, 1, prefix), do: down_v1(prefix)
   defp apply_step(:up, 2, prefix), do: Enum.each(up_v2_statements(prefix), &execute/1)
   defp apply_step(:down, 2, prefix), do: Enum.each(down_v2_statements(prefix), &execute/1)
+  defp apply_step(:up, 3, prefix), do: Enum.each(up_v3_statements(prefix), &execute/1)
+  defp apply_step(:down, 3, prefix), do: Enum.each(down_v3_statements(prefix), &execute/1)
 
   defp apply_step(direction, version, _prefix) do
     raise ArgumentError,

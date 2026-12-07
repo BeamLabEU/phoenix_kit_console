@@ -37,6 +37,12 @@ defmodule PhoenixKitConsole.Schemas.SiteLink do
     field(:manifest_hash, :string)
     field(:activated_at, :utc_datetime)
     field(:revoked_at, :utc_datetime)
+    field(:wake_sent_at, :utc_datetime)
+    field(:wake_ok_at, :utc_datetime)
+    field(:wake_failures, :integer, default: 0)
+    field(:live_connected_at, :utc_datetime)
+    field(:live_seen_at, :utc_datetime)
+    field(:live_fence, :integer, default: 0)
 
     belongs_to(:site, PhoenixKitConsole.Schemas.Site,
       foreign_key: :site_uuid,

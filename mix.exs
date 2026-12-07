@@ -107,6 +107,7 @@ defmodule PhoenixKitConsole.MixProject do
 
       # LiveView is needed for the admin page.
       {:phoenix_live_view, "~> 1.1"},
+      {:websock_adapter, "~> 0.5"},
 
       # The module's own Gettext backend (PhoenixKitConsole.Gettext); its
       # catalogue ships in priv/gettext, which is why `priv` is in `files:`.

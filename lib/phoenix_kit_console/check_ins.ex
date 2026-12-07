@@ -325,7 +325,8 @@ defmodule PhoenixKitConsole.CheckIns do
      }
      |> then(fn reply ->
        if link.manifest_hash, do: Map.put(reply, "manifest_ack", link.manifest_hash), else: reply
-     end)}
+     end)
+     |> PhoenixKitConsole.Live.add_to_reply(link)}
   end
 
   defp answer(verdict, _link) when verdict in [:fork, :forked],
