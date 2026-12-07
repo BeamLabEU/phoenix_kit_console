@@ -147,18 +147,18 @@ defmodule PhoenixKitConsole.Live do
       link = repo().one(from(l in SiteLink, where: l.uuid == ^link_uuid, lock: "FOR UPDATE"))
 
       case wake_refusal(link, now()) do
-        nil ->
-          failures =
-            if last_wake_failed?(link), do: link.wake_failures + 1, else: link.wake_failures
-
-          link
-          |> Ecto.Changeset.change(wake_sent_at: now(), wake_failures: failures)
-          |> repo().update!()
-
-        reason ->
-          repo().rollback(reason)
+        nil -> record_wake(link)
+        reason -> repo().rollback(reason)
       end
     end)
+  end
+
+  defp record_wake(link) do
+    failures = if last_wake_failed?(link), do: link.wake_failures + 1, else: link.wake_failures
+
+    link
+    |> Ecto.Changeset.change(wake_sent_at: now(), wake_failures: failures)
+    |> repo().update!()
   end
 
   defp wake_refusal(nil, _now), do: :inactive
