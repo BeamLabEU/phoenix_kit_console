@@ -7,7 +7,7 @@ end
 defmodule PhoenixKitConsole.Test.Router do
   @moduledoc """
   Minimal router for the test suite: the protocol routes exactly as the host gets them
-  (`PhoenixKitConsole.Routes.generate/1`), and the two admin pages at the paths
+  (`PhoenixKitConsole.Routes.generate/1`), and the admin pages at the paths
   `PhoenixKit.Utils.Routes.path/1` produces on a single-language test site.
   """
 
@@ -34,8 +34,12 @@ defmodule PhoenixKitConsole.Test.Router do
     live_session :console_test,
       layout: {PhoenixKitConsole.Test.Layouts, :app},
       on_mount: {PhoenixKitConsole.Test.Hooks, :assign_scope} do
-      live("/console", ConsoleLive, :index)
+      live("/console", SitesLive, :index)
+      live("/console/team", TeamLive, :index)
+      live("/console/add", AddSiteLive, :index)
       live("/console/link", LinkLive, :index)
+      live("/console/sites/:id", SiteLive, :show)
+      live("/console/sites/:id/settings", SiteLive, :settings)
     end
   end
 end

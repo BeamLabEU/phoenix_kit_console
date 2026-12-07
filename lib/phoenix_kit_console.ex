@@ -6,8 +6,10 @@ defmodule PhoenixKitConsole do
   be a console). The **site** side lives in core (`PhoenixKit.ConsoleAgent`): a site links
   itself from Settings → Console and checks in on its own clock.
 
-  * Pages in the admin area, behind the `console` permission: `/admin/console`
-    (organisations, sites, members) and `/admin/console/link` (approving a site). On a
+  * Pages in the admin area, behind the `console` permission, as subtabs of Console:
+    Sites (`/admin/console`, the landing page), Team (`/admin/console/team`); and, not in
+    the menu, Add a site (`/admin/console/add`), a site's Overview and Settings
+    (`/admin/console/sites/:id`, `…/settings`), approving a link (`/admin/console/link`). On a
     public console (phoenixkit.eu) the role new accounts get holds `console`, so a customer
     sees this and nothing else of the admin area.
   * The protocol at the root of the site (`PhoenixKitConsole.Routes`):
@@ -91,14 +93,56 @@ defmodule PhoenixKitConsole do
         label: "Console",
         gettext_backend: PhoenixKitConsole.Gettext,
         gettext_domain: "default",
-        icon: "hero-signal",
         path: "console",
         priority: 660,
         level: :admin,
         permission: module_key(),
+        icon: "hero-signal",
         match: :prefix,
         group: :admin_modules,
-        live_view: {PhoenixKitConsole.Web.ConsoleLive, :index}
+        subtab_display: :when_active,
+        highlight_with_subtabs: false,
+        live_view: {PhoenixKitConsole.Web.SitesLive, :index}
+      },
+      %Tab{
+        id: :admin_console_sites,
+        label: "Sites",
+        gettext_backend: PhoenixKitConsole.Gettext,
+        gettext_domain: "default",
+        path: "console",
+        priority: 661,
+        level: :admin,
+        permission: module_key(),
+        icon: "hero-globe-alt",
+        match: :exact,
+        parent: :admin_console,
+        live_view: {PhoenixKitConsole.Web.SitesLive, :index}
+      },
+      %Tab{
+        id: :admin_console_team,
+        label: "Team",
+        gettext_backend: PhoenixKitConsole.Gettext,
+        gettext_domain: "default",
+        path: "console/team",
+        priority: 662,
+        level: :admin,
+        permission: module_key(),
+        icon: "hero-user-group",
+        parent: :admin_console,
+        live_view: {PhoenixKitConsole.Web.TeamLive, :index}
+      },
+      %Tab{
+        id: :admin_console_add,
+        label: "Add a site",
+        gettext_backend: PhoenixKitConsole.Gettext,
+        gettext_domain: "default",
+        path: "console/add",
+        priority: 663,
+        level: :admin,
+        permission: module_key(),
+        parent: :admin_console,
+        visible: false,
+        live_view: {PhoenixKitConsole.Web.AddSiteLive, :index}
       },
       %Tab{
         id: :admin_console_link,
@@ -106,12 +150,38 @@ defmodule PhoenixKitConsole do
         gettext_backend: PhoenixKitConsole.Gettext,
         gettext_domain: "default",
         path: "console/link",
-        priority: 661,
+        priority: 664,
         level: :admin,
         permission: module_key(),
-        visible: false,
         parent: :admin_console,
+        visible: false,
         live_view: {PhoenixKitConsole.Web.LinkLive, :index}
+      },
+      %Tab{
+        id: :admin_console_site,
+        label: "Site",
+        gettext_backend: PhoenixKitConsole.Gettext,
+        gettext_domain: "default",
+        path: "console/sites/:id",
+        priority: 665,
+        level: :admin,
+        permission: module_key(),
+        parent: :admin_console,
+        visible: false,
+        live_view: {PhoenixKitConsole.Web.SiteLive, :show}
+      },
+      %Tab{
+        id: :admin_console_site_settings,
+        label: "Site settings",
+        gettext_backend: PhoenixKitConsole.Gettext,
+        gettext_domain: "default",
+        path: "console/sites/:id/settings",
+        priority: 666,
+        level: :admin,
+        permission: module_key(),
+        parent: :admin_console,
+        visible: false,
+        live_view: {PhoenixKitConsole.Web.SiteLive, :settings}
       }
     ]
   end
