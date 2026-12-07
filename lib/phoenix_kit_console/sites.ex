@@ -1,0 +1,139 @@
+defmodule PhoenixKitConsole.Sites do
+  @moduledoc """
+  Sites and their links as people see them: lists, the state shown on a badge, and what an
+  organisation's owner can do (revoke a link, accept an installation that came back).
+
+  Unlinking keeps the site as a **tombstone** (`unlinked`, `unlinked_at`): access stops at
+  once and a minimal record stays for whatever references it later (billing, backups).
+  """
+
+  import Ecto.Query
+
+  alias PhoenixKitConsole.{Authz, CheckIns, Events}
+  alias PhoenixKitConsole.Schemas.{Site, SiteLink}
+
+  @doc "The sites of an organisation with their current link, newest first."
+  @spec list_sites(String.t()) :: [Site.t()]
+  def list_sites(org_uuid) do
+    from(s in Site,
+      where: s.org_uuid == ^org_uuid,
+      order_by: [asc: s.status == "unlinked", desc: s.inserted_at],
+      preload: [links: ^from(l in SiteLink, order_by: [desc: l.inserted_at])]
+    )
+    |> repo().all()
+  end
+
+  @doc "A site of an organisation, with its links, or nil."
+  @spec get_site(String.t(), String.t()) :: Site.t() | nil
+  def get_site(org_uuid, uuid) do
+    with {:ok, uuid} <- Ecto.UUID.cast(uuid),
+         %Site{} = site <-
+           repo().one(
+             from(s in Site,
+               where: s.uuid == ^uuid and s.org_uuid == ^org_uuid,
+               preload: [links: ^from(l in SiteLink, order_by: [desc: l.inserted_at])]
+             )
+           ) do
+      site
+    else
+      _ -> nil
+    end
+  end
+
+  @doc "The link that speaks for a site now: the newest one."
+  @spec current_link(Site.t()) :: SiteLink.t() | nil
+  def current_link(%Site{links: links}) when is_list(links), do: List.first(links)
+  def current_link(_), do: nil
+
+  @doc """
+  What a site's badge says: `:online` (checked in within three delays), `:stale`, `:pending`,
+  `:forked`, `:quarantined`, `:revoked`, `:unlinked`.
+  """
+  @spec state(Site.t()) :: atom()
+  def state(%Site{status: "unlinked"}), do: :unlinked
+
+  def state(%Site{} = site) do
+    case current_link(site) do
+      nil -> :pending
+      %SiteLink{status: "pending"} -> :pending
+      %SiteLink{status: "forked"} -> :forked
+      %SiteLink{status: "quarantined"} -> :quarantined
+      %SiteLink{status: "revoked"} -> :revoked
+      %SiteLink{} = link -> if online?(link), do: :online, else: :stale
+    end
+  end
+
+  defp online?(%SiteLink{last_check_in_at: nil}), do: false
+
+  defp online?(%SiteLink{last_check_in_at: at, last_delay: delay}),
+    do: DateTime.diff(now(), at) <= 3 * (delay || CheckIns.default_delay())
+
+  @doc "Revokes a site's current link (owner). The site's next check-in is told so."
+  @spec revoke(Site.t(), map()) :: :ok | {:error, atom()}
+  def revoke(%Site{} = site, actor) do
+    if Authz.can?(actor, :manage_sites, site) do
+      unlink_site(site.uuid, :owner)
+      :ok
+    else
+      {:error, :forbidden}
+    end
+  end
+
+  @doc """
+  Accepts the installation that came back to a quarantined link (owner): its next check-in,
+  which presents the token it already sent, becomes the head again.
+  """
+  @spec accept_installation(Site.t(), map()) :: :ok | {:error, atom()}
+  def accept_installation(%Site{} = site, actor) do
+    with true <- Authz.can?(actor, :manage_sites, site) || {:error, :forbidden},
+         %SiteLink{status: "quarantined", candidate_presented_hash: candidate} = link
+         when is_binary(candidate) <- current_link(site) || {:error, :not_quarantined} do
+      {count, _} =
+        repo().update_all(
+          from(l in SiteLink,
+            where: l.uuid == ^link.uuid and l.status == "quarantined",
+            where: l.candidate_presented_hash == ^candidate
+          ),
+          set: [accepted_presented_hash: candidate, updated_at: now()]
+        )
+
+      if count == 1, do: :ok, else: {:error, :changed}
+    else
+      %SiteLink{} -> {:error, :not_quarantined}
+      {:error, reason} -> {:error, reason}
+      _ -> {:error, :not_quarantined}
+    end
+  end
+
+  @doc """
+  Revokes every link of a site and marks it unlinked (a tombstone). `by` is `:owner` or
+  `:site` (the site said it forgot the link).
+  """
+  @spec unlink_site(String.t(), :owner | :site) :: :ok
+  def unlink_site(site_uuid, by) do
+    {:ok, site} =
+      repo().transaction(fn ->
+        repo().update_all(
+          from(l in SiteLink, where: l.site_uuid == ^site_uuid and l.status != "revoked"),
+          set: [status: "revoked", revoked_at: now(), updated_at: now()]
+        )
+
+        repo().update_all(from(s in Site, where: s.uuid == ^site_uuid),
+          set: [status: "unlinked", unlinked_at: now(), updated_at: now()]
+        )
+
+        repo().get(Site, site_uuid)
+      end)
+
+    if site do
+      payload = %{org_uuid: site.org_uuid, site_uuid: site.uuid, by: by}
+      Events.broadcast(:link_revoked, payload)
+      Events.broadcast(:site_unlinked, payload)
+    end
+
+    :ok
+  end
+
+  defp now, do: DateTime.utc_now() |> DateTime.truncate(:second)
+  defp repo, do: PhoenixKit.RepoHelper.repo()
+end
