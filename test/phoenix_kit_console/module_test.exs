@@ -20,7 +20,8 @@ defmodule PhoenixKitConsole.ModuleTest do
              "console/link",
              "console/sites/:id",
              "console/sites/:id/team",
-             "console/sites/:id/settings"
+             "console/sites/:id/settings",
+             "console/sites/:id/m/:source"
            ]
 
     # In the menu: Console alone; its sites come from `console_children/1`.

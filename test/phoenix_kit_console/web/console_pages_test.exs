@@ -178,25 +178,29 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
         "key" => "core.failed_jobs",
         "kind" => "stat",
         "title" => "Failed jobs",
-        "sensitivity" => "ops"
+        "sensitivity" => "ops",
+        "source" => "core"
       },
       %{
         "key" => "core.versions",
         "kind" => "key_values",
         "title" => "Versions",
-        "sensitivity" => "ops"
+        "sensitivity" => "ops",
+        "source" => "core"
       },
       %{
         "key" => "wa.top",
         "kind" => "table",
         "title" => "Top pages",
-        "sensitivity" => "business"
+        "sensitivity" => "business",
+        "source" => "web_analytics"
       },
       %{
         "key" => "wa.visits",
         "kind" => "series",
         "title" => "Visits",
-        "sensitivity" => "business"
+        "sensitivity" => "business",
+        "source" => "web_analytics"
       }
     ]
 
@@ -225,13 +229,21 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
         extra: %{"items" => items, "manifest" => manifest, "manifest_hash" => "h"}
       )
 
+    # The Overview holds PhoenixKit's own items; Web Analytics has its own page.
     {:ok, _view, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
-    assert html =~ "console-item-core-failed_jobs"
+    assert html =~ "tile-core-failed_jobs"
     assert html =~ "1 234"
+    assert html =~ "core-versions"
     assert html =~ "&lt;b&gt;3.12&lt;/b&gt;"
     refute html =~ "<b>3.12</b>"
+    refute html =~ "Top pages"
+
+    {:ok, _view, html} =
+      live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}/m/web_analytics")
+
     assert html =~ "Top pages"
     assert html =~ ~s(data-kind="series")
+    refute html =~ "tile-core-failed_jobs"
 
     {:ok, _view, html} = live(sign_in(conn, user), "/admin/console")
     assert html =~ "Needs attention"

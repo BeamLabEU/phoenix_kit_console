@@ -13,10 +13,15 @@ defmodule PhoenixKitConsole.Web.ItemCards do
   attr(:items, :list, required: true)
   attr(:now, :any, required: true)
 
+  attr(:headings, :boolean,
+    default: true,
+    doc: "a heading per source (false on a source's own tab)"
+  )
+
   def item_cards(assigns) do
     ~H"""
     <div id="console-items" class="flex flex-col gap-3">
-      <h3 class="text-lg font-semibold">{gettext("Shared by the site")}</h3>
+      <h3 :if={@headings} class="text-lg font-semibold">{gettext("Shared by the site")}</h3>
       <p :if={@items == []} class="text-sm text-base-content/60">
         {gettext(
           "Nothing yet. The site sends only a heartbeat until its admin switches items on, on the site's Settings → Console page."
@@ -27,7 +32,9 @@ defmodule PhoenixKitConsole.Web.ItemCards do
         class="flex flex-col gap-2"
         id={"console-source-#{slug(source)}"}
       >
-        <h4 class="text-sm font-semibold text-base-content/70">{source_label(source)}</h4>
+        <h4 :if={@headings} class="text-sm font-semibold text-base-content/70">
+          {PhoenixKitConsole.Items.source_label(source)}
+        </h4>
         <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           <.item_card :for={item <- items} item={item} now={@now} />
         </div>
@@ -198,15 +205,6 @@ defmodule PhoenixKitConsole.Web.ItemCards do
     |> Enum.sort_by(fn {source, list} -> {source != "core", list |> hd() |> Map.get(:key)} end)
   end
 
-  defp source_label("core"), do: "PhoenixKit"
-
-  defp source_label(source) when is_binary(source) do
-    source
-    |> String.slice(0, 60)
-    |> String.split("_")
-    |> Enum.map_join(" ", &String.capitalize/1)
-  end
-
   @doc false
   # Bar heights 0–38 for the SVG; negative values draw as 0. Values are bounded by
   # @max_number before they get here, so nothing overflows.
@@ -228,15 +226,17 @@ defmodule PhoenixKitConsole.Web.ItemCards do
   defp list(l) when is_list(l), do: l
   defp list(_), do: []
 
-  defp text(v) when is_binary(v), do: String.slice(v, 0, 200)
-  defp text(v) when is_number(v), do: format(v)
-  defp text(v) when is_boolean(v), do: to_string(v)
-  defp text(nil), do: "—"
-  defp text(_), do: "…"
+  @doc false
+  def text(v) when is_binary(v), do: String.slice(v, 0, 200)
+  def text(v) when is_number(v), do: format(v)
+  def text(v) when is_boolean(v), do: to_string(v)
+  def text(nil), do: "—"
+  def text(_), do: "…"
 
-  defp format(v) when is_number(v) and abs(v) > @max_number, do: "…"
+  @doc false
+  def format(v) when is_number(v) and abs(v) > @max_number, do: "…"
 
-  defp format(v) when is_integer(v) and abs(v) >= 1000 do
+  def format(v) when is_integer(v) and abs(v) >= 1000 do
     v
     |> Integer.to_string()
     |> String.reverse()
@@ -244,9 +244,9 @@ defmodule PhoenixKitConsole.Web.ItemCards do
     |> String.reverse()
   end
 
-  defp format(v) when is_float(v), do: :erlang.float_to_binary(v, decimals: 2)
-  defp format(v) when is_number(v), do: to_string(v)
-  defp format(v), do: text(v)
+  def format(v) when is_float(v), do: :erlang.float_to_binary(v, decimals: 2)
+  def format(v) when is_number(v), do: to_string(v)
+  def format(v), do: text(v)
 
   defp border("error"), do: "border-error"
   defp border("warning"), do: "border-warning"

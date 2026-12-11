@@ -22,10 +22,62 @@ defmodule PhoenixKitConsole.Items do
 
     site.uuid
     |> Snapshots.for_site()
+    |> Enum.reject(&(&1.kind == "report"))
     |> Enum.map(&entry(&1, Map.get(by_key, &1.item_key)))
     |> Enum.filter(&(business? or &1.sensitivity == "ops"))
     |> Enum.sort_by(&{Map.get(order, &1.key, 10_000), &1.key})
   end
+
+  @doc """
+  The reports `link`'s site shares (manifest entries of kind `"report"`): `[%{key, title,
+  description, source, renderer, sensitivity}]`. Business ones only with `business: true`.
+  """
+  @spec reports(SiteLink.t() | nil, keyword()) :: [map()]
+  def reports(link, opts \\ []) do
+    business? = Keyword.get(opts, :business, false)
+
+    for %{"kind" => "report"} = m <- manifest(link),
+        sensitivity = if(m["sensitivity"] == "ops", do: "ops", else: "business"),
+        business? or sensitivity == "ops" do
+      %{
+        key: m["key"],
+        title: m["title"] || m["key"],
+        description: m["description"],
+        source: m["source"],
+        renderer: m["renderer"],
+        sensitivity: sensitivity
+      }
+    end
+  end
+
+  @doc """
+  The sources (modules) other than core that share something `link`'s site lets the viewer
+  see, in manifest order: each gets its own tab on the site's page (and in its URL, so only
+  plain names, `[a-z0-9_]`, count).
+  """
+  @spec sources(SiteLink.t() | nil, keyword()) :: [String.t()]
+  def sources(link, opts \\ []) do
+    business? = Keyword.get(opts, :business, false)
+
+    for m <- manifest(link),
+        is_binary(m["source"]) and m["source"] != "core" and m["source"] =~ ~r/^[a-z0-9_]{1,60}$/,
+        business? or m["sensitivity"] == "ops",
+        uniq: true,
+        do: m["source"]
+  end
+
+  @doc "A source's name for people: `core` is PhoenixKit, `web_analytics` Web Analytics."
+  @spec source_label(String.t() | nil) :: String.t()
+  def source_label("core"), do: "PhoenixKit"
+
+  def source_label(source) when is_binary(source) do
+    source
+    |> String.slice(0, 60)
+    |> String.split("_")
+    |> Enum.map_join(" ", &String.capitalize/1)
+  end
+
+  def source_label(_), do: "Other"
 
   @doc """
   Whether `site` needs attention (`"warning"` or `"error"`), for the site list: from all its

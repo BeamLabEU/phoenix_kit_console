@@ -1,9 +1,17 @@
 defmodule PhoenixKitConsole.Web.SiteLive do
   @moduledoc """
   One site: its **Overview** (`/admin/console/sites/:id`, `:show`: state, live view and
-  what it shares, as cards) and its **Settings** (`/settings`, `:settings`: details and
-  key, accepting a restored installation, revoking the link). The sidebar holds the site's
-  pages (Overview, Team, Settings), so the page has no tabs of its own.
+  what PhoenixKit itself shares, `PhoenixKitConsole.Web.CoreOverview`), a page per module
+  that shares something (`/m/:source`, `:source`: its report, asked of the site live, or its
+  items as cards) and its **Settings** (`/settings`, `:settings`: details and key, accepting
+  a restored installation, revoking the link). The sidebar holds the site's pages, so the
+  page has no tabs of its own.
+
+  A module's report (`PhoenixKitConsole.Renderers`) is asked of the site over its live
+  socket (`Live.query/3`) when the page opens and whenever its form changes (`"filter"`).
+  The last answer for the default period is kept, so it shows at once, with its time, until
+  a fresh one arrives; a site that isn't connected yet is woken and asked again when it
+  connects.
 
   A site outside the person's organisations doesn't open (back to the list). While the
   overview is open the page keeps the viewer lease (`PhoenixKitConsole.Live.want/1`, every
@@ -14,14 +22,18 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   import PhoenixKitConsole.Web.Components
   import PhoenixKitConsole.Web.ItemCards
+  import PhoenixKitConsole.Web.CoreOverview
 
   alias PhoenixKit.ConsoleAgent.Crypto
-  alias PhoenixKitConsole.{Items, Live, Sites}
+  alias PhoenixKitConsole.{Items, Live, Renderers, Sites, Snapshots}
   alias PhoenixKitConsole.Web.Context
 
   @tick_ms 30_000
   # Renews the viewer lease (120 s) while the overview stays open.
   @live_ms 45_000
+  # How long to wait for a report's answer before saying so.
+  @answer_ms 20_000
+  @max_params 20
 
   @impl true
   def mount(_params, _session, socket) do
@@ -35,13 +47,26 @@ defmodule PhoenixKitConsole.Web.SiteLive do
        site: nil,
        live_state: nil,
        live_timer: false,
-       reload_pending: false
+       reload_pending: false,
+       source: nil,
+       report: nil,
+       report_params: %{},
+       report_data: nil,
+       report_view: nil,
+       report_at: nil,
+       report_query: nil,
+       report_live?: false,
+       report_error: nil
      )}
   end
 
   @impl true
-  def handle_params(%{"id" => id}, _uri, socket) do
-    socket = socket |> assign(:site_id, id) |> load()
+  def handle_params(%{"id" => id} = params, _uri, socket) do
+    socket =
+      socket
+      |> reset_report(id, params["source"])
+      |> assign(site_id: id, source: params["source"])
+      |> load()
 
     case socket.assigns.site do
       nil ->
@@ -49,6 +74,13 @@ defmodule PhoenixKitConsole.Web.SiteLive do
          socket
          |> put_flash(:error, gettext("That site isn't in your console."))
          |> push_navigate(to: Context.sites_path())}
+
+      site when socket.assigns.live_action == :source ->
+        if socket.assigns.source in socket.assigns.sources do
+          {:noreply, socket |> put_trail(site) |> want_live() |> open_report()}
+        else
+          {:noreply, push_navigate(socket, to: Context.site_path(site))}
+        end
 
       site ->
         {:noreply, socket |> put_trail(site) |> want_live()}
@@ -66,10 +98,19 @@ defmodule PhoenixKitConsole.Web.SiteLive do
         link = Sites.current_link(site)
         business = Context.can?(socket.assigns, :view_business)
 
+        items = Items.for_site(site, link, business: business)
+        source = socket.assigns.source
+
         assign(socket,
           link: link,
           state: Sites.state(site),
-          items: Items.for_site(site, link, business: business),
+          items:
+            if(socket.assigns.live_action == :source,
+              do: Enum.filter(items, &(&1.source == source)),
+              else: Enum.filter(items, &(&1.source in [nil, "core"]))
+            ),
+          sources: Items.sources(link, business: business),
+          reports: Enum.filter(Items.reports(link, business: business), &(&1.source == source)),
           live_state: Live.live_state(site)
         )
     end
@@ -78,12 +119,14 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   defp put_trail(socket, site) do
     case socket.assigns.live_action do
       :settings -> Context.site_trail(socket, site, gettext("Settings"))
+      :source -> Context.site_trail(socket, site, Items.source_label(socket.assigns.source))
       _ -> Context.site_trail(socket, site, nil)
     end
   end
 
   # Opening the overview asks for live values; the page renews it while open.
-  defp want_live(%{assigns: %{live_action: :show, site: %{} = site}} = socket) do
+  defp want_live(%{assigns: %{live_action: action, site: %{} = site}} = socket)
+       when action in [:show, :source] do
     if connected?(socket) do
       state = Live.want(site)
       socket = assign(socket, :live_state, state)
@@ -101,6 +144,115 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   defp want_live(socket), do: socket
 
+  # ── a module's report ──────────────────────────────────────────────────
+
+  # Another site or module: its report starts over.
+  defp reset_report(%{assigns: %{site_id: id, source: source}} = socket, id, source), do: socket
+
+  defp reset_report(socket, _id, _source),
+    do:
+      assign(socket,
+        report: nil,
+        report_params: %{},
+        report_data: nil,
+        report_at: nil,
+        report_query: nil,
+        report_error: nil
+      )
+
+  # The source's first report this console can draw: the kept answer at once, then a fresh one.
+  defp open_report(socket) do
+    report = List.first(socket.assigns.reports)
+    view = report && Renderers.find(report.renderer)
+    socket = assign(socket, report: report, report_view: view, report_error: nil)
+
+    cond do
+      is_nil(report) or is_nil(view) ->
+        socket
+
+      not is_nil(socket.assigns.report_at) ->
+        socket
+
+      true ->
+        socket
+        |> show_kept()
+        |> ask()
+    end
+  end
+
+  defp show_kept(%{assigns: %{report: report, report_view: view, site: site}} = socket) do
+    with {data, at} <- Snapshots.report(site.uuid, report.key),
+         {:ok, decoded} <- view.decode(data) do
+      assign(socket, report_data: decoded, report_at: at)
+    else
+      _ -> socket
+    end
+  end
+
+  defp ask(%{assigns: %{report: %{key: key}, site: site}} = socket) do
+    if connected?(socket) do
+      case Live.query(site, key, socket.assigns.report_params) do
+        {:ok, id} ->
+          Process.send_after(self(), {:answer_timeout, id}, @answer_ms)
+
+          assign(socket,
+            report_query: id,
+            report_live?: socket.assigns.live_state == :live,
+            report_error: nil
+          )
+
+        {:error, _} ->
+          assign(socket, report_query: nil, report_error: :unavailable)
+      end
+    else
+      socket
+    end
+  end
+
+  defp ask(socket), do: socket
+
+  # A question asked before the site was connected went nowhere: ask again once it is.
+  defp reask(%{assigns: %{report_query: id, report_live?: false, live_state: :live}} = socket)
+       when is_binary(id),
+       do: ask(socket)
+
+  defp reask(socket), do: socket
+
+  defp answer(socket, {:ok, data}) do
+    view = socket.assigns.report_view
+
+    case view && view.decode(data) do
+      {:ok, decoded} ->
+        if socket.assigns.report_params == %{},
+          do: Snapshots.store_report(socket.assigns.link, socket.assigns.report.key, data)
+
+        assign(socket,
+          report_data: decoded,
+          report_at: DateTime.utc_now(),
+          report_query: nil,
+          report_error: nil
+        )
+
+      _ ->
+        assign(socket, report_query: nil, report_error: :version)
+    end
+  end
+
+  defp answer(socket, {:error, reason}),
+    do: assign(socket, report_query: nil, report_error: reason)
+
+  # What a report's form sent, as the next question: short strings only, a few of them.
+  defp report_params(params) do
+    params
+    |> Enum.filter(fn {k, v} ->
+      is_binary(k) and not String.starts_with?(k, "_") and byte_size(k) <= 40 and
+        is_binary(v) and byte_size(v) <= 100
+    end)
+    |> Enum.reject(fn {_k, v} -> v == "" end)
+    |> Enum.take(@max_params)
+    |> Map.new()
+  end
+
   @impl true
   def handle_info({:phoenix_kit_console, :site_live, %{site_uuid: uuid}}, socket) do
     case socket.assigns.site do
@@ -113,7 +265,18 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     do: {:noreply, schedule_reload(socket)}
 
   def handle_info(:reload, socket),
-    do: {:noreply, socket |> assign(:reload_pending, false) |> load()}
+    do: {:noreply, socket |> assign(:reload_pending, false) |> load() |> reask()}
+
+  def handle_info(
+        {:phoenix_kit_console_answer, id, result},
+        %{assigns: %{report_query: id}} = socket
+      ),
+      do: {:noreply, answer(socket, result)}
+
+  def handle_info({:answer_timeout, id}, %{assigns: %{report_query: id}} = socket) do
+    error = if socket.assigns.live_state == :live, do: :timeout, else: :waiting
+    {:noreply, assign(socket, report_error: error)}
+  end
 
   def handle_info(:live_want, socket),
     do: {:noreply, socket |> assign(:live_timer, false) |> want_live()}
@@ -160,6 +323,13 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     {:noreply, socket |> put_flash(kind, text) |> load()}
   end
 
+  def handle_event("filter", params, %{assigns: %{live_action: :source, report: %{}}} = socket) do
+    {:noreply, socket |> assign(:report_params, report_params(params)) |> ask()}
+  end
+
+  def handle_event("retry_report", _params, %{assigns: %{report: %{}}} = socket),
+    do: {:noreply, ask(socket)}
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   @impl true
@@ -181,9 +351,82 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     """
   end
 
+  def render(%{live_action: :source} = assigns) do
+    ~H"""
+    <div class="container flex flex-col mx-auto px-4 py-6 gap-4" id={"site-#{@site.uuid}"}>
+      <.summary site={@site} state={@state} live_state={@live_state} now={@now} />
+
+      <%= cond do %>
+        <% @report && @report_view -> %>
+          <.report_status
+            at={@report_at}
+            asking={not is_nil(@report_query)}
+            error={@report_error}
+            live_state={@live_state}
+            now={@now}
+          />
+          <.render_report :if={@report_data} view={@report_view} report={@report_data} loading={not is_nil(@report_query)} />
+          <div
+            :if={!@report_data}
+            class="rounded-xl border border-dashed border-base-300 p-10 text-center text-sm text-base-content/60"
+            id="report-waiting"
+          >
+            <span :if={is_nil(@report_error) or @report_error == :waiting} class="loading loading-spinner loading-md mb-2"></span>
+            <p>{waiting_text(@live_state, @report_error)}</p>
+          </div>
+        <% @report -> %>
+          <div class="alert text-sm" id="report-no-renderer">
+            <.icon name="hero-puzzle-piece" class="w-5 h-5" />
+            <span>
+              {gettext(
+                "The site shares a report this console can't draw: the module that draws it (%{source}) isn't installed here.",
+                source: Items.source_label(@source)
+              )}
+            </span>
+          </div>
+          <.item_cards :if={@items != []} items={@items} now={@now} headings={false} />
+        <% true -> %>
+          <.item_cards items={@items} now={@now} headings={false} />
+      <% end %>
+    </div>
+    """
+  end
+
   def render(assigns) do
     ~H"""
     <div class="container flex flex-col mx-auto px-4 py-6 gap-4" id={"site-#{@site.uuid}"}>
+      <.summary site={@site} state={@state} live_state={@live_state} now={@now} />
+
+      <.state_alerts state={@state} />
+
+      <p :if={@live_state == :unreachable} class="text-sm text-base-content/70" id="live-unreachable">
+        {gettext(
+          "The console can't start live view for this site itself: its address isn't https, or wake-up calls get no answer (a firewall, a private network, a password in front of it, or the site is paused). It still goes live at its next check-in, within a few minutes. To make it instant, the site's admin can turn on \"Always stay connected\" in its Settings → Console."
+        )}
+      </p>
+
+      <.empty_state
+        :if={@items == []}
+        icon="hero-squares-2x2"
+        title={gettext("Nothing shared yet")}
+        description={
+          gettext(
+            "The site only sends a heartbeat until its admin switches items on, in the site's Settings → Console."
+          )
+        }
+      />
+      <.core_overview :if={@items != []} items={@items} now={@now} />
+    </div>
+    """
+  end
+
+  attr(:site, :map, required: true)
+  attr(:state, :atom, required: true)
+  attr(:live_state, :atom, default: nil)
+  attr(:now, :any, required: true)
+
+  defp summary(assigns) do
+    ~H"""
       <div class="flex items-center gap-x-3 gap-y-1 flex-wrap min-w-0 text-sm" id="site-summary">
         <.state_badge state={@state} />
         <.live_badge state={@live_state} />
@@ -204,29 +447,60 @@ defmodule PhoenixKitConsole.Web.SiteLive do
           <% end %>
         </span>
       </div>
+    """
+  end
 
-      <.state_alerts state={@state} />
+  attr(:view, :atom, required: true)
+  attr(:report, :map, required: true)
+  attr(:loading, :boolean, default: false)
 
-      <p :if={@live_state == :unreachable} class="text-sm text-base-content/70" id="live-unreachable">
-        {gettext(
-          "The console can't start live view for this site itself: its address isn't https, or wake-up calls get no answer (a firewall, a private network, a password in front of it, or the site is paused). It still goes live at its next check-in, within a few minutes. To make it instant, the site's admin can turn on \"Always stay connected\" in its Settings → Console."
-        )}
-      </p>
+  defp render_report(assigns), do: assigns.view.report(assigns)
 
-      <.empty_state
-        :if={@items == []}
-        icon="hero-squares-2x2"
-        title={gettext("Nothing shared yet")}
-        description={
-          gettext(
-            "The site only sends a heartbeat until its admin switches items on, in the site's Settings → Console."
-          )
-        }
-      />
-      <.item_cards :if={@items != []} items={@items} now={@now} />
+  attr(:at, :any, default: nil)
+  attr(:asking, :boolean, default: false)
+  attr(:error, :any, default: nil)
+  attr(:live_state, :atom, default: nil)
+  attr(:now, :any, required: true)
+
+  defp report_status(assigns) do
+    ~H"""
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/60" id="report-status">
+      <span :if={@at} class="[&_time]:pointer-events-none">
+        {gettext("Report from")} <.ago datetime={@at} now={@now} />
+      </span>
+      <span :if={@asking and @at} class="flex items-center gap-1">
+        <span class="loading loading-spinner loading-xs"></span> {gettext("Asking the site…")}
+      </span>
+      <span :if={@error && @at} class="text-warning flex items-center gap-2">
+        {error_text(@error)}
+        <button type="button" phx-click="retry_report" class="link">{gettext("Try again")}</button>
+      </span>
     </div>
     """
   end
+
+  defp waiting_text(_live, nil), do: gettext("Asking the site for its report…")
+
+  defp waiting_text(:unreachable, :waiting),
+    do:
+      gettext(
+        "Waiting for the site to connect. It does at its next check-in, within a few minutes, and the report appears then."
+      )
+
+  defp waiting_text(_live, :waiting), do: gettext("Waiting for the site to connect…")
+  defp waiting_text(_live, error), do: error_text(error)
+
+  defp error_text(:timeout), do: gettext("The site didn't answer in time.")
+  defp error_text(:waiting), do: gettext("Waiting for the site to connect.")
+  defp error_text(:unavailable), do: gettext("The site's link isn't active.")
+
+  defp error_text(:version),
+    do: gettext("The site sent a report this console can't read (a different version).")
+
+  defp error_text("not_shared"), do: gettext("The site doesn't share this report now.")
+  defp error_text("busy"), do: gettext("The site is busy with other questions.")
+  defp error_text("too_large"), do: gettext("The site's answer was too large.")
+  defp error_text(_), do: gettext("The site couldn't make the report.")
 
   attr(:state, :atom, required: true)
 

@@ -27,6 +27,8 @@ defmodule PhoenixKitConsole do
 
   alias PhoenixKit.Dashboard.Tab
   alias PhoenixKit.Settings
+  alias PhoenixKitConsole.{Items, Sites}
+  alias PhoenixKitConsole.Web.Context
 
   @version Mix.Project.config()[:version]
 
@@ -171,6 +173,19 @@ defmodule PhoenixKitConsole do
         parent: :admin_console,
         visible: false,
         live_view: {PhoenixKitConsole.Web.SiteLive, :settings}
+      },
+      %Tab{
+        id: :admin_console_site_source,
+        label: "Shared",
+        gettext_backend: PhoenixKitConsole.Gettext,
+        gettext_domain: "default",
+        path: "console/sites/:id/m/:source",
+        priority: 666,
+        level: :admin,
+        permission: module_key(),
+        parent: :admin_console,
+        visible: false,
+        live_view: {PhoenixKitConsole.Web.SiteLive, :source}
       }
     ]
   end
@@ -185,9 +200,14 @@ defmodule PhoenixKitConsole do
     case scope do
       %{user: %{uuid: _} = user} ->
         user
-        |> PhoenixKitConsole.Sites.list_for_user()
+        |> Sites.list_for_user()
         |> Enum.with_index()
-        |> Enum.flat_map(fn {%{site: site}, idx} -> site_tabs(site, 670 + idx * 4) end)
+        |> Enum.flat_map(fn {%{site: site, role: role}, idx} ->
+          business = Context.can?(%{role: role}, :view_business)
+          sources = Items.sources(Sites.current_link(site), business: business)
+
+          site_tabs(site, sources, 670 + idx * 20)
+        end)
 
       _ ->
         []
@@ -198,13 +218,13 @@ defmodule PhoenixKitConsole do
       []
   end
 
-  defp site_tabs(site, priority) do
+  defp site_tabs(site, sources, priority) do
     base = "console/sites/#{site.uuid}"
     id = :"admin_console_site_#{String.replace(site.uuid, "-", "")}"
 
     site_tab = %Tab{
       id: id,
-      label: PhoenixKitConsole.Sites.display_name(site),
+      label: Sites.display_name(site),
       icon: "hero-globe-alt",
       path: base,
       priority: priority,
@@ -216,19 +236,27 @@ defmodule PhoenixKitConsole do
       highlight_with_subtabs: false
     }
 
+    # One tab per module sharing something (Web Analytics…), between Overview and Team.
+    source_tabs =
+      for source <- Enum.take(sources, 12),
+          do:
+            {"m_" <> slug(source), Items.source_label(source), source_icon(source),
+             base <> "/m/" <> source, :prefix, false}
+
     children =
-      [
-        {"overview", "Overview", "hero-chart-bar", base, :exact},
-        {"team", "Team", "hero-user-group", base <> "/team", :prefix},
-        {"settings", "Settings", "hero-cog-6-tooth", base <> "/settings", :prefix}
-      ]
+      ([{"overview", "Overview", "hero-squares-2x2", base, :exact, true}] ++
+         source_tabs ++
+         [
+           {"team", "Team", "hero-user-group", base <> "/team", :prefix, true},
+           {"settings", "Settings", "hero-cog-6-tooth", base <> "/settings", :prefix, true}
+         ])
       |> Enum.with_index(1)
-      |> Enum.map(fn {{key, label, icon, path, match}, n} ->
+      |> Enum.map(fn {{key, label, icon, path, match, translate?}, n} ->
         %Tab{
           id: :"#{id}_#{key}",
           label: label,
-          gettext_backend: PhoenixKitConsole.Gettext,
-          gettext_domain: "default",
+          gettext_backend: if(translate?, do: PhoenixKitConsole.Gettext),
+          gettext_domain: if(translate?, do: "default"),
           icon: icon,
           path: path,
           priority: priority + n,
@@ -241,4 +269,9 @@ defmodule PhoenixKitConsole do
 
     [site_tab | children]
   end
+
+  defp slug(source), do: String.replace(source, ~r/[^a-z0-9_]/, "")
+
+  defp source_icon("web_analytics"), do: "hero-chart-bar"
+  defp source_icon(_source), do: "hero-puzzle-piece"
 end

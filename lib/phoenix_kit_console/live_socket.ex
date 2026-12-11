@@ -17,6 +17,11 @@ defmodule PhoenixKitConsole.LiveSocket do
     most one frame a second of any kind (others are dropped before they are parsed); the
     organisation's open pages are told.
     Anything else is ignored.
+  * `{:query, id, pid, key, params}` (from `Live.query/3`, over PubSub) is sent on to the
+    site as `{"type":"query",…}`; its `{"type":"answer","id":id,…}` goes back to `pid` as
+    `{:phoenix_kit_console_answer, id, result}`. Only answers to a question asked here are
+    read (and before the one-frame-a-second limit, which they don't count against); at most
+    four are waited for, each for 30 s.
   * The link stops being active (revoked, forked): closed with 4003.
   """
   @behaviour WebSock
@@ -27,6 +32,8 @@ defmodule PhoenixKitConsole.LiveSocket do
 
   @tick_ms 15_000
   @silent_ms 45_000
+  @max_pending 4
+  @answer_ms 30_000
 
   @impl true
   def init(%{link_uuid: uuid, fence: fence}) do
@@ -43,7 +50,8 @@ defmodule PhoenixKitConsole.LiveSocket do
          fence: fence,
          streaming?: false,
          last_values_at: nil,
-         heard_at: System.monotonic_time(:millisecond)
+         heard_at: System.monotonic_time(:millisecond),
+         pending: %{}
        }}
     else
       _ -> {:stop, :normal, {4001, "superseded"}, %{link_uuid: uuid, fence: fence}}
@@ -51,7 +59,35 @@ defmodule PhoenixKitConsole.LiveSocket do
   end
 
   @impl true
-  def handle_in({raw, [opcode: :text]}, state) do
+  def handle_in({raw, [opcode: :text]}, %{pending: pending} = state)
+      when map_size(pending) > 0 do
+    case Jason.decode(raw) do
+      {:ok, %{"type" => "answer", "id" => id} = answer} when is_map_key(pending, id) ->
+        {pid, _at} = Map.fetch!(pending, id)
+        send(pid, {:phoenix_kit_console_answer, id, answer_result(answer)})
+
+        {:ok,
+         %{
+           state
+           | pending: Map.delete(pending, id),
+             heard_at: System.monotonic_time(:millisecond)
+         }}
+
+      _ ->
+        handle_values(raw, state)
+    end
+  end
+
+  def handle_in({raw, [opcode: :text]}, state), do: handle_values(raw, state)
+
+  def handle_in(_frame, state),
+    do: {:ok, %{state | heard_at: System.monotonic_time(:millisecond)}}
+
+  defp answer_result(%{"data" => %{} = data}), do: {:ok, data}
+  defp answer_result(%{"error" => reason}) when is_binary(reason), do: {:error, reason}
+  defp answer_result(_answer), do: {:error, "invalid"}
+
+  defp handle_values(raw, state) do
     now = System.monotonic_time(:millisecond)
     on_time? = is_nil(state.last_values_at) or now - state.last_values_at >= 1_000
     state = %{state | heard_at: now}
@@ -74,9 +110,6 @@ defmodule PhoenixKitConsole.LiveSocket do
     end
   end
 
-  def handle_in(_frame, state),
-    do: {:ok, %{state | heard_at: System.monotonic_time(:millisecond)}}
-
   @impl true
   def handle_control(_frame, state),
     do: {:ok, %{state | heard_at: System.monotonic_time(:millisecond)}}
@@ -84,6 +117,7 @@ defmodule PhoenixKitConsole.LiveSocket do
   @impl true
   def handle_info(:tick, state) do
     Process.send_after(self(), :tick, @tick_ms)
+    state = %{state | pending: expire(state.pending, System.monotonic_time(:millisecond))}
 
     case repo().get(SiteLink, state.link_uuid) do
       %SiteLink{status: "active", live_fence: fence} when fence <= state.fence ->
@@ -98,6 +132,20 @@ defmodule PhoenixKitConsole.LiveSocket do
   end
 
   def handle_info({:want, _ttl}, state), do: tell(%{state | streaming?: false}, true)
+
+  def handle_info({:query, id, pid, key, params}, state)
+      when is_binary(id) and is_pid(pid) and is_binary(key) and is_map(params) do
+    now = System.monotonic_time(:millisecond)
+    pending = expire(state.pending, now)
+
+    if map_size(pending) >= @max_pending do
+      send(pid, {:phoenix_kit_console_answer, id, {:error, "busy"}})
+      {:ok, %{state | pending: pending}}
+    else
+      frame = Jason.encode!(%{"type" => "query", "id" => id, "key" => key, "params" => params})
+      {:push, {:text, frame}, %{state | pending: Map.put(pending, id, {pid, now})}}
+    end
+  end
 
   def handle_info({:live_taken, fence, pid}, state) when pid != self() and fence >= state.fence,
     do: {:stop, :normal, {4001, "superseded"}, state}
@@ -114,6 +162,10 @@ defmodule PhoenixKitConsole.LiveSocket do
   end
 
   def terminate(_reason, _state), do: :ok
+
+  # Questions unanswered for 30 s are forgotten (their asker gave up long before).
+  defp expire(pending, now),
+    do: Map.reject(pending, fn {_id, {_pid, at}} -> now - at > @answer_ms end)
 
   # Tells the site what to do now; resends `stream` each tick so the site's own stream
   # deadline keeps moving while someone looks.

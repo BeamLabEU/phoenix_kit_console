@@ -63,6 +63,25 @@ defmodule PhoenixKitConsole.Live do
     :exit, _ -> :unavailable
   end
 
+  @doc """
+  Asks `site`'s report `key` a question over its live socket, on whichever node holds it.
+  The answer comes to the calling process as `{:phoenix_kit_console_answer, id, result}`,
+  `result` being `{:ok, data}` or `{:error, reason}`; nothing comes when no socket is
+  connected, so the caller keeps its own timeout. Returns `{:ok, id}`.
+  """
+  @spec query(Site.t(), String.t(), map()) :: {:ok, String.t()} | {:error, :unavailable}
+  def query(%Site{uuid: uuid}, key, params) when is_binary(key) and is_map(params) do
+    case active_link(uuid) do
+      %SiteLink{} = link ->
+        id = Base.url_encode64(:crypto.strong_rand_bytes(9), padding: false)
+        Manager.broadcast(link_topic(link.uuid), {:query, id, self(), key, params})
+        {:ok, id}
+
+      nil ->
+        {:error, :unavailable}
+    end
+  end
+
   @doc "Whether someone wants `site` live right now."
   @spec wanted?(Site.t() | String.t()) :: boolean()
   def wanted?(%Site{live_wanted_until: until}), do: future?(until)

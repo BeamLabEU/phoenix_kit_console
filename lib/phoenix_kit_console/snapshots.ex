@@ -88,6 +88,16 @@ defmodule PhoenixKitConsole.Snapshots do
       |> Enum.filter(&(is_map(&1) and is_binary(&1["key"])))
       |> Enum.map(&sanitize_entry/1)
 
+    reports = for %{"kind" => "report", "key" => key} <- entries, do: key
+
+    # A report no longer shared takes its kept answer with it (reports send no tombstones).
+    repo().delete_all(
+      from(s in Snapshot,
+        where:
+          s.site_uuid == ^link.site_uuid and s.kind == "report" and s.item_key not in ^reports
+      )
+    )
+
     link
     |> Ecto.Changeset.change(manifest: entries, manifest_hash: clean(hash, 64))
     |> repo().update!()
@@ -95,7 +105,7 @@ defmodule PhoenixKitConsole.Snapshots do
 
   defp store_manifest(link, _body), do: link
 
-  @entry_fields ~w(key kind title description unit measure every sensitivity personal_data source)
+  @entry_fields ~w(key kind title description unit measure every sensitivity personal_data source renderer)
 
   defp sanitize_entry(entry) do
     entry
@@ -176,6 +186,63 @@ defmodule PhoenixKitConsole.Snapshots do
       end
     else
       {"json", json, nil}
+    end
+  end
+
+  @max_report 256 * 1024
+
+  @doc """
+  Keeps the last answer `link`'s site gave to its report `key` for the default period, so
+  the report shows at once (marked with its time) while the site isn't connected. Stored as
+  the report's snapshot (kind `"report"`, encrypted like any item when the manifest or the
+  operator asks), only for a key the manifest declares as a report.
+  """
+  @spec store_report(SiteLink.t(), String.t(), map()) :: :ok
+  def store_report(%SiteLink{manifest: manifest} = link, key, %{} = data) when is_binary(key) do
+    entry = Enum.find(manifest || [], &(&1["key"] == key and &1["kind"] == "report"))
+    json = if entry, do: Jason.encode!(%{"kind" => "report", "data" => data})
+
+    if entry && byte_size(json) <= @max_report do
+      personal? = entry["personal_data"] == true
+      sensitivity = if entry["sensitivity"] == "ops", do: "ops", else: "business"
+
+      with {encoding, body, nil} <- encode(json, personal?) do
+        now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+        repo().insert!(
+          %Snapshot{
+            site_uuid: link.site_uuid,
+            item_key: key,
+            kind: "report",
+            encoding: encoding,
+            body: body,
+            sensitivity: sensitivity,
+            collected_at: now,
+            inserted_at: now,
+            updated_at: now
+          },
+          on_conflict: {:replace, [:encoding, :body, :sensitivity, :collected_at, :updated_at]},
+          conflict_target: [:site_uuid, :item_key]
+        )
+      end
+    end
+
+    :ok
+  end
+
+  @doc "The kept answer of `site_uuid`'s report `key`: `{data, at}` or nil."
+  @spec report(String.t(), String.t()) :: {map(), DateTime.t()} | nil
+  def report(site_uuid, key) do
+    with %Snapshot{} = snap <-
+           repo().one(
+             from(s in Snapshot,
+               where: s.site_uuid == ^site_uuid and s.item_key == ^key and s.kind == "report"
+             )
+           ),
+         {:ok, %{"data" => %{} = data}} <- decode(snap) do
+      {data, snap.collected_at}
+    else
+      _ -> nil
     end
   end
 
