@@ -26,7 +26,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   alias PhoenixKit.ConsoleAgent.Crypto
   alias PhoenixKitConsole.{Items, Live, Renderers, Sites, Snapshots}
-  alias PhoenixKitConsole.Web.Context
+  alias PhoenixKitConsole.Web.{Context, GenericReport}
 
   @tick_ms 30_000
   # Renews the viewer lease (120 s) while the overview stays open.
@@ -53,6 +53,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
        report_params: %{},
        report_data: nil,
        report_view: nil,
+       report_generic?: false,
        report_at: nil,
        report_query: nil,
        report_live?: false,
@@ -164,10 +165,20 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   defp open_report(socket) do
     report = List.first(socket.assigns.reports)
     view = report && Renderers.find(report.renderer)
-    socket = assign(socket, report: report, report_view: view, report_error: nil)
+    # Without the module that draws it, the report is drawn plainly from its answer.
+    generic? = not is_nil(report) and is_nil(view)
+    view = if generic?, do: GenericReport, else: view
+
+    socket =
+      assign(socket,
+        report: report,
+        report_view: view,
+        report_generic?: generic?,
+        report_error: nil
+      )
 
     cond do
-      is_nil(report) or is_nil(view) ->
+      is_nil(report) ->
         socket
 
       not is_nil(socket.assigns.report_at) ->
@@ -238,15 +249,15 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     end
   end
 
+  defp answer(socket, {:error, reason}),
+    do: assign(socket, report_query: nil, report_error: reason)
+
   # A site's answer is untrusted: a renderer that can't read it must not take the page down.
   defp decode(view, data) do
     view.decode(data)
   rescue
     _ -> {:error, :version}
   end
-
-  defp answer(socket, {:error, reason}),
-    do: assign(socket, report_query: nil, report_error: reason)
 
   # What a report's form sent, as the next question: short strings only, a few of them.
   defp report_params(params) do
@@ -365,6 +376,19 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
       <%= cond do %>
         <% @report && @report_view -> %>
+          <div
+            :if={@report_generic?}
+            class="flex items-start gap-3 rounded-lg border border-info/30 bg-info/5 px-4 py-3 text-sm"
+            id="report-plain-note"
+          >
+            <.icon name="hero-information-circle" class="w-5 h-5 shrink-0 text-info" />
+            <span>
+              {gettext(
+                "A plain view of what the site sends. Install the %{module} module on this console for its full report, with periods to choose and proper charts. It doesn't need to be switched on here.",
+                module: Items.source_label(@source)
+              )}
+            </span>
+          </div>
           <.report_status
             at={@report_at}
             asking={not is_nil(@report_query) and is_nil(@report_error)}
@@ -386,17 +410,6 @@ defmodule PhoenixKitConsole.Web.SiteLive do
             <span :if={is_nil(@report_error) or @report_error == :waiting} class="loading loading-spinner loading-md mb-2"></span>
             <p>{waiting_text(@live_state, @report_error)}</p>
           </div>
-        <% @report -> %>
-          <div class="alert text-sm" id="report-no-renderer">
-            <.icon name="hero-puzzle-piece" class="w-5 h-5" />
-            <span>
-              {gettext(
-                "The site shares a report this console can't draw: the module that draws it (%{source}) isn't installed here.",
-                source: Items.source_label(@source)
-              )}
-            </span>
-          </div>
-          <.item_cards :if={@items != []} items={@items} now={@now} headings={false} />
         <% true -> %>
           <.item_cards items={@items} now={@now} headings={false} />
       <% end %>

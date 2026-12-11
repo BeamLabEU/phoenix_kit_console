@@ -7,6 +7,7 @@ defmodule PhoenixKitConsole.Web.ReportPageTest do
   alias PhoenixKitConsole.{Items, Live, Snapshots}
   alias PhoenixKitConsole.Schemas.SiteLink
   alias PhoenixKitConsole.Test.Repo
+  alias PhoenixKitConsole.Web.GenericReport
 
   defp sign_in(conn, user),
     do: put_test_scope(conn, fake_scope(user_uuid: user.uuid, email: user.email))
@@ -132,11 +133,90 @@ defmodule PhoenixKitConsole.Web.ReportPageTest do
     assert render(view) =~ "didn&#39;t answer in time"
   end
 
-  test "a report this console can't draw says so", %{conn: conn} do
+  test "without the module that draws it, the report is drawn plainly from its shape",
+       %{conn: conn} do
     s = site_with_report("other.renderer")
-    {:ok, _view, html} = page(conn, s)
-    assert html =~ "report-no-renderer"
-    refute_receive {:query, _, _, _, _}, 200
+    {:ok, view, html} = page(conn, s)
+    assert html =~ "report-plain-note"
+    assert html =~ "Install the Web Analytics module"
+
+    assert_receive {:query, id, pid, "web_analytics.reports", %{}}, 1_000
+
+    answer = %{
+      "v" => 1,
+      "period" => "7d",
+      "visitors" => 12,
+      "overview" => %{"pageviews" => 30, "bounce_rate" => 41.5},
+      "series" => [["2026-12-01", 3], ["2026-12-02", 5]],
+      "top_paths" => [%{"label" => "<b>/</b>", "pageviews" => 7}],
+      "odd" => [1, %{"x" => 1}],
+      "nested" => %{"deep" => %{"x" => 1}}
+    }
+
+    send(pid, {:phoenix_kit_console_answer, id, {:ok, answer}})
+    html = render(view)
+    assert html =~ "generic-report"
+    assert html =~ "Visitors"
+    assert html =~ "Bounce rate"
+    assert html =~ "41.50"
+    assert html =~ "Top paths"
+    assert html =~ "&lt;b&gt;/&lt;/b&gt;"
+    refute html =~ "<b>/</b>"
+    assert html =~ "<svg"
+
+    # Kept like any report.
+    assert {%{"visitors" => 12}, _} = Snapshots.report(s.site_id, "web_analytics.reports")
+  end
+
+  test "a report's own plain sections are all the plain view draws" do
+    answer = %{
+      "session_timeout" => 30,
+      "plain" => [
+        %{
+          "kind" => "stats",
+          "title" => "Overview",
+          "data" => %{
+            "pairs" => [["Visitors", 22], ["Bounce rate", 95.5, "%"], ["Odd", "x"], [1, 2]]
+          }
+        },
+        %{
+          "kind" => "series",
+          "title" => "Page views",
+          "data" => %{"points" => [["2026-12-01", 3]]}
+        },
+        %{
+          "kind" => "table",
+          "title" => "Top pages",
+          "data" => %{"columns" => ["Page", "Views"], "rows" => [["<i>/</i>", 7], "bad"]}
+        },
+        %{"kind" => "script", "data" => %{}}
+      ]
+    }
+
+    html = render_component(&GenericReport.report/1, report: answer, loading: false)
+    assert html =~ "Visitors"
+    assert html =~ "95.50"
+    assert html =~ "Top pages"
+    assert html =~ "&lt;i&gt;/&lt;/i&gt;"
+    assert html =~ "<svg"
+    refute html =~ "Session timeout"
+  end
+
+  test "the plain view takes any shape without failing" do
+    for answer <- [
+          %{},
+          %{"a" => nil, "b" => [], "c" => [[1, 2]], "d" => [["x", 1.0e300]], "e" => "x"},
+          %{"rows" => [%{"k" => %{"x" => 1}, "n" => 1}], "m" => %{"a" => "b"}},
+          %{String.duplicate("k", 500) => 1}
+        ] do
+      html =
+        render_component(&GenericReport.report/1,
+          report: answer,
+          loading: false
+        )
+
+      assert html =~ "generic-report"
+    end
   end
 
   test "the module's tab is listed for the site; an unknown one goes back to the overview",
