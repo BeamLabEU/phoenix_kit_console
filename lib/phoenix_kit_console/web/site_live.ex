@@ -535,8 +535,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   defp mode_detail(%{mode: :live} = assigns) do
     ~H"""
-    {gettext("changes arrive within a few seconds")} ·
-    {gettext("last check-in")} <.ago datetime={@site.last_seen_at} now={@now} />
+    {gettext("changes arrive within a few seconds")}
     """
   end
 
