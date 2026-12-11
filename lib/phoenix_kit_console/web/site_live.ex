@@ -182,7 +182,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   defp show_kept(%{assigns: %{report: report, report_view: view, site: site}} = socket) do
     with {data, at} <- Snapshots.report(site.uuid, report.key),
-         {:ok, decoded} <- view.decode(data) do
+         {:ok, decoded} <- decode(view, data) do
       assign(socket, report_data: decoded, report_at: at)
     else
       _ -> socket
@@ -221,7 +221,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   defp answer(socket, {:ok, data}) do
     view = socket.assigns.report_view
 
-    case view && view.decode(data) do
+    case view && decode(view, data) do
       {:ok, decoded} ->
         if socket.assigns.report_params == %{},
           do: Snapshots.store_report(socket.assigns.link, socket.assigns.report.key, data)
@@ -236,6 +236,13 @@ defmodule PhoenixKitConsole.Web.SiteLive do
       _ ->
         assign(socket, report_query: nil, report_error: :version)
     end
+  end
+
+  # A site's answer is untrusted: a renderer that can't read it must not take the page down.
+  defp decode(view, data) do
+    view.decode(data)
+  rescue
+    _ -> {:error, :version}
   end
 
   defp answer(socket, {:error, reason}),
@@ -360,12 +367,17 @@ defmodule PhoenixKitConsole.Web.SiteLive do
         <% @report && @report_view -> %>
           <.report_status
             at={@report_at}
-            asking={not is_nil(@report_query)}
+            asking={not is_nil(@report_query) and is_nil(@report_error)}
             error={@report_error}
             live_state={@live_state}
             now={@now}
           />
-          <.render_report :if={@report_data} view={@report_view} report={@report_data} loading={not is_nil(@report_query)} />
+          <.render_report
+            :if={@report_data}
+            view={@report_view}
+            report={@report_data}
+            loading={not is_nil(@report_query) and is_nil(@report_error)}
+          />
           <div
             :if={!@report_data}
             class="rounded-xl border border-dashed border-base-300 p-10 text-center text-sm text-base-content/60"
@@ -490,7 +502,9 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   defp waiting_text(_live, :waiting), do: gettext("Waiting for the site to connect…")
   defp waiting_text(_live, error), do: error_text(error)
 
-  defp error_text(:timeout), do: gettext("The site didn't answer in time.")
+  defp error_text(reason) when reason in [:timeout, "timeout"],
+    do: gettext("The site didn't answer in time.")
+
   defp error_text(:waiting), do: gettext("Waiting for the site to connect.")
   defp error_text(:unavailable), do: gettext("The site's link isn't active.")
 

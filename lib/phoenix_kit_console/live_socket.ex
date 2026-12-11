@@ -61,7 +61,11 @@ defmodule PhoenixKitConsole.LiveSocket do
   @impl true
   def handle_in({raw, [opcode: :text]}, %{pending: pending} = state)
       when map_size(pending) > 0 do
-    case Jason.decode(raw) do
+    # Only a frame that can be an answer is parsed here; anything else goes through the
+    # one-frame-a-second limit as usual.
+    decoded = if :binary.match(raw, ~s("answer")) != :nomatch, do: Jason.decode(raw)
+
+    case decoded do
       {:ok, %{"type" => "answer", "id" => id} = answer} when is_map_key(pending, id) ->
         {pid, _at} = Map.fetch!(pending, id)
         send(pid, {:phoenix_kit_console_answer, id, answer_result(answer)})

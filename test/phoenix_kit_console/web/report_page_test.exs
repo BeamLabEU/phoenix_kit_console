@@ -117,6 +117,21 @@ defmodule PhoenixKitConsole.Web.ReportPageTest do
     refute render(view) =~ "views=6"
   end
 
+  test "an answer the renderer chokes on, and a timeout, keep the page up", %{conn: conn} do
+    s = site_with_report()
+    {:ok, view, _html} = page(conn, s)
+    assert_receive {:query, id, pid, _key, _params}, 1_000
+    send(pid, {:phoenix_kit_console_answer, id, {:ok, %{"v" => 1, "boom" => true}}})
+    assert render(view) =~ "can&#39;t read"
+
+    view |> element("#report-waiting") |> render()
+    send(view.pid, {:phoenix_kit_console_answer, "x", {:error, "timeout"}})
+    render_click(view, "retry_report", %{})
+    assert_receive {:query, id2, ^pid, _key, _params}, 1_000
+    send(pid, {:phoenix_kit_console_answer, id2, {:error, "timeout"}})
+    assert render(view) =~ "didn&#39;t answer in time"
+  end
+
   test "a report this console can't draw says so", %{conn: conn} do
     s = site_with_report("other.renderer")
     {:ok, _view, html} = page(conn, s)

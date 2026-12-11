@@ -109,7 +109,7 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
     pairs =
       case assigns.item.data do
         %{"pairs" => pairs} when is_list(pairs) ->
-          for [k, v] <- Enum.take(pairs, 200), is_binary(k), do: {k, to_string(v)}
+          for [k, v] <- Enum.take(pairs, 200), is_binary(k), do: {k, text(v)}
 
         _ ->
           []

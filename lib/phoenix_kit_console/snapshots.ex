@@ -221,7 +221,18 @@ defmodule PhoenixKitConsole.Snapshots do
             inserted_at: now,
             updated_at: now
           },
-          on_conflict: {:replace, [:encoding, :body, :sensitivity, :collected_at, :updated_at]},
+          on_conflict:
+            {:replace,
+             [
+               :kind,
+               :encoding,
+               :body,
+               :attention,
+               :error,
+               :sensitivity,
+               :collected_at,
+               :updated_at
+             ]},
           conflict_target: [:site_uuid, :item_key]
         )
       end

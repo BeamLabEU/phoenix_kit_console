@@ -2,6 +2,7 @@ defmodule PhoenixKitConsole.Test.Renderer do
   @moduledoc "A report renderer for tests: draws the answer's `views` and `period`."
   use Phoenix.Component
 
+  def decode(%{"v" => 1, "boom" => true}), do: raise("bad answer")
   def decode(%{"v" => 1} = answer), do: {:ok, %{views: answer["views"], period: answer["period"]}}
   def decode(_answer), do: {:error, :version}
 
