@@ -23,6 +23,8 @@ defmodule PhoenixKitConsole do
   """
   use PhoenixKit.Module
 
+  require Logger
+
   alias PhoenixKit.Dashboard.Tab
   alias PhoenixKit.Settings
 
@@ -102,34 +104,8 @@ defmodule PhoenixKitConsole do
         group: :admin_modules,
         subtab_display: :when_active,
         highlight_with_subtabs: false,
+        dynamic_children: &__MODULE__.console_children/1,
         live_view: {PhoenixKitConsole.Web.SitesLive, :index}
-      },
-      %Tab{
-        id: :admin_console_sites,
-        label: "Sites",
-        gettext_backend: PhoenixKitConsole.Gettext,
-        gettext_domain: "default",
-        path: "console",
-        priority: 661,
-        level: :admin,
-        permission: module_key(),
-        icon: "hero-globe-alt",
-        match: :exact,
-        parent: :admin_console,
-        live_view: {PhoenixKitConsole.Web.SitesLive, :index}
-      },
-      %Tab{
-        id: :admin_console_team,
-        label: "Team",
-        gettext_backend: PhoenixKitConsole.Gettext,
-        gettext_domain: "default",
-        path: "console/team",
-        priority: 662,
-        level: :admin,
-        permission: module_key(),
-        icon: "hero-user-group",
-        parent: :admin_console,
-        live_view: {PhoenixKitConsole.Web.TeamLive, :index}
       },
       %Tab{
         id: :admin_console_add,
@@ -137,7 +113,7 @@ defmodule PhoenixKitConsole do
         gettext_backend: PhoenixKitConsole.Gettext,
         gettext_domain: "default",
         path: "console/add",
-        priority: 663,
+        priority: 661,
         level: :admin,
         permission: module_key(),
         parent: :admin_console,
@@ -150,7 +126,7 @@ defmodule PhoenixKitConsole do
         gettext_backend: PhoenixKitConsole.Gettext,
         gettext_domain: "default",
         path: "console/link",
-        priority: 664,
+        priority: 662,
         level: :admin,
         permission: module_key(),
         parent: :admin_console,
@@ -159,11 +135,11 @@ defmodule PhoenixKitConsole do
       },
       %Tab{
         id: :admin_console_site,
-        label: "Site",
+        label: "Overview",
         gettext_backend: PhoenixKitConsole.Gettext,
         gettext_domain: "default",
         path: "console/sites/:id",
-        priority: 665,
+        priority: 663,
         level: :admin,
         permission: module_key(),
         parent: :admin_console,
@@ -171,12 +147,25 @@ defmodule PhoenixKitConsole do
         live_view: {PhoenixKitConsole.Web.SiteLive, :show}
       },
       %Tab{
+        id: :admin_console_site_team,
+        label: "Team",
+        gettext_backend: PhoenixKitConsole.Gettext,
+        gettext_domain: "default",
+        path: "console/sites/:id/team",
+        priority: 664,
+        level: :admin,
+        permission: module_key(),
+        parent: :admin_console,
+        visible: false,
+        live_view: {PhoenixKitConsole.Web.TeamLive, :index}
+      },
+      %Tab{
         id: :admin_console_site_settings,
-        label: "Site settings",
+        label: "Settings",
         gettext_backend: PhoenixKitConsole.Gettext,
         gettext_domain: "default",
         path: "console/sites/:id/settings",
-        priority: 666,
+        priority: 665,
         level: :admin,
         permission: module_key(),
         parent: :admin_console,
@@ -184,5 +173,72 @@ defmodule PhoenixKitConsole do
         live_view: {PhoenixKitConsole.Web.SiteLive, :settings}
       }
     ]
+  end
+
+  @doc """
+  The sidebar under Console: one entry per site the signed-in person sees, each opening to
+  its Overview, Team and Settings. Read on every admin page, so a database blip gives an
+  empty list rather than a broken sidebar.
+  """
+  @spec console_children(term()) :: [Tab.t()]
+  def console_children(scope) do
+    case scope do
+      %{user: %{uuid: _} = user} ->
+        user
+        |> PhoenixKitConsole.Sites.list_for_user()
+        |> Enum.with_index()
+        |> Enum.flat_map(fn {%{site: site}, idx} -> site_tabs(site, 670 + idx * 4) end)
+
+      _ ->
+        []
+    end
+  rescue
+    e in [Ecto.QueryError, DBConnection.ConnectionError, Postgrex.Error] ->
+      Logger.warning("[Console] sidebar sites failed: #{inspect(e)}")
+      []
+  end
+
+  defp site_tabs(site, priority) do
+    base = "console/sites/#{site.uuid}"
+    id = :"admin_console_site_#{String.replace(site.uuid, "-", "")}"
+
+    site_tab = %Tab{
+      id: id,
+      label: PhoenixKitConsole.Sites.display_name(site),
+      icon: "hero-globe-alt",
+      path: base,
+      priority: priority,
+      level: :admin,
+      permission: module_key(),
+      match: :prefix,
+      parent: :admin_console,
+      subtab_display: :when_active,
+      highlight_with_subtabs: false
+    }
+
+    children =
+      [
+        {"overview", "Overview", "hero-chart-bar", base, :exact},
+        {"team", "Team", "hero-user-group", base <> "/team", :prefix},
+        {"settings", "Settings", "hero-cog-6-tooth", base <> "/settings", :prefix}
+      ]
+      |> Enum.with_index(1)
+      |> Enum.map(fn {{key, label, icon, path, match}, n} ->
+        %Tab{
+          id: :"#{id}_#{key}",
+          label: label,
+          gettext_backend: PhoenixKitConsole.Gettext,
+          gettext_domain: "default",
+          icon: icon,
+          path: path,
+          priority: priority + n,
+          level: :admin,
+          permission: module_key(),
+          match: match,
+          parent: id
+        }
+      end)
+
+    [site_tab | children]
   end
 end

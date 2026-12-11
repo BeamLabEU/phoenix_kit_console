@@ -1,37 +1,10 @@
 defmodule PhoenixKitConsole.Web.Components do
   @moduledoc """
-  Shared pieces of the console's pages: the page frame (the admin area's live session
-  supplies the layout, menu and breadcrumb; this is only the content's wrapper), the
-  organisation picker and the site state badge.
+  Shared pieces of the console's pages: the site state badge and its words. The admin
+  area's live session supplies the layout, menu and breadcrumb.
   """
   use Phoenix.Component
   use Gettext, backend: PhoenixKitConsole.Gettext
-
-  attr(:parent, :map, required: true, doc: "the LiveView's assigns")
-  slot(:inner_block, required: true)
-
-  def page(assigns) do
-    ~H"""
-    <div id="console-page">{render_slot(@inner_block)}</div>
-    """
-  end
-
-  attr(:orgs, :list, required: true)
-  attr(:org, :map, default: nil)
-
-  @doc "The organisation picker, shown only to someone in more than one (`select_org`)."
-  def org_picker(assigns) do
-    ~H"""
-    <form :if={length(@orgs) > 1} id="console-org-form" phx-change="select_org" class="flex items-center gap-2">
-      <span class="text-sm text-base-content/60">{gettext("Organisation")}</span>
-      <select name="org" class="select select-bordered select-sm">
-        <option :for={{o, _} <- @orgs} value={o.uuid} selected={@org && o.uuid == @org.uuid}>
-          {o.name}
-        </option>
-      </select>
-    </form>
-    """
-  end
 
   attr(:state, :atom, required: true)
 

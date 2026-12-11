@@ -41,6 +41,35 @@ defmodule PhoenixKitConsole.Web.LinkLiveTest do
     assert Repo.aggregate(LinkRequest, :count) == 1
   end
 
+  test "approving into a new organisation creates it, owned by the approver", %{conn: conn} do
+    user = user_fixture()
+    params = site_params(key_pair())
+
+    {:ok, view, _html} = live(sign_in(conn, user), link_path(params))
+
+    html = view |> form("#link-approve-form") |> render_change(%{"org_uuid" => "new"})
+    assert html =~ "link-new-org"
+
+    html =
+      view
+      |> form("#link-approve-form")
+      |> render_submit(%{"org_uuid" => "new", "new_org_name" => " "})
+
+    assert html =~ "Give the new organisation a name."
+
+    assert {:error, {:redirect, %{to: url}}} =
+             view
+             |> form("#link-approve-form")
+             |> render_submit(%{"org_uuid" => "new", "new_org_name" => "Client"})
+
+    assert String.starts_with?(url, params["callback"] <> "?")
+
+    assert {org, "owner"} =
+             Enum.find(Orgs.list_for_user(user), fn {o, _} -> o.name == "Client" end)
+
+    assert org.type == "team"
+  end
+
   test "deny sends the browser back with error=denied", %{conn: conn} do
     user = user_fixture()
     params = site_params(key_pair())

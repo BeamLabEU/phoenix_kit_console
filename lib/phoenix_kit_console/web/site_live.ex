@@ -1,10 +1,9 @@
 defmodule PhoenixKitConsole.Web.SiteLive do
   @moduledoc """
-  One site (`/admin/console/sites/:id`), in two tabs:
-
-    * **Overview** (`:show`): its state, live view, and what it shares, as cards.
-    * **Settings** (`:settings`): its details and key, accepting a restored installation,
-      revoking the link.
+  One site: its **Overview** (`/admin/console/sites/:id`, `:show`: state, live view and
+  what it shares, as cards) and its **Settings** (`/settings`, `:settings`: details and
+  key, accepting a restored installation, revoking the link). The sidebar holds the site's
+  pages (Overview, Team, Settings), so the page has no tabs of its own.
 
   A site outside the person's organisations doesn't open (back to the list). While the
   overview is open the page keeps the viewer lease (`PhoenixKitConsole.Live.want/1`, every
@@ -76,13 +75,8 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   defp put_trail(socket, site) do
     case socket.assigns.live_action do
-      :settings ->
-        Context.trail(socket, gettext("Settings"), [
-          %{label: site.name, path: Context.site_path(site)}
-        ])
-
-      _ ->
-        Context.trail(socket, site.name)
+      :settings -> Context.site_trail(socket, site, gettext("Settings"))
+      _ -> Context.site_trail(socket, site, nil)
     end
   end
 
@@ -167,68 +161,65 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   @impl true
   def render(%{site: nil} = assigns), do: ~H""
 
-  def render(assigns) do
+  def render(%{live_action: :settings} = assigns) do
     ~H"""
-    <div class="flex flex-col w-full px-4 pt-2 pb-4 gap-4" id={"site-#{@site.uuid}"}>
-      <div class="flex items-center gap-2 flex-wrap min-w-0">
-        <a href={@site.url} target="_blank" rel="noopener" class="text-sm text-base-content/60 link link-hover truncate">
-          {@site.url}
-        </a>
-        <.state_badge state={@state} />
-        <.live_badge :if={@live_action == :show} state={@live_state} />
+    <div class="container flex flex-col mx-auto px-4 py-6" id={"site-#{@site.uuid}"}>
+      <div class="w-full max-w-2xl mx-auto space-y-6">
+        <.state_alerts state={@state} />
+        <.settings_tab
+          site={@site}
+          link={@link}
+          state={@state}
+          can_manage={Context.can?(assigns, :manage_sites)}
+        />
       </div>
-
-      <div role="tablist" class="tabs tabs-border tabs-sm" id="site-tabs">
-        <.link
-          navigate={Context.site_path(@site)}
-          role="tab"
-          class={["tab gap-1", @live_action == :show && "tab-active"]}
-        >
-          <.icon name="hero-chart-bar" class="w-4 h-4" /> {gettext("Overview")}
-        </.link>
-        <.link
-          navigate={Context.site_path(@site, :settings)}
-          role="tab"
-          class={["tab gap-1", @live_action == :settings && "tab-active"]}
-        >
-          <.icon name="hero-cog-6-tooth" class="w-4 h-4" /> {gettext("Settings")}
-        </.link>
-      </div>
-
-      <.state_alerts state={@state} />
-
-      <%= if @live_action == :settings do %>
-        <.settings_tab site={@site} link={@link} state={@state} can_manage={Context.can?(assigns, :manage_sites)} />
-      <% else %>
-        <p :if={@live_state == :unreachable} class="text-sm text-base-content/70" id="live-unreachable">
-          {gettext(
-            "The console can't start live view for this site itself: its address isn't https, or wake-up calls get no answer (a firewall, a private network, a password in front of it, or the site is paused). It still goes live at its next check-in, within a few minutes. To make it instant, the site's admin can turn on \"Always stay connected\" in its Settings → Console."
-          )}
-        </p>
-
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4" id="site-facts">
-          <.fact label={gettext("PhoenixKit")} value={@site.phoenix_kit_version || "—"} />
-          <.fact label={gettext("Last seen")} value={Context.when_text(@site.last_seen_at)} />
-          <.fact label={gettext("Linked")} value={Context.when_text(@link && @link.activated_at)} />
-          <.fact label={gettext("Shared items")} value={to_string(length(@items))} />
-        </div>
-
-        <.item_cards items={@items} />
-      <% end %>
     </div>
     """
   end
 
-  attr(:label, :string, required: true)
-  attr(:value, :string, required: true)
-
-  defp fact(assigns) do
+  def render(assigns) do
     ~H"""
-    <div class="card bg-base-100 shadow-sm">
-      <div class="card-body p-4 gap-1">
-        <div class="text-xs text-base-content/60">{@label}</div>
-        <div class="font-medium truncate">{@value}</div>
+    <div class="container flex flex-col mx-auto px-4 py-6 gap-4" id={"site-#{@site.uuid}"}>
+      <div class="flex items-center gap-x-3 gap-y-1 flex-wrap min-w-0 text-sm" id="site-summary">
+        <.state_badge state={@state} />
+        <.live_badge state={@live_state} />
+        <a
+          href={@site.url}
+          target="_blank"
+          rel="noopener"
+          class="font-mono text-xs text-base-content/60 link link-hover truncate"
+        >
+          {@site.url}
+        </a>
+        <span class="text-base-content/60">PhoenixKit {@site.phoenix_kit_version || "—"}</span>
+        <span class="text-base-content/60 [&_time]:pointer-events-none">
+          <%= if @site.last_seen_at do %>
+            {gettext("Checked in")} <.time_ago datetime={@site.last_seen_at} class="" />
+          <% else %>
+            {gettext("No check-in yet")}
+          <% end %>
+        </span>
       </div>
+
+      <.state_alerts state={@state} />
+
+      <p :if={@live_state == :unreachable} class="text-sm text-base-content/70" id="live-unreachable">
+        {gettext(
+          "The console can't start live view for this site itself: its address isn't https, or wake-up calls get no answer (a firewall, a private network, a password in front of it, or the site is paused). It still goes live at its next check-in, within a few minutes. To make it instant, the site's admin can turn on \"Always stay connected\" in its Settings → Console."
+        )}
+      </p>
+
+      <.empty_state
+        :if={@items == []}
+        icon="hero-squares-2x2"
+        title={gettext("Nothing shared yet")}
+        description={
+          gettext(
+            "The site only sends a heartbeat until its admin switches items on, in the site's Settings → Console."
+          )
+        }
+      />
+      <.item_cards :if={@items != []} items={@items} />
     </div>
     """
   end
@@ -263,65 +254,69 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   defp settings_tab(assigns) do
     ~H"""
-    <div class="flex flex-col gap-4 max-w-3xl" id="site-settings">
-      <div class="card bg-base-100 shadow-sm">
-        <div class="card-body gap-3">
-          <h2 class="card-title text-base">{gettext("Details")}</h2>
-          <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
-            <dt class="text-base-content/60">{gettext("Name")}</dt>
-            <dd>{@site.name}</dd>
-            <dt class="text-base-content/60">{gettext("Address")}</dt>
-            <dd class="break-all">{@site.url}</dd>
-            <dt class="text-base-content/60">{gettext("PhoenixKit")}</dt>
-            <dd>{@site.phoenix_kit_version || "—"}</dd>
-            <dt class="text-base-content/60">{gettext("Linked")}</dt>
-            <dd>{Context.when_text(@link && @link.activated_at)}</dd>
-            <dt class="text-base-content/60">{gettext("Site key")}</dt>
-            <dd class="font-mono text-xs break-all">{fingerprint(@link && @link.public_key)}</dd>
-          </dl>
-          <p class="text-xs text-base-content/60">
-            {gettext(
-              "The site's name and what it shares are set on the site itself, in its Settings → Console."
-            )}
-          </p>
-        </div>
-      </div>
+    <div class="space-y-6" id="site-settings">
+      <.form_section title={gettext("Details")} body_class="space-y-3">
+        <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
+          <dt class="text-base-content/60">{gettext("Name")}</dt>
+          <dd class="wrap-anywhere">{@site.name}</dd>
+          <dt class="text-base-content/60">{gettext("Address")}</dt>
+          <dd class="break-all">{@site.url}</dd>
+          <dt class="text-base-content/60">{gettext("Status")}</dt>
+          <dd><.state_badge state={@state} /></dd>
+          <dt class="text-base-content/60">PhoenixKit</dt>
+          <dd>{@site.phoenix_kit_version || "—"}</dd>
+          <dt class="text-base-content/60">{gettext("Linked")}</dt>
+          <dd>{Context.when_text(@link && @link.activated_at)}</dd>
+          <dt class="text-base-content/60">{gettext("Site key")}</dt>
+          <dd class="font-mono text-xs break-all">{fingerprint(@link && @link.public_key)}</dd>
+        </dl>
+        <p class="text-xs text-base-content/60">
+          {gettext(
+            "The site's name and what it shares are set on the site itself, in its Settings → Console."
+          )}
+        </p>
+      </.form_section>
 
-      <div :if={@can_manage and @state == :quarantined} class="card bg-base-100 shadow-sm">
-        <div class="card-body gap-3">
-          <h2 class="card-title text-base">{gettext("Restored installation")}</h2>
-          <p class="text-sm text-base-content/70">
-            {gettext("Accept it if you know why the site came back with an older state.")}
-          </p>
-          <div>
-            <button type="button" phx-click="accept" class="btn btn-sm btn-primary" id="site-accept">
-              {gettext("Accept this installation")}
-            </button>
-          </div>
+      <.form_section
+        :if={@can_manage and @state == :quarantined}
+        title={gettext("Restored installation")}
+        icon="hero-arrow-uturn-left"
+        body_class="space-y-3"
+      >
+        <p class="text-sm text-base-content/70">
+          {gettext("Accept it if you know why the site came back with an older state.")}
+        </p>
+        <div>
+          <button type="button" phx-click="accept" class="btn btn-sm btn-primary" id="site-accept">
+            {gettext("Accept this installation")}
+          </button>
         </div>
-      </div>
+      </.form_section>
 
-      <div :if={@can_manage and @site.status != "unlinked"} class="card bg-base-100 shadow-sm border border-error/30">
-        <div class="card-body gap-3">
-          <h2 class="card-title text-base text-error">{gettext("Revoke the link")}</h2>
-          <p class="text-sm text-base-content/70">
-            {gettext(
-              "The site stops reporting to this console and the console forgets what it shared. Its admin can link it again later."
-            )}
-          </p>
-          <div>
-            <button
-              type="button"
-              phx-click="revoke"
-              data-confirm={gettext("Revoke this site's link? It stops reporting until linked again.")}
-              class="btn btn-sm btn-error btn-outline"
-              id="site-revoke"
-            >
-              {gettext("Revoke link")}
-            </button>
-          </div>
+      <.form_section
+        :if={@can_manage and @site.status != "unlinked"}
+        title={gettext("Revoke the link")}
+        icon="hero-no-symbol"
+        class="border border-error/30"
+        body_class="space-y-3"
+      >
+        <p class="text-sm text-base-content/70">
+          {gettext(
+            "The site stops reporting to this console and the console forgets what it shared. Its admin can link it again later."
+          )}
+        </p>
+        <div>
+          <button
+            type="button"
+            phx-click="revoke"
+            data-confirm={gettext("Revoke this site's link? It stops reporting until linked again.")}
+            class="btn btn-sm btn-error btn-outline"
+            id="site-revoke"
+          >
+            {gettext("Revoke link")}
+          </button>
         </div>
-      </div>
+      </.form_section>
     </div>
     """
   end

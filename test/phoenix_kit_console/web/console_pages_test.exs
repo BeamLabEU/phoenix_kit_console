@@ -21,13 +21,10 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       assert html =~ "Add your first site"
       assert [%Org{type: "personal"}] = Repo.all(Org)
       assert [%Membership{role: "owner"}] = Repo.all(Membership)
-      # One organisation: no picker.
-      refute html =~ "console-org-form"
-
       assert %{page_title: "Console", page_section: nil} = assigns(view)
     end
 
-    test "lists a linked site with the counts; a row opens the site", %{conn: conn} do
+    test "a card per linked site and a card to add one; a card opens the site", %{conn: conn} do
       user = user_fixture()
       s = linked_site(user)
 
@@ -35,23 +32,24 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       {:ok, view, html} = live(conn, "/admin/console")
       assert html =~ "Shop"
       assert html =~ ~s(data-state="online")
-      assert html =~ "console-counts"
       assert html =~ "console-add-site"
+      # No figures across the top of the page.
+      refute html =~ "console-counts"
 
       {:ok, _site_view, html} =
-        view |> element("#site-#{s.site_id} a") |> render_click() |> follow_redirect(conn)
+        view |> element("#site-#{s.site_id} h3 a") |> render_click() |> follow_redirect(conn)
 
-      assert html =~ "site-tabs"
+      assert html =~ "site-summary"
     end
 
-    test "the organisation picker shows for someone in two", %{conn: conn} do
+    test "someone in two organisations sees the sites under each one's name", %{conn: conn} do
       user = user_fixture()
-      Orgs.ensure_personal_org(user)
+      linked_site(user)
       {:ok, _} = Orgs.create_org(user, %{name: "Client", type: "team"})
 
       {:ok, _view, html} = live(sign_in(conn, user), "/admin/console")
-      assert html =~ "console-org-form"
-      assert html =~ "Client"
+      assert html =~ user.email
+      refute html =~ "console-org-form"
     end
   end
 
@@ -65,12 +63,14 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
   end
 
   describe "a site's page" do
-    test "Overview and Settings tabs, with the trail Console / site / Settings", %{conn: conn} do
+    test "Overview and Settings, with the trail Console / site / Settings", %{conn: conn} do
       user = user_fixture()
       s = linked_site(user)
 
       {:ok, view, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
-      assert html =~ "site-facts"
+      assert html =~ "site-summary"
+      refute html =~ "site-tabs"
+      refute html =~ "site-facts"
       assert %{page_title: "Shop", page_section: "Console", page_crumbs: []} = assigns(view)
 
       {:ok, view, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}/settings")
@@ -113,9 +113,12 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
     test "an owner adds a member; a member sees but can't manage", %{conn: conn} do
       owner = user_fixture()
       member = user_fixture()
+      s = linked_site(owner)
       org = Orgs.ensure_personal_org(owner)
 
-      {:ok, view, _} = live(sign_in(conn, owner), "/admin/console/team")
+      {:ok, view, html} = live(sign_in(conn, owner), "/admin/console/sites/#{s.site_id}/team")
+      assert html =~ "team-scope"
+      assert %{page_title: "Team", page_crumbs: [%{label: "Shop"}]} = assigns(view)
 
       html =
         view
@@ -126,7 +129,7 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       assert Orgs.role(org.uuid, member.uuid) == "member"
 
       {:ok, _view, html} =
-        live(sign_in(build_conn(), member), "/admin/console/team?org=#{org.uuid}")
+        live(sign_in(build_conn(), member), "/admin/console/sites/#{s.site_id}/team")
 
       assert html =~ owner.email
       refute html =~ "console-add-member-form"
@@ -134,23 +137,22 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
 
     test "the last owner can't be demoted", %{conn: conn} do
       owner = user_fixture()
+      s = linked_site(owner)
       org = Orgs.ensure_personal_org(owner)
       [%{membership: m}] = Orgs.members(org.uuid)
 
-      {:ok, view, _} = live(sign_in(conn, owner), "/admin/console/team")
+      {:ok, view, _} = live(sign_in(conn, owner), "/admin/console/sites/#{s.site_id}/team")
 
       html = render_change(view, "change_role", %{"membership" => m.uuid, "role" => "member"})
       assert html =~ "at least one owner"
       assert Orgs.role(org.uuid, owner.uuid) == "owner"
     end
 
-    test "a new organisation is made here and becomes the one in view", %{conn: conn} do
-      user = user_fixture()
-      {:ok, view, _} = live(sign_in(conn, user), "/admin/console/team")
+    test "a site of another organisation's team doesn't open", %{conn: conn} do
+      s = linked_site(user_fixture())
 
-      view |> form("#console-create-org-form", %{"name" => "Client"}) |> render_submit()
-      assert Enum.any?(Repo.all(Org), &(&1.name == "Client"))
-      assert render(view) =~ "console-org-form"
+      assert {:error, {:live_redirect, %{to: "/admin/console"}}} =
+               live(sign_in(conn, user_fixture()), "/admin/console/sites/#{s.site_id}/team")
     end
   end
 
@@ -219,7 +221,7 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
     assert html =~ ~s(data-kind="series")
 
     {:ok, _view, html} = live(sign_in(conn, user), "/admin/console")
-    assert html =~ ~s(data-attention="warning")
+    assert html =~ "Needs attention"
   end
 
   test "series values that would overflow don't break the site page", %{conn: conn} do

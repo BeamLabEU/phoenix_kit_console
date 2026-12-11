@@ -35,10 +35,10 @@ defmodule PhoenixKitConsole.Test.Router do
       layout: {PhoenixKitConsole.Test.Layouts, :app},
       on_mount: {PhoenixKitConsole.Test.Hooks, :assign_scope} do
       live("/console", SitesLive, :index)
-      live("/console/team", TeamLive, :index)
       live("/console/add", AddSiteLive, :index)
       live("/console/link", LinkLive, :index)
       live("/console/sites/:id", SiteLive, :show)
+      live("/console/sites/:id/team", TeamLive, :index)
       live("/console/sites/:id/settings", SiteLive, :settings)
     end
   end

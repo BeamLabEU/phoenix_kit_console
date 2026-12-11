@@ -18,10 +18,6 @@ defmodule PhoenixKitConsole.Web.AddSiteLive do
      |> Context.trail(gettext("Add a site"))}
   end
 
-  @impl true
-  def handle_params(params, _uri, socket),
-    do: {:noreply, Context.assign_org(socket, params)}
-
   # This console's origin, as a site's admin types it.
   defp console_address do
     uri = URI.parse(Routes.url("/"))
@@ -33,7 +29,8 @@ defmodule PhoenixKitConsole.Web.AddSiteLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class="flex flex-col w-full px-4 pt-2 pb-4 gap-4 max-w-3xl" id="console-add-site">
+    <div class="container flex flex-col mx-auto px-4 py-6" id="console-add-site-page">
+    <div class="w-full max-w-2xl mx-auto space-y-6">
       <p class="text-sm text-base-content/70">
         {gettext(
           "A site is linked from its own admin: it keeps its own key and decides what it shares. It takes a minute."
@@ -72,10 +69,11 @@ defmodule PhoenixKitConsole.Web.AddSiteLive do
       </div>
 
       <div>
-        <.link navigate={Context.sites_path(@org, @orgs)} class="btn btn-ghost btn-sm">
+        <.link navigate={Context.sites_path()} class="btn btn-ghost btn-sm">
           <.icon name="hero-arrow-left" class="w-4 h-4" /> {gettext("Back to sites")}
         </.link>
       </div>
+    </div>
     </div>
     """
   end

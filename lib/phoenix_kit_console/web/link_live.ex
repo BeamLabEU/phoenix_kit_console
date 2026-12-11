@@ -12,8 +12,6 @@ defmodule PhoenixKitConsole.Web.LinkLive do
   use PhoenixKitWeb, :live_view
   use Gettext, backend: PhoenixKitConsole.Gettext
 
-  import PhoenixKitConsole.Web.Components
-
   alias PhoenixKit.Utils.Routes
   alias PhoenixKitConsole.{Authz, Linking, Orgs}
 
@@ -27,6 +25,7 @@ defmodule PhoenixKitConsole.Web.LinkLive do
       |> assign(:page_section, gettext("Console"))
       |> assign(:page_section_path, Routes.path("/admin/console"))
       |> assign(:user, user)
+      |> assign(:new_org?, false)
 
     socket =
       case user && Linking.validate_request(params) do
@@ -59,14 +58,24 @@ defmodule PhoenixKitConsole.Web.LinkLive do
   end
 
   @impl true
-  def handle_event("approve", %{"org_uuid" => org_uuid}, %{assigns: %{request: req}} = socket)
+  def handle_event("pick_org", %{"org_uuid" => org_uuid}, socket),
+    do: {:noreply, assign(socket, :new_org?, org_uuid == "new")}
+
+  def handle_event(
+        "approve",
+        %{"org_uuid" => org_uuid} = params,
+        %{assigns: %{request: req}} = socket
+      )
       when not is_nil(req) do
-    with %{} = org <- Orgs.get_org(org_uuid) || {:error, :forbidden},
+    with {:ok, org} <- target_org(org_uuid, params["new_org_name"], socket.assigns.user),
          {:ok, url} <- Linking.approve(req, org, socket.assigns.user) do
       {:noreply, redirect(socket, external: url)}
     else
       {:error, :rate_limited} ->
         {:noreply, put_flash(socket, :error, gettext("Too many links approved this hour."))}
+
+      {:error, :org_name} ->
+        {:noreply, put_flash(socket, :error, gettext("Give the new organisation a name."))}
 
       {:error, _} ->
         {:noreply,
@@ -78,6 +87,28 @@ defmodule PhoenixKitConsole.Web.LinkLive do
     do: {:noreply, redirect(socket, external: Linking.deny_url(req))}
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  # The organisation the site joins: one the person may approve into, or a new one they
+  # start here (and own).
+  defp target_org("new", name, user) do
+    case String.trim(name || "") do
+      "" ->
+        {:error, :org_name}
+
+      name ->
+        case Orgs.create_org(user, %{name: name, type: "team"}) do
+          {:ok, org} -> {:ok, org}
+          {:error, _} -> {:error, :org_name}
+        end
+    end
+  end
+
+  defp target_org(org_uuid, _name, _user) do
+    case Orgs.get_org(org_uuid) do
+      %{} = org -> {:ok, org}
+      nil -> {:error, :forbidden}
+    end
+  end
 
   defp error_text(:not_signed_in), do: gettext("Sign in to link a site.")
   defp error_text(:invalid_key), do: gettext("The site sent an invalid key.")
@@ -93,61 +124,64 @@ defmodule PhoenixKitConsole.Web.LinkLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <.page parent={assigns}>
-      <div class="max-w-2xl mx-auto px-4 py-6 flex flex-col gap-4">
-        <h1 class="text-2xl font-semibold">{gettext("Link a site")}</h1>
-
+    <div class="container flex flex-col mx-auto px-4 py-6" id="console-link-page">
+      <div class="w-full max-w-2xl mx-auto space-y-6">
         <div :if={@error} class="alert alert-error" id="link-error">
           {error_text(@error)}
         </div>
 
-        <div :if={@request} class="card bg-base-100 border border-base-300" id="link-request">
-          <div class="card-body gap-4">
-            <p class="text-sm text-base-content/70">
-              {gettext(
-                "This site asks to report to this console. It will send a heartbeat (that it is up, its address and its PhoenixKit version) and only what its admin switches on there."
-              )}
-            </p>
-            <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
-              <dt class="text-base-content/60">{gettext("Site")}</dt>
-              <dd class="font-medium">{@request.name}</dd>
-              <dt class="text-base-content/60">{gettext("Address")}</dt>
-              <dd class="break-all">{@request.site_url}</dd>
-              <dt class="text-base-content/60">{gettext("Site key")}</dt>
-              <dd class="font-mono text-xs break-all" id="link-fingerprint">
-                {@request.fingerprint}
-              </dd>
-            </dl>
-            <p class="text-xs text-base-content/60">
-              {gettext(
-                "The site shows the same key fingerprint on its Console settings page. Approve only a site you run."
-              )}
-            </p>
+        <.form_section :if={@request} title={@request.name} icon="hero-link" id="link-request" body_class="space-y-4">
+          <p class="text-sm text-base-content/70">
+            {gettext(
+              "This site asks to report to this console. It will send a heartbeat (that it is up, its address and its PhoenixKit version) and only what its admin switches on there."
+            )}
+          </p>
+          <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
+            <dt class="text-base-content/60">{gettext("Address")}</dt>
+            <dd class="break-all">{@request.site_url}</dd>
+            <dt class="text-base-content/60">{gettext("Site key")}</dt>
+            <dd class="font-mono text-xs break-all" id="link-fingerprint">
+              {@request.fingerprint}
+            </dd>
+          </dl>
+          <p class="text-xs text-base-content/60">
+            {gettext(
+              "The site shows the same key fingerprint on its Console settings page. Approve only a site you run."
+            )}
+          </p>
 
-            <form :if={@orgs != []} id="link-approve-form" phx-submit="approve" class="flex flex-col gap-3">
-              <label class="form-control">
-                <span class="label-text mb-1">{gettext("Organisation")}</span>
-                <select name="org_uuid" class="select select-bordered w-full">
-                  <option :for={org <- @orgs} value={org.uuid}>{org.name}</option>
-                </select>
-              </label>
-              <div class="flex gap-2">
-                <button type="submit" class="btn btn-primary">{gettext("Approve")}</button>
-                <button type="button" phx-click="deny" class="btn btn-ghost">
-                  {gettext("Deny")}
-                </button>
-              </div>
-            </form>
-
-            <div :if={@orgs == []} class="alert alert-warning text-sm" id="link-no-orgs">
-              {gettext(
-                "You can't link sites into any organisation: ask an owner or admin of one to add you, or to approve this site."
-              )}
+          <form
+            id="link-approve-form"
+            phx-submit="approve"
+            phx-change="pick_org"
+            class="flex flex-col gap-3"
+          >
+            <label class="form-control">
+              <span class="label-text mb-1">{gettext("Organisation")}</span>
+              <select name="org_uuid" class="select select-bordered w-full">
+                <option :for={org <- @orgs} value={org.uuid}>{org.name}</option>
+                <option value="new" selected={@new_org? or @orgs == []}>
+                  {gettext("New organisation…")}
+                </option>
+              </select>
+            </label>
+            <label :if={@new_org? or @orgs == []} class="form-control" id="link-new-org">
+              <span class="label-text mb-1">{gettext("Name of the new organisation")}</span>
+              <input type="text" name="new_org_name" class="input input-bordered w-full" />
+              <span class="text-xs text-base-content/60 mt-1">
+                {gettext("A separate group of sites with its own team, such as one for a client.")}
+              </span>
+            </label>
+            <div class="flex gap-2">
+              <button type="submit" class="btn btn-primary">{gettext("Approve")}</button>
+              <button type="button" phx-click="deny" class="btn btn-ghost">
+                {gettext("Deny")}
+              </button>
             </div>
-          </div>
-        </div>
+          </form>
+        </.form_section>
       </div>
-    </.page>
+    </div>
     """
   end
 end

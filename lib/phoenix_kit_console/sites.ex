@@ -23,6 +23,59 @@ defmodule PhoenixKitConsole.Sites do
     |> repo().all()
   end
 
+  @doc """
+  Every site `user` sees, across their organisations: `[%{site, org, role}]`, by
+  organisation then name. Unlinked sites are left out unless `unlinked: true`.
+  """
+  @spec list_for_user(%{uuid: String.t()} | nil, keyword()) :: [map()]
+  def list_for_user(user, opts \\ [])
+
+  def list_for_user(%{uuid: user_uuid}, opts) do
+    query =
+      from(s in Site,
+        join: o in assoc(s, :org),
+        join: m in PhoenixKitConsole.Schemas.Membership,
+        on: m.org_uuid == o.uuid and m.user_uuid == ^user_uuid,
+        where: is_nil(o.deleted_at),
+        order_by: [desc: o.type == "personal", asc: o.name, asc: fragment("lower(?)", s.name)],
+        preload: [links: ^from(l in SiteLink, order_by: [desc: l.inserted_at])],
+        select: %{site: s, org: o, role: m.role}
+      )
+
+    query =
+      if Keyword.get(opts, :unlinked, false),
+        do: query,
+        else: where(query, [s], s.status != "unlinked")
+
+    repo().all(query)
+  end
+
+  def list_for_user(_user, _opts), do: []
+
+  @doc """
+  The name to show for a site: its own (the project title it reports), or its address
+  without the scheme while it still has PhoenixKit's default name, so two sites that never
+  set a title can be told apart.
+  """
+  @spec display_name(Site.t() | map()) :: String.t()
+  def display_name(%{name: name, url: url}) do
+    if name in [nil, "", "PhoenixKit"], do: short_url(url) || name || "", else: name
+  end
+
+  defp short_url(url) when is_binary(url) do
+    case URI.parse(url) do
+      %URI{host: host, port: port, scheme: scheme} when is_binary(host) ->
+        if port in [nil, 80, 443] or URI.default_port(scheme) == port,
+          do: host,
+          else: "#{host}:#{port}"
+
+      _ ->
+        nil
+    end
+  end
+
+  defp short_url(_), do: nil
+
   @doc "A site of an organisation, with its links, or nil."
   @spec get_site(String.t(), String.t()) :: Site.t() | nil
   def get_site(org_uuid, uuid) do

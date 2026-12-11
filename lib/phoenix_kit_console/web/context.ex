@@ -108,23 +108,23 @@ defmodule PhoenixKitConsole.Web.Context do
     )
   end
 
-  @doc "Paths of the console's pages (`org` kept when the person has more than one)."
-  def sites_path(org \\ nil, orgs \\ []), do: with_org(Routes.path("/admin/console"), org, orgs)
+  @doc "The header trail of a site's page: Console / site / `title` (the site alone on its overview)."
+  def site_trail(socket, site, nil), do: trail(socket, Sites.display_name(site))
 
-  def add_path(org \\ nil, orgs \\ []), do: with_org(Routes.path("/admin/console/add"), org, orgs)
+  def site_trail(socket, site, title),
+    do: trail(socket, title, [%{label: Sites.display_name(site), path: site_path(site)}])
 
-  def team_path(org \\ nil, orgs \\ []),
-    do: with_org(Routes.path("/admin/console/team"), org, orgs)
+  @doc "Paths of the console's pages."
+  def sites_path, do: Routes.path("/admin/console")
+
+  def add_path, do: Routes.path("/admin/console/add")
 
   def site_path(%{uuid: uuid}), do: Routes.path("/admin/console/sites/#{uuid}")
 
   def site_path(%{uuid: uuid}, :settings),
     do: Routes.path("/admin/console/sites/#{uuid}/settings")
 
-  defp with_org(path, %{uuid: uuid}, orgs) when length(orgs) > 1,
-    do: path <> "?" <> URI.encode_query(%{"org" => uuid})
-
-  defp with_org(path, _org, _orgs), do: path
+  def site_path(%{uuid: uuid}, :team), do: Routes.path("/admin/console/sites/#{uuid}/team")
 
   @doc "A date and time, or a dash."
   def when_text(nil), do: "—"

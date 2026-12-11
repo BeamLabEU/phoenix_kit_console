@@ -1,40 +1,53 @@
 defmodule PhoenixKitConsole.Web.TeamLive do
   @moduledoc """
-  Team (`/admin/console/team`): who else sees this organisation's sites, and in what role;
-  and the organisations themselves (a person can belong to several, and start a new one
-  here). Changes are checked again by `PhoenixKitConsole.Orgs`.
+  A site's Team (`/admin/console/sites/:id/team`): the people who see it, and in what role.
+
+  The team belongs to the organisation that owns the site, so it is the same on each of
+  that organisation's sites; the page says so when there is more than one. Changes are
+  checked again by `PhoenixKitConsole.Orgs`. A site outside the person's organisations
+  doesn't open (back to the console).
   """
   use PhoenixKitWeb, :live_view
   use Gettext, backend: PhoenixKitConsole.Gettext
 
-  import PhoenixKitConsole.Web.Components
-
-  alias PhoenixKitConsole.Orgs
+  alias PhoenixKitConsole.{Orgs, Sites}
   alias PhoenixKitConsole.Schemas.Membership
   alias PhoenixKitConsole.Web.Context
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok,
-     socket
-     |> assign(user: Context.current_user(socket), members: [])
-     |> Context.trail(gettext("Team"))}
+    {:ok, assign(socket, user: Context.current_user(socket), site: nil, members: [])}
   end
 
   @impl true
-  def handle_params(params, _uri, socket),
-    do: {:noreply, socket |> assign(:params, params) |> load()}
+  def handle_params(%{"id" => id}, _uri, socket) do
+    socket = socket |> assign(:site_id, id) |> load()
+
+    case socket.assigns.site do
+      nil ->
+        {:noreply,
+         socket
+         |> put_flash(:error, gettext("That site isn't in your console."))
+         |> push_navigate(to: Context.sites_path())}
+
+      site ->
+        {:noreply, Context.site_trail(socket, site, gettext("Team"))}
+    end
+  end
 
   defp load(socket) do
-    socket = Context.assign_org(socket, socket.assigns.params)
+    socket = Context.assign_site(socket, socket.assigns.site_id)
 
-    members =
-      case socket.assigns.org do
-        nil -> []
-        org -> Orgs.members(org.uuid)
-      end
+    case socket.assigns.org do
+      nil ->
+        socket
 
-    assign(socket, :members, members)
+      org ->
+        site_count =
+          org.uuid |> Sites.list_sites() |> Enum.count(&(&1.status != "unlinked"))
+
+        assign(socket, members: Orgs.members(org.uuid), site_count: site_count)
+    end
   end
 
   @impl true
@@ -42,26 +55,6 @@ defmodule PhoenixKitConsole.Web.TeamLive do
   def handle_info(_msg, socket), do: {:noreply, socket}
 
   @impl true
-  def handle_event("select_org", %{"org" => org_uuid}, socket),
-    do:
-      {:noreply,
-       push_patch(socket, to: Context.team_path(%{uuid: org_uuid}, socket.assigns.orgs))}
-
-  def handle_event("create_org", %{"name" => name}, socket) do
-    case Orgs.create_org(socket.assigns.user, %{name: String.trim(name), type: "team"}) do
-      {:ok, org} ->
-        orgs = Orgs.list_for_user(socket.assigns.user)
-
-        {:noreply,
-         socket
-         |> put_flash(:info, gettext("Organisation created."))
-         |> push_patch(to: Context.team_path(org, orgs))}
-
-      {:error, _} ->
-        {:noreply, put_flash(socket, :error, gettext("Give the organisation a name."))}
-    end
-  end
-
   def handle_event("add_member", %{"email" => email, "role" => role}, socket) do
     result(
       socket,
@@ -105,6 +98,8 @@ defmodule PhoenixKitConsole.Web.TeamLive do
   defp role_label(other), do: other
 
   @impl true
+  def render(%{site: nil} = assigns), do: ~H""
+
   def render(assigns) do
     assigns =
       assign(assigns,
@@ -113,83 +108,72 @@ defmodule PhoenixKitConsole.Web.TeamLive do
       )
 
     ~H"""
-    <div class="flex flex-col w-full px-4 pt-2 pb-4 gap-4" id="console-team">
-      <.org_picker orgs={@orgs} org={@org} />
+    <div class="container flex flex-col mx-auto px-4 py-6" id="console-team">
+      <div class="w-full max-w-3xl mx-auto space-y-6">
+        <p class="text-sm text-base-content/70" id="team-scope">
+          <%= cond do %>
+            <% @site_count > 1 and @org.type == "personal" -> %>
+              {gettext(
+                "The same team sees all %{count} sites of this personal organisation.",
+                count: @site_count
+              )}
+            <% @site_count > 1 -> %>
+              {gettext("The same team sees all %{count} sites of %{org}.",
+                org: @org.name,
+                count: @site_count
+              )}
+            <% true -> %>
+              {gettext("The people who see this site, and what each of them may do.")}
+          <% end %>
+        </p>
 
-      <.table_default id="console-members" size="sm">
-        <:toolbar_title>
-          <span class="text-sm text-base-content/70">
-            {gettext("People who see this organisation's sites.")}
-          </span>
-        </:toolbar_title>
-        <.table_default_header>
-          <.table_default_row>
-            <.table_default_header_cell>{gettext("Email")}</.table_default_header_cell>
-            <.table_default_header_cell>{gettext("Role")}</.table_default_header_cell>
-            <.table_default_header_cell :if={@can_manage}></.table_default_header_cell>
-          </.table_default_row>
-        </.table_default_header>
-        <.table_default_body>
-          <.table_default_row :for={%{membership: m, email: email} <- @members} id={"member-#{m.uuid}"}>
-            <.table_default_cell>{email}</.table_default_cell>
-            <.table_default_cell>
-              <form :if={@can_manage} id={"member-role-#{m.uuid}"} phx-change="change_role">
-                <input type="hidden" name="membership" value={m.uuid} />
-                <select name="role" class="select select-bordered select-xs">
-                  <option :for={r <- @roles} value={r} selected={r == m.role}>{role_label(r)}</option>
-                </select>
-              </form>
-              <span :if={!@can_manage}>{role_label(m.role)}</span>
-            </.table_default_cell>
-            <.table_default_cell :if={@can_manage} class="text-right">
-              <button
-                type="button"
-                phx-click="remove_member"
-                phx-value-membership={m.uuid}
-                data-confirm={gettext("Remove this member?")}
-                class="btn btn-ghost btn-xs"
-              >
-                {gettext("Remove")}
-              </button>
-            </.table_default_cell>
-          </.table_default_row>
-        </.table_default_body>
-      </.table_default>
+        <.table_default id="console-members" size="sm">
+          <.table_default_header>
+            <.table_default_row>
+              <.table_default_header_cell lead>{gettext("Email")}</.table_default_header_cell>
+              <.table_default_header_cell>{gettext("Role")}</.table_default_header_cell>
+              <.table_default_header_cell :if={@can_manage}></.table_default_header_cell>
+            </.table_default_row>
+          </.table_default_header>
+          <.table_default_body>
+            <.table_default_row :for={%{membership: m, email: email} <- @members} id={"member-#{m.uuid}"}>
+              <.table_default_cell lead class="break-all">{email}</.table_default_cell>
+              <.table_default_cell>
+                <form :if={@can_manage} id={"member-role-#{m.uuid}"} phx-change="change_role">
+                  <input type="hidden" name="membership" value={m.uuid} />
+                  <select name="role" class="select select-bordered select-xs">
+                    <option :for={r <- @roles} value={r} selected={r == m.role}>{role_label(r)}</option>
+                  </select>
+                </form>
+                <span :if={!@can_manage}>{role_label(m.role)}</span>
+              </.table_default_cell>
+              <.table_default_cell :if={@can_manage} class="text-right">
+                <button
+                  type="button"
+                  phx-click="remove_member"
+                  phx-value-membership={m.uuid}
+                  data-confirm={gettext("Remove this member?")}
+                  class="btn btn-ghost btn-xs text-error"
+                >
+                  {gettext("Remove")}
+                </button>
+              </.table_default_cell>
+            </.table_default_row>
+          </.table_default_body>
+        </.table_default>
 
-      <div class="grid gap-4 lg:grid-cols-2">
-        <div :if={@can_manage} class="card bg-base-100 shadow-sm">
-          <div class="card-body gap-3">
-            <h2 class="card-title text-base">{gettext("Add a member")}</h2>
-            <form id="console-add-member-form" phx-submit="add_member" class="flex gap-2 flex-wrap items-end">
-              <label class="form-control flex-1 min-w-48">
-                <span class="label-text mb-1 text-sm">{gettext("Email of an existing account")}</span>
-                <input type="email" name="email" class="input input-bordered input-sm w-full" />
-              </label>
-              <select name="role" class="select select-bordered select-sm">
-                <option :for={r <- @roles} value={r} selected={r == "member"}>{role_label(r)}</option>
-              </select>
-              <button type="submit" class="btn btn-primary btn-sm">{gettext("Add")}</button>
-            </form>
-          </div>
-        </div>
-
-        <div class="card bg-base-100 shadow-sm">
-          <div class="card-body gap-3">
-            <h2 class="card-title text-base">{gettext("New organisation")}</h2>
-            <p class="text-sm text-base-content/70">
-              {gettext("A separate group of sites with its own members, such as one for a client.")}
-            </p>
-            <form id="console-create-org-form" phx-submit="create_org" class="flex gap-2">
-              <input
-                type="text"
-                name="name"
-                class="input input-bordered input-sm flex-1"
-                placeholder={gettext("Name")}
-              />
-              <button type="submit" class="btn btn-sm">{gettext("Create")}</button>
-            </form>
-          </div>
-        </div>
+        <.form_section :if={@can_manage} title={gettext("Add a member")} icon="hero-user-plus">
+          <form id="console-add-member-form" phx-submit="add_member" class="flex gap-2 flex-wrap items-end">
+            <label class="form-control flex-1 min-w-48">
+              <span class="label-text mb-1 text-sm">{gettext("Email of an existing account")}</span>
+              <input type="email" name="email" class="input input-bordered input-sm w-full" />
+            </label>
+            <select name="role" class="select select-bordered select-sm">
+              <option :for={r <- @roles} value={r} selected={r == "member"}>{role_label(r)}</option>
+            </select>
+            <button type="submit" class="btn btn-primary btn-sm">{gettext("Add")}</button>
+          </form>
+        </.form_section>
       </div>
     </div>
     """
