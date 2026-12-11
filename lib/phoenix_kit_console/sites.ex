@@ -25,7 +25,8 @@ defmodule PhoenixKitConsole.Sites do
 
   @doc """
   Every site `user` sees, across their organisations: `[%{site, org, role}]`, by
-  organisation then name. Unlinked sites are left out unless `unlinked: true`.
+  organisation, then by the name shown (`display_name/1`), then by age, so the order
+  never changes between reads. Unlinked sites are left out unless `unlinked: true`.
   """
   @spec list_for_user(%{uuid: String.t()} | nil, keyword()) :: [map()]
   def list_for_user(user, opts \\ [])
@@ -37,7 +38,7 @@ defmodule PhoenixKitConsole.Sites do
         join: m in PhoenixKitConsole.Schemas.Membership,
         on: m.org_uuid == o.uuid and m.user_uuid == ^user_uuid,
         where: is_nil(o.deleted_at),
-        order_by: [desc: o.type == "personal", asc: o.name, asc: fragment("lower(?)", s.name)],
+        order_by: [desc: o.type == "personal", asc: o.name, asc: o.uuid],
         preload: [links: ^from(l in SiteLink, order_by: [desc: l.inserted_at])],
         select: %{site: s, org: o, role: m.role}
       )
@@ -47,7 +48,16 @@ defmodule PhoenixKitConsole.Sites do
         do: query,
         else: where(query, [s], s.status != "unlinked")
 
-    repo().all(query)
+    # Within an organisation, by the name people see (two sites still called PhoenixKit
+    # show their addresses), then by when they were added: the same order every time.
+    query
+    |> repo().all()
+    |> Enum.chunk_by(& &1.org.uuid)
+    |> Enum.flat_map(fn rows ->
+      Enum.sort_by(rows, fn %{site: site} ->
+        {String.downcase(display_name(site)), DateTime.to_unix(site.inserted_at), site.uuid}
+      end)
+    end)
   end
 
   def list_for_user(_user, _opts), do: []

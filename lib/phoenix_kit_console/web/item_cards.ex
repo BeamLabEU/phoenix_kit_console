@@ -11,6 +11,7 @@ defmodule PhoenixKitConsole.Web.ItemCards do
   @max_number 1.0e15
 
   attr(:items, :list, required: true)
+  attr(:now, :any, required: true)
 
   def item_cards(assigns) do
     ~H"""
@@ -28,7 +29,7 @@ defmodule PhoenixKitConsole.Web.ItemCards do
       >
         <h4 class="text-sm font-semibold text-base-content/70">{source_label(source)}</h4>
         <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          <.item_card :for={item <- items} item={item} />
+          <.item_card :for={item <- items} item={item} now={@now} />
         </div>
       </section>
     </div>
@@ -36,6 +37,7 @@ defmodule PhoenixKitConsole.Web.ItemCards do
   end
 
   attr(:item, :map, required: true)
+  attr(:now, :any, required: true)
 
   defp item_card(assigns) do
     ~H"""
@@ -61,8 +63,8 @@ defmodule PhoenixKitConsole.Web.ItemCards do
 
         <.body :if={is_nil(@item.error)} item={@item} />
 
-        <p :if={@item.collected_at} class="text-xs text-base-content/50">
-          {Calendar.strftime(@item.collected_at, "%Y-%m-%d %H:%M UTC")}
+        <p :if={@item.collected_at} class="text-xs text-base-content/50 mt-auto">
+          {gettext("Updated")} <PhoenixKitConsole.Web.Components.ago datetime={@item.collected_at} now={@now} />
         </p>
       </div>
     </div>

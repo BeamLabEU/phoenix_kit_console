@@ -26,6 +26,7 @@ defmodule PhoenixKitConsole.Web.SitesLive do
      socket
      |> assign(user: Context.current_user(socket), groups: [], orgs: [], reload_pending: false)
      |> Context.trail(:landing)
+     |> assign_clock()
      |> load()}
   end
 
@@ -74,6 +75,8 @@ defmodule PhoenixKitConsole.Web.SitesLive do
 
   def handle_info(:reload, socket),
     do: {:noreply, socket |> assign(:reload_pending, false) |> load()}
+
+  def handle_info(:clock, socket), do: {:noreply, tick_clock(socket)}
 
   def handle_info(:tick, socket) do
     Process.send_after(self(), :tick, @tick_ms)
@@ -124,7 +127,7 @@ defmodule PhoenixKitConsole.Web.SitesLive do
             <h2 :if={@headed} class="text-sm font-semibold text-base-content/70">{group.org.name}</h2>
             <div class="@container">
               <div class="grid gap-3 sm:gap-4 @4xl:grid-cols-2 @[84rem]:grid-cols-3 @4xl:auto-rows-fr">
-                <.site_card :for={card <- group.cards} card={card} />
+                <.site_card :for={card <- group.cards} card={card} now={@now} />
                 <.add_card :if={i == length(@groups) - 1} />
               </div>
             </div>
@@ -136,6 +139,7 @@ defmodule PhoenixKitConsole.Web.SitesLive do
   end
 
   attr(:card, :map, required: true)
+  attr(:now, :any, required: true)
 
   defp site_card(assigns) do
     ~H"""
@@ -158,7 +162,7 @@ defmodule PhoenixKitConsole.Web.SitesLive do
           </p>
           <p class="hidden sm:block text-xs text-base-content/60 truncate [&_time]:pointer-events-none">
             <%= if @card.site.last_seen_at do %>
-              {gettext("Checked in")} <.time_ago datetime={@card.site.last_seen_at} class="" />
+              {gettext("Checked in")} <.ago datetime={@card.site.last_seen_at} now={@now} />
             <% else %>
               {gettext("No check-in yet")}
             <% end %>

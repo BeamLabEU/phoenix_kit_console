@@ -28,7 +28,9 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     if connected?(socket), do: Process.send_after(self(), :tick, @tick_ms)
 
     {:ok,
-     assign(socket,
+     socket
+     |> assign_clock()
+     |> assign(
        user: Context.current_user(socket),
        site: nil,
        live_state: nil,
@@ -116,6 +118,8 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   def handle_info(:live_want, socket),
     do: {:noreply, socket |> assign(:live_timer, false) |> want_live()}
 
+  def handle_info(:clock, socket), do: {:noreply, tick_clock(socket)}
+
   def handle_info(:tick, socket) do
     Process.send_after(self(), :tick, @tick_ms)
     {:noreply, load(socket)}
@@ -194,7 +198,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
         <span class="text-base-content/60">PhoenixKit {@site.phoenix_kit_version || "—"}</span>
         <span class="text-base-content/60 [&_time]:pointer-events-none">
           <%= if @site.last_seen_at do %>
-            {gettext("Checked in")} <.time_ago datetime={@site.last_seen_at} class="" />
+            {gettext("Checked in")} <.ago datetime={@site.last_seen_at} now={@now} />
           <% else %>
             {gettext("No check-in yet")}
           <% end %>
@@ -219,7 +223,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
           )
         }
       />
-      <.item_cards :if={@items != []} items={@items} />
+      <.item_cards :if={@items != []} items={@items} now={@now} />
     </div>
     """
   end

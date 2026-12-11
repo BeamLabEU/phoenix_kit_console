@@ -4,6 +4,10 @@ defmodule PhoenixKitConsole.ModuleTest do
   import PhoenixKitConsole.ProtocolHelpers, only: [linked_site: 1, user_fixture: 0]
 
   alias PhoenixKit.Dashboard.Tab
+  alias PhoenixKitConsole.Schemas.Site
+  alias PhoenixKitConsole.Sites
+  alias PhoenixKitConsole.Test.Repo
+  alias PhoenixKitConsole.Web.Components
 
   test "the pages live in the admin area, behind the console permission" do
     assert %{key: "console"} = PhoenixKitConsole.permission_metadata()
@@ -53,13 +57,45 @@ defmodule PhoenixKitConsole.ModuleTest do
   end
 
   test "a site still named PhoenixKit shows its address instead" do
-    assert PhoenixKitConsole.Sites.display_name(%{name: "PhoenixKit", url: "https://a.example"}) ==
+    assert Sites.display_name(%{name: "PhoenixKit", url: "https://a.example"}) ==
              "a.example"
 
-    assert PhoenixKitConsole.Sites.display_name(%{name: "", url: "http://localhost:4001"}) ==
+    assert Sites.display_name(%{name: "", url: "http://localhost:4001"}) ==
              "localhost:4001"
 
-    assert PhoenixKitConsole.Sites.display_name(%{name: "Shop", url: "https://a.example"}) ==
+    assert Sites.display_name(%{name: "Shop", url: "https://a.example"}) ==
              "Shop"
+  end
+
+  test "two sites with the same name keep one order: by the name shown, then by age" do
+    user = user_fixture()
+    a = linked_site(user)
+    b = linked_site(user)
+
+    for {uuid, url} <- [{a.site_id, "https://zeta.example"}, {b.site_id, "https://alpha.example"}] do
+      Repo.update_all(
+        Ecto.Query.from(s in Site, where: s.uuid == ^uuid),
+        set: [name: "PhoenixKit", url: url]
+      )
+    end
+
+    orders =
+      for _ <- 1..5 do
+        user |> Sites.list_for_user() |> Enum.map(& &1.site.uuid)
+      end
+
+    assert Enum.uniq(orders) == [[b.site_id, a.site_id]]
+  end
+
+  test "how long ago, against the page's clock" do
+    now = ~U[2026-12-11 12:00:00Z]
+
+    assert Components.ago_text(now, now) == "just now"
+    assert Components.ago_text(DateTime.add(now, -37), now) == "37s ago"
+    assert Components.ago_text(DateTime.add(now, -125), now) == "2m ago"
+    assert Components.ago_text(DateTime.add(now, -7300), now) == "2h ago"
+    assert Components.ago_text(DateTime.add(now, -200_000), now) == "2d ago"
+    # A clock a little behind the site's: never "-3s ago".
+    assert Components.ago_text(DateTime.add(now, 3), now) == "just now"
   end
 end

@@ -42,6 +42,19 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       assert html =~ "site-summary"
     end
 
+    test "the check-in time counts up on its own, once a second", %{conn: conn} do
+      user = user_fixture()
+      linked_site(user)
+
+      {:ok, view, html} = live(sign_in(conn, user), "/admin/console")
+      assert html =~ "Checked in"
+
+      %{now: first} = assigns(view)
+      Process.sleep(1_100)
+      %{now: next} = assigns(view)
+      assert DateTime.compare(next, first) == :gt
+    end
+
     test "someone in two organisations sees the sites under each one's name", %{conn: conn} do
       user = user_fixture()
       linked_site(user)
