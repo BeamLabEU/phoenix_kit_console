@@ -25,7 +25,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   import PhoenixKitConsole.Web.CoreOverview
 
   alias PhoenixKit.ConsoleAgent.Crypto
-  alias PhoenixKitConsole.{Items, Live, Renderers, Sites, Snapshots}
+  alias PhoenixKitConsole.{CheckIns, Items, Live, Renderers, Sites, Snapshots}
   alias PhoenixKitConsole.Web.{Context, GenericReport}
 
   @tick_ms 30_000
@@ -451,27 +451,121 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   attr(:now, :any, required: true)
 
   defp summary(assigns) do
+    assigns =
+      assign(assigns,
+        delay: CheckIns.default_delay(),
+        mode: mode(assigns.state, assigns.live_state)
+      )
+
     ~H"""
-      <div class="flex items-center gap-x-3 gap-y-1 flex-wrap min-w-0 text-sm" id="site-summary">
-        <.state_badge state={@state} />
-        <.live_badge state={@live_state} />
-        <a
-          href={@site.url}
-          target="_blank"
-          rel="noopener"
-          class="font-mono text-xs text-base-content/60 link link-hover truncate"
-        >
-          {@site.url}
-        </a>
-        <span class="text-base-content/60">PhoenixKit {@site.phoenix_kit_version || "—"}</span>
-        <span class="text-base-content/60 [&_time]:pointer-events-none">
-          <%= if @site.last_seen_at do %>
-            {gettext("Checked in")} <.ago datetime={@site.last_seen_at} now={@now} />
-          <% else %>
-            {gettext("No check-in yet")}
-          <% end %>
+    <div
+      class="flex items-center gap-x-4 gap-y-2 flex-wrap min-w-0 rounded-xl border border-base-300 bg-base-100 px-4 py-3"
+      id="site-summary"
+      data-mode={@mode}
+    >
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="relative flex h-3 w-3 shrink-0">
+          <span :if={@mode == :live} class="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-60"></span>
+          <span class={["relative inline-flex h-3 w-3 rounded-full", dot_class(@mode)]}></span>
+        </span>
+        <span class="font-semibold">{mode_title(@mode, @state)}</span>
+        <span class="text-sm text-base-content/70 [&_time]:pointer-events-none">
+          <.mode_detail mode={@mode} site={@site} delay={@delay} now={@now} />
         </span>
       </div>
+
+      <div class="flex items-center gap-3 ml-auto text-xs text-base-content/60 min-w-0">
+        <a href={@site.url} target="_blank" rel="noopener" class="font-mono link link-hover truncate">
+          {@site.url}
+        </a>
+        <span>PhoenixKit {@site.phoenix_kit_version || "—"}</span>
+        <div class="dropdown dropdown-end">
+          <div tabindex="0" role="button" class="link link-hover flex items-center gap-1" id="status-help">
+            <.icon name="hero-question-mark-circle" class="w-4 h-4" /> {gettext("How this works")}
+          </div>
+          <div tabindex="0" class="dropdown-content z-10 mt-2 w-80 rounded-box border border-base-300 bg-base-100 p-4 text-sm text-base-content shadow-lg space-y-2">
+            <p>
+              <span class="font-semibold">{gettext("Check-ins.")}</span>
+              {gettext(
+                "Every linked site reports to the console about every %{n} seconds, whether anyone is looking or not. That's what \"Online\" means: its last check-in arrived on time.",
+                n: @delay
+              )}
+            </p>
+            <p>
+              <span class="font-semibold">{gettext("Live.")}</span>
+              {gettext(
+                "While someone has one of its pages open here, the site also keeps a direct connection and sends changes within a few seconds. It closes again a couple of minutes after the last viewer leaves."
+              )}
+            </p>
+            <p class="text-base-content/60">
+              {gettext(
+                "A site the console can't reach directly (a laptop, a private network) goes live at its next check-in instead, unless its admin turned on \"Always stay connected\"."
+              )}
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  # What the line at the top says: live, about to be, or only checking in (or not).
+  defp mode(:online, :live), do: :live
+  defp mode(:online, live) when live in [:connecting, :unreachable], do: :connecting
+  defp mode(:online, _live), do: :checking_in
+  defp mode(:stale, _live), do: :silent
+  defp mode(_state, _live), do: :other
+
+  defp dot_class(:live), do: "bg-success"
+  defp dot_class(:connecting), do: "bg-info"
+  defp dot_class(:checking_in), do: "bg-success/60"
+  defp dot_class(:silent), do: "bg-warning"
+  defp dot_class(_), do: "bg-base-300"
+
+  defp mode_title(:live, _state), do: gettext("Live")
+  defp mode_title(:connecting, _state), do: gettext("Online, connecting live…")
+  defp mode_title(:checking_in, _state), do: gettext("Online")
+  defp mode_title(:silent, _state), do: gettext("Not checking in")
+  defp mode_title(_mode, state), do: state_label(state)
+
+  attr(:mode, :atom, required: true)
+  attr(:site, :map, required: true)
+  attr(:delay, :integer, required: true)
+  attr(:now, :any, required: true)
+
+  defp mode_detail(%{mode: :live} = assigns) do
+    ~H"""
+    {gettext("changes arrive within a few seconds")} ·
+    {gettext("last check-in")} <.ago datetime={@site.last_seen_at} now={@now} />
+    """
+  end
+
+  defp mode_detail(%{mode: :connecting} = assigns) do
+    ~H"""
+    {gettext("showing the last check-in,")} <.ago datetime={@site.last_seen_at} now={@now} />
+    """
+  end
+
+  defp mode_detail(%{mode: :checking_in} = assigns) do
+    ~H"""
+    {gettext("updates about every %{n} s", n: @delay)} ·
+    {gettext("last check-in")} <.ago datetime={@site.last_seen_at} now={@now} />
+    """
+  end
+
+  defp mode_detail(%{mode: :silent} = assigns) do
+    ~H"""
+    {gettext("last check-in")} <.ago datetime={@site.last_seen_at} now={@now} />.
+    {gettext("The site may be down, or unable to reach the console.")}
+    """
+  end
+
+  defp mode_detail(%{site: %{last_seen_at: nil}} = assigns),
+    do: ~H|{gettext("No check-in yet")}|
+
+  defp mode_detail(assigns) do
+    ~H"""
+    {gettext("last check-in")} <.ago datetime={@site.last_seen_at} now={@now} />
     """
   end
 
@@ -625,27 +719,6 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     </div>
     """
   end
-
-  attr(:state, :atom, default: nil)
-
-  defp live_badge(%{state: :live} = assigns) do
-    ~H"""
-    <span class="badge badge-success badge-sm gap-1" id="live-badge" title={gettext("Values update as the site sends them")}>
-      <span class="inline-block w-2 h-2 rounded-full bg-current animate-pulse"></span>
-      {gettext("Live")}
-    </span>
-    """
-  end
-
-  defp live_badge(%{state: :connecting} = assigns) do
-    ~H"""
-    <span class="badge badge-ghost badge-sm gap-1" id="live-badge">
-      <span class="loading loading-dots loading-xs"></span> {gettext("Waiting for the site…")}
-    </span>
-    """
-  end
-
-  defp live_badge(assigns), do: ~H""
 
   defp fingerprint(nil), do: "—"
 

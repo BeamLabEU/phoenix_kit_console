@@ -231,6 +231,9 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
 
     # The Overview holds PhoenixKit's own items; Web Analytics has its own page.
     {:ok, _view, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
+    assert html =~ ~s(data-mode="checking_in")
+    assert html =~ "last check-in"
+    assert html =~ "How this works"
     assert html =~ "tile-core-failed_jobs"
     assert html =~ "1 234"
     assert html =~ "core-versions"
