@@ -5,8 +5,11 @@ defmodule PhoenixKitConsole.TeamNotices do
   target, so core's notifications deliver it (the bell, the inbox, and email or other
   channels the person chose). Core skips it when the person did it themselves.
 
-  Nothing here may fail a team change: a notice that can't be written is logged and
-  dropped.
+  Nothing here may fail a team change: every notice, its wording included, runs inside one
+  rescue (`safely/2`), and a notice that can't be written is logged and dropped.
+
+  An invitation tells the person at most once a day per organisation, so inviting,
+  cancelling and inviting again can't flood them.
   """
   use Gettext, backend: PhoenixKitConsole.Gettext
 
@@ -19,68 +22,103 @@ defmodule PhoenixKitConsole.TeamNotices do
 
   @doc false
   def added(%Org{} = org, user_uuid, role, actor) do
-    notice(org, user_uuid, actor, "console.team_added", %{"role" => role},
-      text:
-        gettext("%{actor} added you to the team of %{sites}, as %{level}.",
-          actor: actor_name(actor),
-          sites: sites(org),
-          level: level(role)
-        ),
-      icon: "hero-user-plus"
-    )
+    safely("console.team_added", fn ->
+      notice(org, user_uuid, actor, "console.team_added", %{"role" => role},
+        text:
+          gettext("%{actor} added you to the team of %{sites}, as %{level}.",
+            actor: actor_name(actor),
+            sites: sites(org),
+            level: level(role)
+          ),
+        icon: "hero-user-plus"
+      )
+    end)
   end
 
   @doc false
   def invited(%Org{} = org, user_uuid, role, actor) do
-    notice(org, user_uuid, actor, "console.team_invited", %{"role" => role},
-      text:
-        gettext(
-          "%{actor} invited you to the team of %{sites}, as %{level}. Open the console to join.",
-          actor: actor_name(actor),
-          sites: sites(org),
-          level: level(role)
-        ),
-      icon: "hero-envelope"
-    )
+    safely("console.team_invited", fn ->
+      unless recently_invited?(org, user_uuid) do
+        notice(org, user_uuid, actor, "console.team_invited", %{"role" => role},
+          text:
+            gettext(
+              "%{actor} invited you to the team of %{sites}, as %{level}. Open the console to join.",
+              actor: actor_name(actor),
+              sites: sites(org),
+              level: level(role)
+            ),
+          icon: "hero-envelope"
+        )
+      end
+    end)
   end
 
   @doc "Tells the person who sent an invitation that it was taken up."
   def joined(%Org{} = org, inviter_uuid, user) when is_binary(inviter_uuid) do
-    notice(org, inviter_uuid, user, "console.team_joined", %{},
-      text:
-        gettext("%{person} joined the team of %{sites}.",
-          person: actor_name(user),
-          sites: sites(org)
-        ),
-      icon: "hero-user-group"
-    )
+    safely("console.team_joined", fn ->
+      notice(org, inviter_uuid, user, "console.team_joined", %{},
+        text:
+          gettext("%{person} joined the team of %{sites}.",
+            person: actor_name(user),
+            sites: sites(org)
+          ),
+        icon: "hero-user-group"
+      )
+    end)
   end
 
   def joined(_org, _inviter, _user), do: :ok
 
   @doc false
   def role_changed(%Org{} = org, user_uuid, role, actor) do
-    notice(org, user_uuid, actor, "console.team_role_changed", %{"role" => role},
-      text:
-        gettext("%{actor} changed your access to %{sites} to %{level}.",
-          actor: actor_name(actor),
-          sites: sites(org),
-          level: level(role)
-        ),
-      icon: "hero-key"
-    )
+    safely("console.team_role_changed", fn ->
+      notice(org, user_uuid, actor, "console.team_role_changed", %{"role" => role},
+        text:
+          gettext("%{actor} changed your access to %{sites} to %{level}.",
+            actor: actor_name(actor),
+            sites: sites(org),
+            level: level(role)
+          ),
+        icon: "hero-key"
+      )
+    end)
   end
 
   @doc false
   def removed(%Org{} = org, user_uuid, actor) do
-    notice(org, user_uuid, actor, "console.team_removed", %{},
-      text:
-        gettext("%{actor} removed you from the team of %{sites}.",
-          actor: actor_name(actor),
-          sites: sites(org)
-        ),
-      icon: "hero-user-minus",
-      link: false
+    safely("console.team_removed", fn ->
+      notice(org, user_uuid, actor, "console.team_removed", %{},
+        text:
+          gettext("%{actor} removed you from the team of %{sites}.",
+            actor: actor_name(actor),
+            sites: sites(org)
+          ),
+        icon: "hero-user-minus",
+        link: false
+      )
+    end)
+  end
+
+  defp safely(action, fun) do
+    fun.()
+    :ok
+  rescue
+    error ->
+      Logger.warning("[Console] team notice #{action} failed: #{inspect(error)}")
+      :ok
+  end
+
+  defp recently_invited?(org, user_uuid) do
+    import Ecto.Query
+
+    since = DateTime.utc_now() |> DateTime.add(-86_400, :second)
+
+    PhoenixKit.RepoHelper.repo().exists?(
+      from(e in PhoenixKit.Activity.Entry,
+        where:
+          e.target_uuid == ^user_uuid and e.action == "console.team_invited" and
+            e.resource_uuid == ^org.uuid and e.inserted_at >= ^since
+      )
     )
   end
 

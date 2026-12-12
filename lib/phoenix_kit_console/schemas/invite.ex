@@ -32,7 +32,11 @@ defmodule PhoenixKitConsole.Schemas.Invite do
 
   @doc "An email as invitations store and compare it."
   @spec normalize(term()) :: String.t()
-  def normalize(email) when is_binary(email), do: email |> String.trim() |> String.downcase()
+  # ASCII only: full Unicode lowercasing folds some letters onto others (the Kelvin sign
+  # "K" becomes "k"), which would let a different address match.
+  def normalize(email) when is_binary(email),
+    do: email |> String.trim() |> String.downcase(:ascii)
+
   def normalize(_), do: ""
 
   @doc false
@@ -41,7 +45,7 @@ defmodule PhoenixKitConsole.Schemas.Invite do
     |> cast(attrs, [:org_uuid, :email, :role, :invited_by_uuid])
     |> update_change(:email, &normalize/1)
     |> validate_required([:org_uuid, :email, :role])
-    |> validate_length(:email, max: 255)
+    |> validate_length(:email, max: 255, count: :codepoints)
     |> validate_format(:email, ~r/^[^\s@]+@[^\s@]+\.[^\s@]+$/)
     |> validate_inclusion(:role, Membership.roles())
     |> unique_constraint([:org_uuid, :email],

@@ -112,6 +112,86 @@ defmodule PhoenixKitConsole.AuthzTest do
       assert [_] = Orgs.invites(org.uuid)
     end
 
+    test "a personal organisation keeps its one owner" do
+      owner = user_fixture()
+      person = user_fixture()
+      org = Orgs.ensure_personal_org(owner)
+
+      assert {:error, :personal_owner} = Orgs.invite(org, person.email, "owner", owner)
+      {:ok, m} = Orgs.add_member(org, person.email, "viewer", owner)
+      assert {:error, :personal_owner} = Orgs.change_role(org, m.uuid, "owner", owner)
+    end
+
+    test "cancelling or changing an invitation that's gone is an answer, not a crash" do
+      owner = user_fixture()
+      {:ok, org} = Orgs.create_org(owner, %{name: "Team"})
+      {:ok, invite} = Orgs.invite(org, "x@example.com", "viewer", owner)
+
+      assert :ok = Orgs.cancel_invite(org, invite.uuid, owner)
+      assert {:error, :not_found} = Orgs.cancel_invite(org, invite.uuid, owner)
+      assert {:error, :not_found} = Orgs.change_invite_role(org, invite.uuid, "operator", owner)
+      assert {:error, :not_found} = Orgs.cancel_invite(org, "not-a-uuid", owner)
+    end
+
+    test "joining takes the level stored now, and an existing member doesn't 'join' again" do
+      owner = user_fixture()
+      person = confirm(user_fixture())
+      {:ok, org} = Orgs.create_org(owner, %{name: "Team"})
+      {:ok, invite} = Orgs.invite(org, person.email, "owner", owner)
+      :ok = Orgs.change_invite_role(org, invite.uuid, "viewer", owner)
+      assert Orgs.join_invites(person) == 1
+      assert Orgs.role(org.uuid, person.uuid) == "viewer"
+
+      # Invited elsewhere while already a member of that team: nothing joins.
+      {:ok, team2} = Orgs.create_org(owner, %{name: "Team 2"})
+      {:ok, _} = Orgs.add_member(team2, person.email, "operator", owner)
+
+      PhoenixKit.RepoHelper.repo().insert!(%PhoenixKitConsole.Schemas.Invite{
+        org_uuid: team2.uuid,
+        email: String.downcase(person.email),
+        role: "viewer"
+      })
+
+      assert Orgs.join_invites(person) == 0
+      assert Orgs.role(team2.uuid, person.uuid) == "operator"
+      assert Orgs.invites(team2.uuid) == []
+    end
+
+    test "a removed owner can no longer change the team" do
+      a = user_fixture()
+      b = user_fixture()
+      {:ok, org} = Orgs.create_org(a, %{name: "Team"})
+      {:ok, mb} = Orgs.add_member(org, b.email, "owner", a)
+
+      [%{membership: ma} | _] =
+        Enum.filter(Orgs.members(org.uuid), &(&1.membership.user_uuid == a.uuid))
+
+      :ok = Orgs.remove_member(org, ma.uuid, b)
+
+      assert {:error, :forbidden} = Orgs.remove_member(org, mb.uuid, a)
+      assert {:error, :forbidden} = Orgs.invite(org, "y@example.com", "viewer", a)
+    end
+
+    test "inviting, cancelling and inviting again notifies once a day" do
+      owner = user_fixture()
+      person = user_fixture()
+      {:ok, org} = Orgs.create_org(owner, %{name: "Team"})
+
+      for _ <- 1..3 do
+        {:ok, i} = Orgs.invite(org, person.email, "viewer", owner)
+        :ok = Orgs.cancel_invite(org, i.uuid, owner)
+      end
+
+      import Ecto.Query
+
+      assert PhoenixKit.RepoHelper.repo().aggregate(
+               from(e in PhoenixKit.Activity.Entry,
+                 where: e.target_uuid == ^person.uuid and e.action == "console.team_invited"
+               ),
+               :count
+             ) == 1
+    end
+
     test "the invited account is notified, and the inviter when they join" do
       owner = user_fixture()
       person = user_fixture()

@@ -193,7 +193,9 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
     assigns =
       assign(assigns,
         name: name,
-        url: presence(pairs["url"]) || assigns.site.url,
+        # The address the console recorded when it linked the site, never one the site
+        # sends: a link here must not lead elsewhere.
+        url: assigns.site.url,
         logo: safe_logo(pairs["logo_url"], assigns.site.url),
         time_zone: presence(pairs["time_zone"]),
         registration: pairs["registration"]
@@ -244,12 +246,16 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
   defp presence(_), do: nil
 
   # A logo is only loaded from the site itself, over https: the console never fetches an
-  # address a site could point anywhere.
+  # address a site could point anywhere. No userinfo or backslash (a browser reads
+  # `https://evil\\@site/` as evil's), the same host and port as the site's recorded address.
   @doc false
   def safe_logo(url, site_url) when is_binary(url) and is_binary(site_url) do
-    with %URI{scheme: "https", host: host} when is_binary(host) <- URI.parse(url),
-         %URI{host: ^host} <- URI.parse(site_url),
-         true <- byte_size(url) <= 2_000 do
+    with true <- byte_size(url) <= 2_000 and not String.contains?(url, ["\\", "@"]),
+         %URI{scheme: "https", host: host, port: port, userinfo: nil} when is_binary(host) <-
+           URI.parse(url),
+         %URI{scheme: "https", host: site_host, port: ^port} when is_binary(site_host) <-
+           URI.parse(site_url),
+         true <- String.downcase(host) == String.downcase(site_host) do
       url
     else
       _ -> nil

@@ -31,6 +31,17 @@ defmodule PhoenixKitConsole.Web.CoreOverviewTest do
     refute CoreOverview.safe_logo("javascript:alert(1)", "https://shop.example")
     refute CoreOverview.safe_logo("", "https://shop.example")
     refute CoreOverview.safe_logo(nil, "https://shop.example")
+
+    refute CoreOverview.safe_logo(
+             "https://evil.example\\@shop.example/l.png",
+             "https://shop.example"
+           )
+
+    refute CoreOverview.safe_logo("https://u@shop.example/l.png", "https://shop.example")
+    refute CoreOverview.safe_logo("https://shop.example:8443/l.png", "https://shop.example")
+
+    assert CoreOverview.safe_logo("https://SHOP.example/l.png", "https://shop.example") ==
+             "https://SHOP.example/l.png"
   end
 
   test "the site's details head the overview, as text" do
@@ -38,7 +49,7 @@ defmodule PhoenixKitConsole.Web.CoreOverviewTest do
       item("core.site", "key_values", %{
         "pairs" => [
           ["name", "<b>Shop</b>"],
-          ["url", "https://shop.example"],
+          ["url", "javascript:alert(1)"],
           ["logo_url", "https://evil.example/x.png"],
           ["time_zone", "UTC+2"],
           ["registration", "closed"]
@@ -57,6 +68,7 @@ defmodule PhoenixKitConsole.Web.CoreOverviewTest do
     assert html =~ "UTC+2"
     assert html =~ "Sign-up closed"
     refute html =~ "evil.example"
+    refute html =~ "javascript:"
     assert html =~ ~s(title="Updated 2026-12-12 10:00:00 UTC")
     assert html =~ ~r/>\s*B\s*</
   end

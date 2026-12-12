@@ -241,6 +241,12 @@ defmodule PhoenixKitConsole.Web.TeamLive do
   defp member_error(:already_member), do: gettext("That account is already in the team.")
   defp member_error(:already_invited), do: gettext("That email is already invited.")
   defp member_error(:invalid_email), do: gettext("That isn't an email address.")
+
+  defp member_error(:personal_owner),
+    do:
+      gettext("Your personal sites have one owner. To share ownership, use a team organisation.")
+
+  defp member_error(:not_found), do: gettext("That has changed in the meantime.")
   defp member_error(:last_owner), do: gettext("The team needs at least one owner.")
   defp member_error(_), do: gettext("That didn't work.")
 
@@ -271,6 +277,12 @@ defmodule PhoenixKitConsole.Web.TeamLive do
     assigns =
       assign(assigns,
         roles: Membership.roles(),
+        # The levels that can be given: a personal organisation keeps its one owner.
+        levels:
+          if(assigns.org && assigns.org.type == "personal",
+            do: Membership.roles() -- ["owner"],
+            else: Membership.roles()
+          ),
         can_manage: Context.can?(assigns, :manage_members),
         me: assigns.user && assigns.user.uuid,
         owners: Enum.count(assigns.members, &(&1.membership.role == "owner"))
@@ -333,7 +345,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
                   value={m.role}
                   class="select-sm"
                   aria-label={gettext("Access level")}
-                  options={for r <- @roles, do: {role_label(r), r}}
+                  options={for r <- @levels, do: {role_label(r), r}}
                 />
               </form>
               <span :if={!@can_manage} class="badge badge-ghost gap-1 shrink-0">
@@ -382,7 +394,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
                   value={invite.role}
                   class="select-sm"
                   aria-label={gettext("Access level")}
-                  options={for r <- @roles, do: {role_label(r), r}}
+                  options={for r <- @levels, do: {role_label(r), r}}
                 />
               </form>
               <span :if={!@can_manage} class="badge badge-ghost gap-1 shrink-0">
@@ -447,9 +459,15 @@ defmodule PhoenixKitConsole.Web.TeamLive do
 
             <fieldset>
               <legend class="label-text mb-2 text-sm">{gettext("Access level")}</legend>
-              <div class="grid gap-2 sm:grid-cols-3" id="add-member-levels">
+              <div
+                class={[
+                  "grid gap-2",
+                  if(length(@levels) == 3, do: "sm:grid-cols-3", else: "sm:grid-cols-2")
+                ]}
+                id="add-member-levels"
+              >
                 <label
-                  :for={r <- Enum.reverse(@roles)}
+                  :for={r <- Enum.reverse(@levels)}
                   class={[
                     "flex cursor-pointer flex-col gap-1 rounded-lg border p-3 transition-colors",
                     if(r == @add_role,

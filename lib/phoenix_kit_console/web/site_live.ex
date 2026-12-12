@@ -154,16 +154,19 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   # Another site or module: its report starts over.
   defp reset_report(%{assigns: %{site_id: id, source: source}} = socket, id, source), do: socket
 
-  defp reset_report(socket, _id, _source),
-    do:
-      assign(socket,
-        report: nil,
-        report_params: %{},
-        report_data: nil,
-        report_at: nil,
-        report_query: nil,
-        report_error: nil
-      )
+  defp reset_report(socket, _id, _source) do
+    socket
+    |> cancel_refresh()
+    |> assign(
+      report: nil,
+      report_params: %{},
+      report_data: nil,
+      report_at: nil,
+      report_query: nil,
+      report_error: nil,
+      report_quiet: false
+    )
+  end
 
   # The source's first report this console can draw: the kept answer at once, then a fresh one.
   defp open_report(socket) do
@@ -185,8 +188,12 @@ defmodule PhoenixKitConsole.Web.SiteLive do
       is_nil(report) ->
         socket
 
+      # Back on a report already shown: keep refreshing it (a tick that came while away was
+      # dropped).
       not is_nil(socket.assigns.report_at) ->
-        socket
+        if is_nil(socket.assigns[:report_timer]) and is_nil(socket.assigns.report_query),
+          do: schedule_refresh(socket),
+          else: socket
 
       true ->
         socket
@@ -251,6 +258,10 @@ defmodule PhoenixKitConsole.Web.SiteLive do
         )
         |> schedule_refresh()
 
+      _ when socket.assigns.report_quiet ->
+        # A background refresh the console can't read keeps the report shown.
+        socket |> assign(report_query: nil) |> schedule_refresh()
+
       _ ->
         assign(socket, report_query: nil, report_error: :version)
     end
@@ -263,11 +274,22 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   defp answer(socket, {:error, reason}),
     do: socket |> assign(report_query: nil, report_error: reason) |> schedule_refresh()
 
-  # One timer at a time; a new answer replaces it.
+  # One timer at a time, tagged: a tick already sent by a timer that was replaced or
+  # cancelled (a new answer, another site or period) finds a different tag and does nothing.
   defp schedule_refresh(socket) do
-    if ref = socket.assigns[:report_timer], do: Process.cancel_timer(ref)
-    ref = Process.send_after(self(), :refresh_report, @report_refresh_ms)
-    assign(socket, :report_timer, ref)
+    socket = cancel_refresh(socket)
+    tag = make_ref()
+    timer = Process.send_after(self(), {:refresh_report, tag}, @report_refresh_ms)
+    assign(socket, :report_timer, {timer, tag})
+  end
+
+  defp cancel_refresh(socket) do
+    case socket.assigns[:report_timer] do
+      {timer, _tag} -> Process.cancel_timer(timer)
+      _ -> :ok
+    end
+
+    assign(socket, :report_timer, nil)
   end
 
   # A site's answer is untrusted: a renderer that can't read it must not take the page down.
@@ -310,7 +332,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
       do: {:noreply, answer(socket, result)}
 
   # Live: the report is asked again (same period), unless a question is still open.
-  def handle_info(:refresh_report, socket) do
+  def handle_info({:refresh_report, tag}, %{assigns: %{report_timer: {_, tag}}} = socket) do
     socket = assign(socket, :report_timer, nil)
 
     case socket.assigns do
@@ -331,10 +353,20 @@ defmodule PhoenixKitConsole.Web.SiteLive do
       ),
       do: {:noreply, socket |> assign(:report_query, nil) |> schedule_refresh()}
 
-  def handle_info({:answer_timeout, id}, %{assigns: %{report_query: id}} = socket) do
-    error = if socket.assigns.live_state == :live, do: :timeout, else: :waiting
-    {:noreply, assign(socket, report_error: error)}
-  end
+  # Live but no answer: say so, and try again later. Not live: the question stays open
+  # and is asked again when the site connects (`reask/1`).
+  def handle_info(
+        {:answer_timeout, id},
+        %{assigns: %{report_query: id, live_state: :live}} = socket
+      ),
+      do:
+        {:noreply,
+         socket |> assign(report_query: nil, report_error: :timeout) |> schedule_refresh()}
+
+  def handle_info({:answer_timeout, id}, %{assigns: %{report_query: id}} = socket),
+    do: {:noreply, assign(socket, report_error: :waiting)}
+
+  def handle_info({:refresh_report, _stale_tag}, socket), do: {:noreply, socket}
 
   def handle_info(:live_want, socket),
     do: {:noreply, socket |> assign(:live_timer, false) |> want_live()}
@@ -532,6 +564,8 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   defp mode(:online, :live), do: :live
   defp mode(:online, live) when live in [:connecting, :unreachable], do: :connecting
   defp mode(:online, _live), do: :checking_in
+  # An open live connection is the newest sign of life, whatever the last check-in says.
+  defp mode(:stale, :live), do: :live
   defp mode(:stale, _live), do: :silent
   defp mode(_state, _live), do: :other
 

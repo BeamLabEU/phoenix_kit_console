@@ -18,10 +18,17 @@ defmodule PhoenixKitConsole.Web.SitesLive do
 
   @tick_ms 30_000
 
-  # Opening the console takes up any invitation waiting for this account.
-  defp join(user) do
-    PhoenixKitConsole.Orgs.join_invites(user)
+  # Opening the console takes up any invitation waiting for this account (once, on the
+  # live connection).
+  # Never at the cost of the page: a failure is logged and the page opens.
+  defp join(socket, user) do
+    if connected?(socket), do: PhoenixKitConsole.Orgs.join_invites(user)
     user
+  rescue
+    error ->
+      require Logger
+      Logger.warning("[Console] taking up invitations failed: #{inspect(error)}")
+      user
   end
 
   @impl true
@@ -31,7 +38,7 @@ defmodule PhoenixKitConsole.Web.SitesLive do
     {:ok,
      socket
      |> assign(
-       user: join(Context.current_user(socket)),
+       user: join(socket, Context.current_user(socket)),
        groups: [],
        orgs: [],
        reload_pending: false

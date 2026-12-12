@@ -173,7 +173,8 @@ defmodule PhoenixKitConsole.Web.GenericReport do
 
   defp add_plain(%{"kind" => "series", "data" => %{"points" => points}} = s, acc)
        when is_list(points) do
-    case Enum.filter(points, &pair?/1) do
+    # Trimmed before it is read: a site's list costs no more than what is drawn.
+    case points |> Enum.take(-@max_points) |> Enum.filter(&pair?/1) do
       [] -> acc
       valid -> push(acc, :charts, chart(title(s), valid))
     end
@@ -215,6 +216,8 @@ defmodule PhoenixKitConsole.Web.GenericReport do
   end
 
   defp add(acc, k, [_ | _] = list) do
+    list = Enum.take(list, -@max_points)
+
     cond do
       Enum.all?(list, &pair?/1) -> push(acc, :charts, chart(k, list))
       Enum.all?(list, &is_map/1) -> push(acc, :tables, table(k, list))
