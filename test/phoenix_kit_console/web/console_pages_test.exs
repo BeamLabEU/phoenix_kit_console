@@ -138,7 +138,21 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
         |> form("#console-add-member-form", %{"email" => member.email, "role" => "viewer"})
         |> render_submit()
 
-      assert html =~ member.email
+      # An invitation: the email alone, until they open the console.
+      assert html =~ "Invited"
+      assert html =~ String.downcase(member.email)
+      assert Orgs.role(org.uuid, member.uuid) == nil
+
+      # Only a confirmed email joins.
+      {:ok, _view, _} = live(sign_in(build_conn(), member), "/admin/console")
+      assert Orgs.role(org.uuid, member.uuid) == nil
+
+      member =
+        member
+        |> Ecto.Changeset.change(confirmed_at: DateTime.utc_now() |> DateTime.truncate(:second))
+        |> PhoenixKit.RepoHelper.repo().update!()
+
+      {:ok, _view, _} = live(sign_in(build_conn(), member), "/admin/console")
       assert Orgs.role(org.uuid, member.uuid) == "viewer"
 
       {:ok, _view, html} =
@@ -169,6 +183,7 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       {:ok, view, _} = live(sign_in(conn, owner), "/admin/console/sites/#{s.site_id}/team")
       render_submit(view, "add_member", %{"user" => other.uuid, "role" => "viewer"})
       assert Orgs.role(org.uuid, other.uuid) == nil
+      assert Orgs.invites(org.uuid) == []
     end
 
     test "the levels are explained, and removing asks first", %{conn: conn} do
@@ -187,6 +202,24 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
         live(sign_in(build_conn(), member), "/admin/console/sites/#{s.site_id}/team")
 
       assert html =~ "team-levels"
+    end
+
+    test "an invitation can change level or be cancelled before they join", %{conn: conn} do
+      owner = user_fixture()
+      s = linked_site(owner)
+      org = Orgs.ensure_personal_org(owner)
+      {:ok, invite} = Orgs.invite(org, "Someone@Example.com ", "viewer", owner)
+      assert invite.email == "someone@example.com"
+
+      {:ok, view, html} = live(sign_in(conn, owner), "/admin/console/sites/#{s.site_id}/team")
+      assert html =~ "invite-#{invite.uuid}"
+
+      render_change(view, "change_invite_role", %{"invite" => invite.uuid, "role" => "operator"})
+      assert [%{role: "operator"}] = Orgs.invites(org.uuid)
+
+      html = render_click(view, "cancel_invite", %{"invite" => invite.uuid})
+      refute html =~ "invite-#{invite.uuid}"
+      assert Orgs.invites(org.uuid) == []
     end
 
     test "the last owner can't be demoted", %{conn: conn} do

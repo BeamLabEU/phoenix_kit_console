@@ -18,13 +18,24 @@ defmodule PhoenixKitConsole.Web.SitesLive do
 
   @tick_ms 30_000
 
+  # Opening the console takes up any invitation waiting for this account.
+  defp join(user) do
+    PhoenixKitConsole.Orgs.join_invites(user)
+    user
+  end
+
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Process.send_after(self(), :tick, @tick_ms)
 
     {:ok,
      socket
-     |> assign(user: Context.current_user(socket), groups: [], orgs: [], reload_pending: false)
+     |> assign(
+       user: join(Context.current_user(socket)),
+       groups: [],
+       orgs: [],
+       reload_pending: false
+     )
      |> Context.trail(:landing)
      |> assign_clock()
      |> load()}

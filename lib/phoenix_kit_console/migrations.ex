@@ -23,6 +23,8 @@ defmodule PhoenixKitConsole.Migrations do
       `live_seen_at`, `live_fence`)
     * `4`: the three team levels: `admin` memberships become `operator`, `member` ones
       `viewer` (owner unchanged)
+    * `5`: invitations (`phoenix_kit_console_invites`): an email and a level, until the
+      account with that confirmed email opens the console and joins
 
   Every statement is schema-qualified with the prefix, index names are bare, and existence
   checks are anchored to the target schema.
@@ -33,7 +35,7 @@ defmodule PhoenixKitConsole.Migrations do
   alias PhoenixKit.Migrations.Postgres.Helpers
 
   @initial_version 1
-  @current_version 4
+  @current_version 5
   @default_prefix "public"
   @version_table "phoenix_kit_console_orgs"
 
@@ -325,6 +327,35 @@ defmodule PhoenixKitConsole.Migrations do
     ]
   end
 
+  @doc false
+  def up_v5_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+    id = Helpers.uuid_v7_call(prefix)
+
+    [
+      """
+      CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_console_invites (
+        uuid uuid PRIMARY KEY DEFAULT #{id},
+        org_uuid uuid NOT NULL REFERENCES #{p}phoenix_kit_console_orgs(uuid) ON DELETE CASCADE,
+        email varchar(255) NOT NULL,
+        role varchar(32) NOT NULL,
+        invited_by_uuid uuid REFERENCES #{p}phoenix_kit_users(uuid) ON DELETE SET NULL,
+        inserted_at timestamp(0) without time zone NOT NULL DEFAULT now(),
+        updated_at timestamp(0) without time zone NOT NULL DEFAULT now()
+      )
+      """,
+      "CREATE UNIQUE INDEX IF NOT EXISTS phoenix_kit_console_invites_org_email_index ON #{p}phoenix_kit_console_invites (org_uuid, email)",
+      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_invites_email_index ON #{p}phoenix_kit_console_invites (email)"
+    ]
+  end
+
+  @doc false
+  def down_v5_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    ["DROP TABLE IF EXISTS #{prefix}.phoenix_kit_console_invites"]
+  end
+
   defp up_v1(prefix) do
     Helpers.ensure_uuid_v7_function(prefix)
     Enum.each(up_v1_statements(prefix), &execute/1)
@@ -358,6 +389,8 @@ defmodule PhoenixKitConsole.Migrations do
   defp apply_step(:down, 3, prefix), do: Enum.each(down_v3_statements(prefix), &execute/1)
   defp apply_step(:up, 4, prefix), do: Enum.each(up_v4_statements(prefix), &execute/1)
   defp apply_step(:down, 4, prefix), do: Enum.each(down_v4_statements(prefix), &execute/1)
+  defp apply_step(:up, 5, prefix), do: Enum.each(up_v5_statements(prefix), &execute/1)
+  defp apply_step(:down, 5, prefix), do: Enum.each(down_v5_statements(prefix), &execute/1)
 
   defp apply_step(direction, version, _prefix) do
     raise ArgumentError,

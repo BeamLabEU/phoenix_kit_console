@@ -45,7 +45,7 @@ defmodule PhoenixKitConsole.AuthzTest do
   end
 
   test "v4 renames the old roles" do
-    assert PhoenixKitConsole.Migrations.current_version() == 4
+    assert PhoenixKitConsole.Migrations.current_version() == 5
     [a, b] = PhoenixKitConsole.Migrations.up_v4_statements("public")
     assert a =~ "SET role = 'operator' WHERE role = 'admin'"
     assert b =~ "SET role = 'viewer' WHERE role = 'member'"
@@ -67,6 +67,77 @@ defmodule PhoenixKitConsole.AuthzTest do
     assert :ok = Orgs.change_role(org, m.uuid, "owner", owner)
     assert :ok = Orgs.change_role(org, owner_m.uuid, "viewer", owner)
     assert Orgs.role(org.uuid, owner.uuid) == "viewer"
+  end
+
+  describe "invitations" do
+    test "only an owner invites; members and repeats are refused" do
+      owner = user_fixture()
+      operator = user_fixture()
+      {:ok, org} = Orgs.create_org(owner, %{name: "Team"})
+      {:ok, _} = Orgs.add_member(org, operator.email, "operator", owner)
+
+      assert {:error, :forbidden} = Orgs.invite(org, "a@example.com", "viewer", operator)
+
+      assert {:error, :already_member} =
+               Orgs.invite(org, String.upcase(operator.email), "viewer", owner)
+
+      assert {:error, :invalid_email} = Orgs.invite(org, "not an email", "viewer", owner)
+      assert {:ok, _} = Orgs.invite(org, "a@example.com", "viewer", owner)
+      assert {:error, :already_invited} = Orgs.invite(org, "A@example.com", "viewer", owner)
+      assert {:error, _} = Orgs.invite(org, "b@example.com", "admin", owner)
+    end
+
+    test "a confirmed account with the email joins, once, at the invited level" do
+      owner = user_fixture()
+      person = user_fixture()
+      {:ok, org} = Orgs.create_org(owner, %{name: "Team"})
+      {:ok, _} = Orgs.invite(org, person.email, "operator", owner)
+
+      person = confirm(person)
+      assert Orgs.join_invites(person) == 1
+      assert Orgs.role(org.uuid, person.uuid) == "operator"
+      assert Orgs.invites(org.uuid) == []
+      assert Orgs.join_invites(person) == 0
+    end
+
+    test "an unconfirmed account claims nothing" do
+      owner = user_fixture()
+      person = user_fixture()
+      {:ok, org} = Orgs.create_org(owner, %{name: "Team"})
+      {:ok, _} = Orgs.invite(org, person.email, "viewer", owner)
+
+      # Even a session that claims a confirmation: the database's copy counts.
+      assert Orgs.join_invites(%{person | confirmed_at: DateTime.utc_now()}) == 0
+      assert Orgs.role(org.uuid, person.uuid) == nil
+      assert [_] = Orgs.invites(org.uuid)
+    end
+
+    test "the invited account is notified, and the inviter when they join" do
+      owner = user_fixture()
+      person = user_fixture()
+      {:ok, org} = Orgs.create_org(owner, %{name: "Team"})
+      {:ok, _} = Orgs.invite(org, person.email, "viewer", owner)
+      assert notice?(person.uuid, "console.team_invited")
+
+      Orgs.join_invites(confirm(person))
+      assert notice?(owner.uuid, "console.team_joined")
+    end
+  end
+
+  defp confirm(user) do
+    user
+    |> Ecto.Changeset.change(confirmed_at: DateTime.utc_now() |> DateTime.truncate(:second))
+    |> PhoenixKit.RepoHelper.repo().update!()
+  end
+
+  defp notice?(user_uuid, action) do
+    import Ecto.Query
+
+    PhoenixKit.RepoHelper.repo().exists?(
+      from(e in PhoenixKit.Activity.Entry,
+        where: e.target_uuid == ^user_uuid and e.action == ^action
+      )
+    )
   end
 
   test "ensure_personal_org/1 is idempotent" do
