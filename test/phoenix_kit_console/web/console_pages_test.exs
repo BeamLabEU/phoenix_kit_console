@@ -233,7 +233,7 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
     {:ok, _view, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
     assert html =~ ~s(data-mode="checking_in")
     assert html =~ "last check-in"
-    assert html =~ "How this works"
+    assert html =~ "checks in with the console about every"
     assert html =~ "tile-core-failed_jobs"
     assert html =~ "1 234"
     assert html =~ "core-versions"

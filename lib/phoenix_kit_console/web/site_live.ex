@@ -463,7 +463,11 @@ defmodule PhoenixKitConsole.Web.SiteLive do
       id="site-summary"
       data-mode={@mode}
     >
-      <div class="flex items-center gap-2 min-w-0">
+      <div
+        class="tooltip tooltip-bottom flex items-center gap-2 min-w-0 cursor-help text-left before:max-w-xs before:whitespace-normal"
+        data-tip={mode_tip(@mode, @delay)}
+        id="site-status"
+      >
         <span class="relative flex h-3 w-3 shrink-0">
           <span :if={@mode == :live} class="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-60"></span>
           <span class={["relative inline-flex h-3 w-3 rounded-full", dot_class(@mode)]}></span>
@@ -479,31 +483,6 @@ defmodule PhoenixKitConsole.Web.SiteLive do
           {@site.url}
         </a>
         <span>PhoenixKit {@site.phoenix_kit_version || "—"}</span>
-        <div class="dropdown dropdown-end">
-          <div tabindex="0" role="button" class="link link-hover flex items-center gap-1" id="status-help">
-            <.icon name="hero-question-mark-circle" class="w-4 h-4" /> {gettext("How this works")}
-          </div>
-          <div tabindex="0" class="dropdown-content z-10 mt-2 w-80 rounded-box border border-base-300 bg-base-100 p-4 text-sm text-base-content shadow-lg space-y-2">
-            <p>
-              <span class="font-semibold">{gettext("Check-ins.")}</span>
-              {gettext(
-                "Every linked site reports to the console about every %{n} seconds, whether anyone is looking or not. That's what \"Online\" means: its last check-in arrived on time.",
-                n: @delay
-              )}
-            </p>
-            <p>
-              <span class="font-semibold">{gettext("Live.")}</span>
-              {gettext(
-                "While someone has one of its pages open here, the site also keeps a direct connection and sends changes within a few seconds. It closes again a couple of minutes after the last viewer leaves."
-              )}
-            </p>
-            <p class="text-base-content/60">
-              {gettext(
-                "A site the console can't reach directly (a laptop, a private network) goes live at its next check-in instead, unless its admin turned on \"Always stay connected\"."
-              )}
-            </p>
-          </div>
-        </div>
       </div>
     </div>
     """
@@ -515,6 +494,35 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   defp mode(:online, _live), do: :checking_in
   defp mode(:stale, _live), do: :silent
   defp mode(_state, _live), do: :other
+
+  defp mode_tip(:live, _delay),
+    do:
+      gettext(
+        "While someone has this site open here, it keeps a direct connection to the console and sends changes within a few seconds. The connection closes a couple of minutes after the last viewer leaves."
+      )
+
+  defp mode_tip(:connecting, delay),
+    do:
+      gettext(
+        "The site checks in about every %{n} seconds. Live updates start once it opens a direct connection: within seconds if the console can reach it, otherwise at its next check-in.",
+        n: delay
+      )
+
+  defp mode_tip(:checking_in, delay),
+    do:
+      gettext(
+        "The site checks in with the console about every %{n} seconds; the figures here update then.",
+        n: delay
+      )
+
+  defp mode_tip(:silent, delay),
+    do:
+      gettext(
+        "No check-in has arrived for a while (they come about every %{n} seconds).",
+        n: delay
+      )
+
+  defp mode_tip(_mode, _delay), do: ""
 
   defp dot_class(:live), do: "bg-success"
   defp dot_class(:connecting), do: "bg-info"
