@@ -52,6 +52,7 @@ defmodule PhoenixKitConsole.Web.ItemCards do
       class={["card bg-base-100 border", border(@item.attention)]}
       id={"console-item-#{slug(@item.key)}"}
       data-kind={@item.kind}
+      title={updated_title(@item.collected_at)}
     >
       <div class="card-body p-4 gap-2">
         <div class="flex items-start justify-between gap-2">
@@ -70,9 +71,6 @@ defmodule PhoenixKitConsole.Web.ItemCards do
 
         <.body :if={is_nil(@item.error)} item={@item} />
 
-        <p :if={@item.collected_at} class="text-xs text-base-content/50 mt-auto">
-          {gettext("Updated")} <PhoenixKitConsole.Web.Components.ago datetime={@item.collected_at} now={@now} />
-        </p>
       </div>
     </div>
     """
@@ -261,6 +259,12 @@ defmodule PhoenixKitConsole.Web.ItemCards do
   defp state_label("warning"), do: gettext("Warning")
   defp state_label("error"), do: gettext("Error")
   defp state_label(_), do: gettext("Unknown")
+
+  # When it was collected, on hover: the status line at the top says how fresh the page is.
+  defp updated_title(%DateTime{} = at),
+    do: gettext("Updated %{at}", at: Calendar.strftime(at, "%Y-%m-%d %H:%M:%S UTC"))
+
+  defp updated_title(_at), do: nil
 
   defp slug(key), do: String.replace(key, ~r/[^a-zA-Z0-9_-]/, "-")
 end

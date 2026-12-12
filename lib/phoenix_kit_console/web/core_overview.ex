@@ -10,7 +10,6 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
   use Phoenix.Component
   use Gettext, backend: PhoenixKitConsole.Gettext
 
-  import PhoenixKitConsole.Web.Components, only: [ago: 1]
   import PhoenixKitConsole.Web.ItemCards, only: [item_cards: 1, format: 1, text: 1]
 
   @tiles ~w(core.failed_jobs core.users core.job_queues core.migrations)
@@ -54,14 +53,12 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
       ]}
       id={"tile-#{String.replace(@item.key, ".", "-")}"}
       data-attention={@item.attention}
+      title={updated_title(@item)}
     >
       <p class="text-xs font-medium uppercase tracking-wide text-base-content/60 truncate" title={@item.description}>
         {tile_label(@item)}
       </p>
       <.tile_value item={@item} />
-      <p class="text-xs text-base-content/50 mt-auto">
-        {gettext("Updated")} <.ago datetime={@item.collected_at} now={@now} />
-      </p>
     </div>
     """
   end
@@ -130,12 +127,9 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
       assign(assigns, runtime: runtime, modules: modules, on: Enum.count(modules, & &1.on?))
 
     ~H"""
-    <div class="rounded-xl border border-base-300 bg-base-100" id="core-versions">
+    <div class="rounded-xl border border-base-300 bg-base-100" id="core-versions" title={updated_title(@item)}>
       <div class="flex items-center justify-between gap-3 border-b border-base-300 px-4 py-3">
         <h2 class="text-sm font-semibold">{gettext("Versions")}</h2>
-        <span class="text-xs text-base-content/50">
-          {gettext("Updated")} <.ago datetime={@item.collected_at} now={@now} />
-        </span>
       </div>
 
       <div class="grid grid-cols-3 divide-x divide-base-300 border-b border-base-300">
@@ -165,6 +159,12 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
     </div>
     """
   end
+
+  # The exact time, on hover: the status line at the top says how fresh the page is.
+  defp updated_title(%{collected_at: %DateTime{} = at}),
+    do: gettext("Updated %{at}", at: Calendar.strftime(at, "%Y-%m-%d %H:%M:%S UTC"))
+
+  defp updated_title(_item), do: nil
 
   defp tile_label(%{key: "core.failed_jobs"}), do: gettext("Failed jobs, 24 h")
   defp tile_label(%{key: "core.users"}), do: gettext("Users")
