@@ -10,13 +10,17 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
   use Phoenix.Component
   use Gettext, backend: PhoenixKitConsole.Gettext
 
+  import PhoenixKitWeb.Components.Core.Icon, only: [icon: 1]
+
   import PhoenixKitConsole.Web.ItemCards, only: [item_cards: 1, format: 1, text: 1]
 
   @tiles ~w(core.failed_jobs core.users core.job_queues core.migrations)
   @versions "core.versions"
+  @site_details "core.site"
 
   attr(:items, :list, required: true, doc: "the site's core items (`PhoenixKitConsole.Items`)")
   attr(:now, :any, required: true)
+  attr(:site, :map, required: true)
 
   def core_overview(assigns) do
     by_key = Map.new(assigns.items, &{&1.key, &1})
@@ -25,11 +29,14 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
       assign(assigns,
         tiles: for(key <- @tiles, item = by_key[key], do: item),
         versions: by_key[@versions],
-        others: Enum.reject(assigns.items, &(&1.key in [@versions | @tiles]))
+        details: by_key[@site_details],
+        others: Enum.reject(assigns.items, &(&1.key in [@versions, @site_details | @tiles]))
       )
 
     ~H"""
     <div class="space-y-6" id="core-overview">
+      <.details :if={@details} item={@details} site={@site} />
+
       <div :if={@tiles != []} class="grid grid-cols-2 gap-4 xl:grid-cols-4" id="core-tiles">
         <.tile :for={item <- @tiles} item={item} now={@now} />
       </div>
@@ -165,6 +172,91 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
     do: gettext("Updated %{at}", at: Calendar.strftime(at, "%Y-%m-%d %H:%M:%S UTC"))
 
   defp updated_title(_item), do: nil
+
+  attr(:item, :map, required: true)
+  attr(:site, :map, required: true)
+
+  # The site's own details, as a header: its logo (only an https link on its own address),
+  # name, address, time zone and whether sign-up is open.
+  defp details(assigns) do
+    pairs =
+      case assigns.item.data do
+        %{"pairs" => pairs} when is_list(pairs) ->
+          for [k, v] <- Enum.take(pairs, 20), is_binary(k), is_binary(v), into: %{}, do: {k, v}
+
+        _ ->
+          %{}
+      end
+
+    name = presence(pairs["name"]) || assigns.site.name || assigns.site.url
+
+    assigns =
+      assign(assigns,
+        name: name,
+        url: presence(pairs["url"]) || assigns.site.url,
+        logo: safe_logo(pairs["logo_url"], assigns.site.url),
+        time_zone: presence(pairs["time_zone"]),
+        registration: pairs["registration"]
+      )
+
+    ~H"""
+    <div
+      class="flex items-center gap-4 rounded-xl border border-base-300 bg-base-100 p-4 min-w-0"
+      id="core-site-details"
+      title={updated_title(@item)}
+    >
+      <div class="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-base-200">
+        <img :if={@logo} src={@logo} alt="" class="max-h-full max-w-full object-contain" referrerpolicy="no-referrer" />
+        <span :if={!@logo} class="text-xl font-bold text-base-content/50">
+          {initial(@name)}
+        </span>
+      </div>
+      <div class="min-w-0 flex-1">
+        <p class="text-lg font-semibold truncate">{text(@name)}</p>
+        <a href={@url} target="_blank" rel="noopener" class="text-sm text-base-content/60 link link-hover truncate block">
+          {text(@url)}
+        </a>
+      </div>
+      <div class="hidden sm:flex flex-wrap justify-end gap-2 text-xs">
+        <span :if={@time_zone} class="badge badge-ghost gap-1">
+          <.icon name="hero-clock" class="h-3.5 w-3.5" /> {text(@time_zone)}
+        </span>
+        <span :if={@registration == "open"} class="badge badge-ghost gap-1">
+          <.icon name="hero-user-plus" class="h-3.5 w-3.5" /> {gettext("Sign-up open")}
+        </span>
+        <span :if={@registration == "closed"} class="badge badge-ghost gap-1">
+          <.icon name="hero-lock-closed" class="h-3.5 w-3.5" /> {gettext("Sign-up closed")}
+        </span>
+      </div>
+    </div>
+    """
+  end
+
+  # The first letter or digit of the name, for a site without a logo.
+  defp initial(name) do
+    case Regex.run(~r/[\p{L}\p{N}]/u, to_string(name)) do
+      [char] -> String.upcase(char)
+      _ -> "?"
+    end
+  end
+
+  defp presence(v) when is_binary(v) and v != "", do: v
+  defp presence(_), do: nil
+
+  # A logo is only loaded from the site itself, over https: the console never fetches an
+  # address a site could point anywhere.
+  @doc false
+  def safe_logo(url, site_url) when is_binary(url) and is_binary(site_url) do
+    with %URI{scheme: "https", host: host} when is_binary(host) <- URI.parse(url),
+         %URI{host: ^host} <- URI.parse(site_url),
+         true <- byte_size(url) <= 2_000 do
+      url
+    else
+      _ -> nil
+    end
+  end
+
+  def safe_logo(_url, _site_url), do: nil
 
   defp tile_label(%{key: "core.failed_jobs"}), do: gettext("Failed jobs, 24 h")
   defp tile_label(%{key: "core.users"}), do: gettext("Users")

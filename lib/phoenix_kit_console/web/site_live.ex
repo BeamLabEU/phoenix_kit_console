@@ -33,6 +33,8 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   @live_ms 45_000
   # How long to wait for a report's answer before saying so.
   @answer_ms 20_000
+  # While the site is live, its report is asked again this often.
+  @report_refresh_ms 30_000
   @max_params 20
 
   @impl true
@@ -57,7 +59,9 @@ defmodule PhoenixKitConsole.Web.SiteLive do
        report_at: nil,
        report_query: nil,
        report_live?: false,
-       report_error: nil
+       report_error: nil,
+       report_timer: nil,
+       report_quiet: false
      )}
   end
 
@@ -209,7 +213,8 @@ defmodule PhoenixKitConsole.Web.SiteLive do
           assign(socket,
             report_query: id,
             report_live?: socket.assigns.live_state == :live,
-            report_error: nil
+            report_error: nil,
+            report_quiet: false
           )
 
         {:error, _} ->
@@ -237,20 +242,33 @@ defmodule PhoenixKitConsole.Web.SiteLive do
         if socket.assigns.report_params == %{},
           do: Snapshots.store_report(socket.assigns.link, socket.assigns.report.key, data)
 
-        assign(socket,
+        socket
+        |> assign(
           report_data: decoded,
           report_at: DateTime.utc_now(),
           report_query: nil,
           report_error: nil
         )
+        |> schedule_refresh()
 
       _ ->
         assign(socket, report_query: nil, report_error: :version)
     end
   end
 
+  # A background refresh that fails keeps the report shown and tries again later.
+  defp answer(%{assigns: %{report_quiet: true}} = socket, {:error, _reason}),
+    do: socket |> assign(report_query: nil) |> schedule_refresh()
+
   defp answer(socket, {:error, reason}),
-    do: assign(socket, report_query: nil, report_error: reason)
+    do: socket |> assign(report_query: nil, report_error: reason) |> schedule_refresh()
+
+  # One timer at a time; a new answer replaces it.
+  defp schedule_refresh(socket) do
+    if ref = socket.assigns[:report_timer], do: Process.cancel_timer(ref)
+    ref = Process.send_after(self(), :refresh_report, @report_refresh_ms)
+    assign(socket, :report_timer, ref)
+  end
 
   # A site's answer is untrusted: a renderer that can't read it must not take the page down.
   defp decode(view, data) do
@@ -290,6 +308,28 @@ defmodule PhoenixKitConsole.Web.SiteLive do
         %{assigns: %{report_query: id}} = socket
       ),
       do: {:noreply, answer(socket, result)}
+
+  # Live: the report is asked again (same period), unless a question is still open.
+  def handle_info(:refresh_report, socket) do
+    socket = assign(socket, :report_timer, nil)
+
+    case socket.assigns do
+      %{live_action: :source, report: %{}, report_query: nil, live_state: :live} ->
+        {:noreply, socket |> ask() |> assign(:report_quiet, true)}
+
+      %{live_action: :source, report: %{}} ->
+        {:noreply, schedule_refresh(socket)}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_info(
+        {:answer_timeout, id},
+        %{assigns: %{report_query: id, report_quiet: true}} = socket
+      ),
+      do: {:noreply, socket |> assign(:report_query, nil) |> schedule_refresh()}
 
   def handle_info({:answer_timeout, id}, %{assigns: %{report_query: id}} = socket) do
     error = if socket.assigns.live_state == :live, do: :timeout, else: :waiting
@@ -391,7 +431,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
           </div>
           <.report_status
             at={@report_at}
-            asking={not is_nil(@report_query) and is_nil(@report_error)}
+            asking={not is_nil(@report_query) and is_nil(@report_error) and not @report_quiet}
             error={@report_error}
             live_state={@live_state}
             now={@now}
@@ -400,7 +440,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
             :if={@report_data}
             view={@report_view}
             report={@report_data}
-            loading={not is_nil(@report_query) and is_nil(@report_error)}
+            loading={not is_nil(@report_query) and is_nil(@report_error) and not @report_quiet}
           />
           <div
             :if={!@report_data}
@@ -440,7 +480,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
           )
         }
       />
-      <.core_overview :if={@items != []} items={@items} now={@now} />
+      <.core_overview :if={@items != []} items={@items} now={@now} site={@site} />
     </div>
     """
   end
@@ -562,8 +602,8 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   defp mode_detail(%{mode: :silent} = assigns) do
     ~H"""
-    {gettext("last check-in")} <.ago datetime={@site.last_seen_at} now={@now} />.
-    {gettext("The site may be down, or unable to reach the console.")}
+    {gettext("last check-in")} <.ago datetime={@site.last_seen_at} now={@now} /> ·
+    {gettext("the site may be down, or unable to reach the console")}
     """
   end
 
@@ -591,7 +631,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   defp report_status(assigns) do
     ~H"""
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/60" id="report-status">
-      <span :if={@at} class="[&_time]:pointer-events-none">
+      <span :if={@at && @live_state != :live} class="[&_time]:pointer-events-none">
         {gettext("Report from")} <.ago datetime={@at} now={@now} />
       </span>
       <span :if={@asking and @at} class="flex items-center gap-1">
