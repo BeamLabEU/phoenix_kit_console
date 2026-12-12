@@ -1,7 +1,7 @@
 defmodule PhoenixKitConsole.Schemas.Membership do
   @moduledoc """
   A person's role in an organisation (`phoenix_kit_console_memberships`). Roles are stored
-  as validated strings (`owner`, `admin`, `member`), so a role added later is not a
+  as validated strings (`owner`, `operator`, `viewer`), so a role added later is not a
   migration. Several owners are allowed.
   """
   use Ecto.Schema
@@ -11,7 +11,7 @@ defmodule PhoenixKitConsole.Schemas.Membership do
 
   @type t :: %__MODULE__{}
 
-  @roles ~w(owner admin member)
+  @roles ~w(owner operator viewer)
 
   @primary_key {:uuid, UUIDv7, autogenerate: true}
 

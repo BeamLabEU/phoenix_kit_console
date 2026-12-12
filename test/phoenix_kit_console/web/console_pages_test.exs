@@ -113,7 +113,7 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       member = user_fixture()
       s = linked_site(owner)
       org = Orgs.ensure_personal_org(owner)
-      {:ok, _} = Orgs.add_member(org, member.email, "member", owner)
+      {:ok, _} = Orgs.add_member(org, member.email, "viewer", owner)
 
       {:ok, _view, html} =
         live(sign_in(conn, member), "/admin/console/sites/#{s.site_id}/settings")
@@ -135,17 +135,58 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
 
       html =
         view
-        |> form("#console-add-member-form", %{"email" => member.email, "role" => "member"})
+        |> form("#console-add-member-form", %{"email" => member.email, "role" => "viewer"})
         |> render_submit()
 
       assert html =~ member.email
-      assert Orgs.role(org.uuid, member.uuid) == "member"
+      assert Orgs.role(org.uuid, member.uuid) == "viewer"
 
       {:ok, _view, html} =
         live(sign_in(build_conn(), member), "/admin/console/sites/#{s.site_id}/team")
 
       assert html =~ owner.email
       refute html =~ "console-add-member-form"
+    end
+
+    test "people are searched only by an admin of this console", %{conn: conn} do
+      owner = user_fixture()
+      s = linked_site(owner)
+
+      {:ok, view, html} = live(sign_in(conn, owner), "/admin/console/sites/#{s.site_id}/team")
+      # A customer of the console types an exact email; no account search.
+      assert html =~ ~s(name="email")
+      refute html =~ "add-member-person"
+      render_hook(view, "member_search", %{"q" => "a", "id" => "x"})
+      assert_push_event(view, "member_results", %{results: []})
+    end
+
+    test "an owner can't add someone by a picked uuid without search rights", %{conn: conn} do
+      owner = user_fixture()
+      other = user_fixture()
+      s = linked_site(owner)
+      org = Orgs.ensure_personal_org(owner)
+
+      {:ok, view, _} = live(sign_in(conn, owner), "/admin/console/sites/#{s.site_id}/team")
+      render_submit(view, "add_member", %{"user" => other.uuid, "role" => "viewer"})
+      assert Orgs.role(org.uuid, other.uuid) == nil
+    end
+
+    test "the levels are explained, and removing asks first", %{conn: conn} do
+      owner = user_fixture()
+      member = user_fixture()
+      s = linked_site(owner)
+      org = Orgs.ensure_personal_org(owner)
+      {:ok, _} = Orgs.add_member(org, member.email, "operator", owner)
+
+      {:ok, _view, html} = live(sign_in(conn, owner), "/admin/console/sites/#{s.site_id}/team")
+      assert html =~ "can send commands"
+      assert html =~ "Sees everything, changes nothing."
+      assert html =~ "Remove from the team?"
+
+      {:ok, _view, html} =
+        live(sign_in(build_conn(), member), "/admin/console/sites/#{s.site_id}/team")
+
+      assert html =~ "team-levels"
     end
 
     test "the last owner can't be demoted", %{conn: conn} do
@@ -156,7 +197,8 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
 
       {:ok, view, _} = live(sign_in(conn, owner), "/admin/console/sites/#{s.site_id}/team")
 
-      html = render_change(view, "change_role", %{"membership" => m.uuid, "role" => "member"})
+      refute has_element?(view, "#member-role-#{m.uuid}")
+      html = render_change(view, "change_role", %{"membership" => m.uuid, "role" => "viewer"})
       assert html =~ "at least one owner"
       assert Orgs.role(org.uuid, owner.uuid) == "owner"
     end

@@ -84,7 +84,7 @@ defmodule PhoenixKitConsole.Web.LinkLiveTest do
     owner = user_fixture()
     member = user_fixture()
     {:ok, team} = Orgs.create_org(owner, %{name: "Team", type: "team"})
-    {:ok, _} = Orgs.add_member(team, member.email, "member", owner)
+    {:ok, _} = Orgs.add_member(team, member.email, "viewer", owner)
 
     {:ok, view, html} = live(sign_in(conn, member), link_path(site_params(key_pair())))
     refute html =~ ~s(value="#{team.uuid}")

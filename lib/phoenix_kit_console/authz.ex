@@ -4,17 +4,19 @@ defmodule PhoenixKitConsole.Authz do
   Every page and context function asks it, so per-site grants, data sensitivity and services
   slot in later without a sweep.
 
-  Roles (per organisation, `PhoenixKitConsole.Schemas.Membership`):
+  Three levels (per organisation, `PhoenixKitConsole.Schemas.Membership`):
 
-  | action | owner | admin | member |
+  | action | owner | operator | viewer |
   |---|---|---|---|
-  | `:view` (the organisation, its sites) | ✓ | ✓ | ✓ |
+  | `:view` (the organisation, its sites, everything they share) | ✓ | ✓ | ✓ |
+  | `:view_business` (items a site marks business: revenue, user counts) | ✓ | ✓ | ✓ |
+  | `:send_commands` (actions on a site, once there are any) | ✓ | ✓ | |
   | `:approve_link` (link a site into the organisation) | ✓ | ✓ | |
   | `:manage_sites` (revoke a link, accept a restored installation) | ✓ | | |
   | `:manage_members` | ✓ | | |
-  | `:view_business` (items a site marks business: revenue, user counts) | ✓ | ✓ | |
 
-  A member sees a site's operational items only (versions, migrations, jobs, uptime).
+  `:view_business` stays a separate action so a narrower level can be added later
+  without touching the pages.
 
   `actor` is a user (`%{uuid: …}`); `resource` an organisation or a site (by its
   `org_uuid`). The role is read from the database on every call, never cached.
@@ -24,9 +26,16 @@ defmodule PhoenixKitConsole.Authz do
   alias PhoenixKitConsole.Schemas.{Org, Site}
 
   @grants %{
-    "owner" => [:view, :approve_link, :manage_sites, :manage_members, :view_business],
-    "admin" => [:view, :approve_link, :view_business],
-    "member" => [:view]
+    "owner" => [
+      :view,
+      :view_business,
+      :send_commands,
+      :approve_link,
+      :manage_sites,
+      :manage_members
+    ],
+    "operator" => [:view, :view_business, :send_commands, :approve_link],
+    "viewer" => [:view, :view_business]
   }
 
   @doc "Whether `actor` may do `action` on `resource`."

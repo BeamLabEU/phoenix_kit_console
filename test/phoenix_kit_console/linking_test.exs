@@ -158,7 +158,7 @@ defmodule PhoenixKitConsole.LinkingTest do
       owner = user_fixture()
       member = user_fixture()
       org = PhoenixKitConsole.Orgs.ensure_personal_org(owner)
-      {:ok, _} = PhoenixKitConsole.Orgs.add_member(org, member.email, "member", owner)
+      {:ok, _} = PhoenixKitConsole.Orgs.add_member(org, member.email, "viewer", owner)
       {:ok, req} = Linking.validate_request(site_params(key_pair()))
 
       assert {:error, :forbidden} = Linking.approve(req, org, member)

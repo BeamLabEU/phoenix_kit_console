@@ -21,6 +21,8 @@ defmodule PhoenixKitConsole.Migrations do
       site live), and on site links what the wake-up calls did (`wake_sent_at`,
       `wake_ok_at`, `wake_failures`) and the live socket (`live_connected_at`,
       `live_seen_at`, `live_fence`)
+    * `4`: the three team levels: `admin` memberships become `operator`, `member` ones
+      `viewer` (owner unchanged)
 
   Every statement is schema-qualified with the prefix, index names are bare, and existence
   checks are anchored to the target schema.
@@ -31,7 +33,7 @@ defmodule PhoenixKitConsole.Migrations do
   alias PhoenixKit.Migrations.Postgres.Helpers
 
   @initial_version 1
-  @current_version 3
+  @current_version 4
   @default_prefix "public"
   @version_table "phoenix_kit_console_orgs"
 
@@ -301,6 +303,28 @@ defmodule PhoenixKitConsole.Migrations do
       end
   end
 
+  @doc false
+  def up_v4_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    t = prefix <> ".phoenix_kit_console_memberships"
+
+    [
+      "UPDATE #{t} SET role = 'operator' WHERE role = 'admin'",
+      "UPDATE #{t} SET role = 'viewer' WHERE role = 'member'"
+    ]
+  end
+
+  @doc false
+  def down_v4_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    t = prefix <> ".phoenix_kit_console_memberships"
+
+    [
+      "UPDATE #{t} SET role = 'admin' WHERE role = 'operator'",
+      "UPDATE #{t} SET role = 'member' WHERE role = 'viewer'"
+    ]
+  end
+
   defp up_v1(prefix) do
     Helpers.ensure_uuid_v7_function(prefix)
     Enum.each(up_v1_statements(prefix), &execute/1)
@@ -332,6 +356,8 @@ defmodule PhoenixKitConsole.Migrations do
   defp apply_step(:down, 2, prefix), do: Enum.each(down_v2_statements(prefix), &execute/1)
   defp apply_step(:up, 3, prefix), do: Enum.each(up_v3_statements(prefix), &execute/1)
   defp apply_step(:down, 3, prefix), do: Enum.each(down_v3_statements(prefix), &execute/1)
+  defp apply_step(:up, 4, prefix), do: Enum.each(up_v4_statements(prefix), &execute/1)
+  defp apply_step(:down, 4, prefix), do: Enum.each(down_v4_statements(prefix), &execute/1)
 
   defp apply_step(direction, version, _prefix) do
     raise ArgumentError,

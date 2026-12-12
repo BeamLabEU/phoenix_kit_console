@@ -11,8 +11,8 @@ defmodule PhoenixKitConsole.AuthzTest do
     member = user_fixture()
     stranger = user_fixture()
     {:ok, org} = Orgs.create_org(owner, %{name: "Team"})
-    {:ok, _} = Orgs.add_member(org, admin.email, "admin", owner)
-    {:ok, _} = Orgs.add_member(org, member.email, "member", owner)
+    {:ok, _} = Orgs.add_member(org, admin.email, "operator", owner)
+    {:ok, _} = Orgs.add_member(org, member.email, "viewer", owner)
 
     for action <- [:view, :approve_link, :manage_sites, :manage_members],
         do: assert(Authz.can?(owner, action, org))
@@ -26,22 +26,47 @@ defmodule PhoenixKitConsole.AuthzTest do
     refute Authz.can?(nil, :view, org)
   end
 
+  test "the three levels: owner does everything, operator views and sends commands, viewer views" do
+    owner = user_fixture()
+    operator = user_fixture()
+    viewer = user_fixture()
+    {:ok, org} = Orgs.create_org(owner, %{name: "Team"})
+    {:ok, _} = Orgs.add_member(org, operator.email, "operator", owner)
+    {:ok, _} = Orgs.add_member(org, viewer.email, "viewer", owner)
+
+    all = [:view, :view_business, :send_commands, :approve_link, :manage_sites, :manage_members]
+    assert Enum.filter(all, &Authz.can?(owner, &1, org)) == all
+
+    assert Enum.filter(all, &Authz.can?(operator, &1, org)) ==
+             [:view, :view_business, :send_commands, :approve_link]
+
+    assert Enum.filter(all, &Authz.can?(viewer, &1, org)) == [:view, :view_business]
+    assert {:error, _} = Orgs.add_member(org, user_fixture().email, "admin", owner)
+  end
+
+  test "v4 renames the old roles" do
+    assert PhoenixKitConsole.Migrations.current_version() == 4
+    [a, b] = PhoenixKitConsole.Migrations.up_v4_statements("public")
+    assert a =~ "SET role = 'operator' WHERE role = 'admin'"
+    assert b =~ "SET role = 'viewer' WHERE role = 'member'"
+  end
+
   test "only an owner manages members; an organisation keeps an owner" do
     owner = user_fixture()
     admin = user_fixture()
     {:ok, org} = Orgs.create_org(owner, %{name: "Team"})
-    {:ok, m} = Orgs.add_member(org, admin.email, "admin", owner)
+    {:ok, m} = Orgs.add_member(org, admin.email, "operator", owner)
 
-    assert {:error, :forbidden} = Orgs.add_member(org, user_fixture().email, "member", admin)
-    assert {:error, :already_member} = Orgs.add_member(org, admin.email, "member", owner)
-    assert {:error, :no_such_user} = Orgs.add_member(org, "nobody@example.com", "member", owner)
+    assert {:error, :forbidden} = Orgs.add_member(org, user_fixture().email, "viewer", admin)
+    assert {:error, :already_member} = Orgs.add_member(org, admin.email, "viewer", owner)
+    assert {:error, :no_such_user} = Orgs.add_member(org, "nobody@example.com", "viewer", owner)
 
     [%{membership: owner_m} | _] = Orgs.members(org.uuid)
     assert {:error, :last_owner} = Orgs.remove_member(org, owner_m.uuid, owner)
 
     assert :ok = Orgs.change_role(org, m.uuid, "owner", owner)
-    assert :ok = Orgs.change_role(org, owner_m.uuid, "member", owner)
-    assert Orgs.role(org.uuid, owner.uuid) == "member"
+    assert :ok = Orgs.change_role(org, owner_m.uuid, "viewer", owner)
+    assert Orgs.role(org.uuid, owner.uuid) == "viewer"
   end
 
   test "ensure_personal_org/1 is idempotent" do

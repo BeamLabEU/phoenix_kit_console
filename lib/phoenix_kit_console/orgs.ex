@@ -108,7 +108,7 @@ defmodule PhoenixKitConsole.Orgs do
     end
   end
 
-  @doc "The members of an organisation: `[%{membership, email}]`, owners first."
+  @doc "The members of an organisation: `[%{membership, email, user}]`, owners first."
   @spec members(String.t()) :: [map()]
   def members(org_uuid) do
     from(m in Membership,
@@ -116,10 +116,10 @@ defmodule PhoenixKitConsole.Orgs do
       on: u.uuid == m.user_uuid,
       where: m.org_uuid == ^org_uuid,
       order_by: [
-        asc: fragment("CASE ? WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END", m.role),
+        asc: fragment("CASE ? WHEN 'owner' THEN 0 WHEN 'operator' THEN 1 ELSE 2 END", m.role),
         asc: u.email
       ],
-      select: %{membership: m, email: u.email}
+      select: %{membership: m, email: u.email, user: u}
     )
     |> repo().all()
   end

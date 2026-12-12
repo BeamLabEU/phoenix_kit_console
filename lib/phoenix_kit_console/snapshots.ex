@@ -8,7 +8,7 @@ defmodule PhoenixKitConsole.Snapshots do
       hash (`manifest_ack`) so the site stops sending it
     * `items`: each upserted as the site's latest snapshot; a tombstone deletes it
     * the site's `attention` becomes the worst attention of its snapshots, `ops_attention`
-      the worst of its operational ones (what a member may see)
+      the worst of its operational ones (for a level that sees operations only)
 
   Bounded: at most #{100} items and #{200} manifest entries a check-in, at most #{200} items
   kept per site (a new key past that is dropped), a key at most 120 characters, a body at most

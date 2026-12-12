@@ -116,7 +116,7 @@ defmodule PhoenixKitConsole.CheckInsTest do
   test "a member who is not owner can't accept or revoke" do
     s = linked_site()
     member = user_fixture()
-    {:ok, _} = PhoenixKitConsole.Orgs.add_member(s.org, member.email, "admin", s.user)
+    {:ok, _} = PhoenixKitConsole.Orgs.add_member(s.org, member.email, "operator", s.user)
     site = Repo.preload(site(s.site_id), :links)
 
     assert {:error, :forbidden} = Sites.revoke(site, member)
