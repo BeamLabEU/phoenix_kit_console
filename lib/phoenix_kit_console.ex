@@ -19,7 +19,7 @@ defmodule PhoenixKitConsole do
   * One permission function: `PhoenixKitConsole.Authz.can?/4`.
   * Services plug in through `PhoenixKitConsole.Service` (none yet).
 
-  Plan: the vault note "PhoenixKit Console — plan".
+  How it works and the protocol: the package README.
   """
   use PhoenixKit.Module
 

@@ -1,7 +1,7 @@
 # AGENTS.md: phoenix_kit_console
 
 The console half of PhoenixKit Console (the site half is `PhoenixKit.ConsoleAgent` in
-core). Plan and decisions: the vault note "PhoenixKit Console — plan".
+core). What it does and the protocol: README.md.
 
 - **Reuse core's protocol code** (`PhoenixKit.ConsoleAgent.Crypto`, `Envelope`); never
   reimplement signing or hashing here.
