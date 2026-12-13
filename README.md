@@ -1,32 +1,59 @@
 # PhoenixKit Console
 
-Link your PhoenixKit sites to one place and see them together. This package is the
-**console**: install it on the site that people sign in to (phoenixkit.eu, or your own).
-The **site** side ships in core: on any PhoenixKit site, Settings → Console → Connect.
+Link your PhoenixKit sites to one place and watch them together. This package is the
+**console**: install it on the site people sign in to (phoenixkit.eu, or your own). The
+**site** side ships in core: on any PhoenixKit site, Settings → Console → Connect.
+
+Monitoring only for now: a console sees what each site chooses to share and can't change
+anything on a site.
 
 ## What a person sees
 
-- `/dashboard/console`: their organisations (everyone gets a personal one), each
-  organisation's sites with their state (online, not checking in, waiting for the first
-  check-in, copy detected, came back from a restore, revoked, unlinked), a site's page, and
-  the members.
-- `/dashboard/console/link`: the approval page a site's admin is sent to when linking.
+All pages are in the admin area, behind the `console` permission:
 
-Roles per organisation: **owner** (everything: members, revoking a site, accepting a
-restored installation), **admin** (links sites, sees everything), **member** (sees).
-Several owners are allowed; the last owner can't be removed. All checks go through
-`PhoenixKitConsole.Authz.can?/4`.
+- **Console** (`/admin/console`): a card per site with its state (online, live, needs
+  attention, not checking in, copy detected, back from a restore, revoked) and an
+  "Add site" card. Each site is also a subtab in the sidebar.
+- **A site** (`/admin/console/sites/:id`):
+  - **Overview:** a status line (Live, or the last check-in), the site's details (name,
+    logo, address, time zone, sign-up), and what it shares from core (versions,
+    migrations, failed jobs, job queues, users).
+  - **A tab per module that shares something**, e.g. **Web Analytics**: the module's own
+    report, asked from the site for the period you pick. When this console doesn't have
+    that module installed, a plain view with a note to install it.
+  - **Team:** the organisation's people and invitations.
+  - **Settings:** details, key fingerprints, accepting a restored install, revoking.
+- **Linking** (`/admin/console/link`): the approval page a site's admin is sent to.
+
+### Teams
+
+Sites belong to an organisation; everyone gets a personal one. Three levels:
+
+| Level | Can |
+|---|---|
+| **Owner** | everything: the team, linking and removing sites |
+| **Operator** | sees everything; will send commands to sites once those exist |
+| **Viewer** | sees everything, changes nothing |
+
+People are invited by email and join when they next open the console with that
+(confirmed) address. Admins of the console's own site (Owner, or the Users permission)
+pick people from a search; everyone else types an email and is never told whether it has
+an account. Every check goes through `PhoenixKitConsole.Authz.can?/4`.
+
+On a public console, give the role new accounts get the `console` permission.
 
 ## The protocol
 
-At the root of the console's site, whatever its PhoenixKit URL prefix:
+At the root of the console's site, whatever its PhoenixKit URL prefix (`console` is a
+reserved prefix):
 
 | | |
 |---|---|
 | `GET /console/link?…` | where a site sends its admin; forwards to the approval page |
 | `POST /console/api/v1/link/exchange` | the site trades the approved code for its link |
-| `POST /console/api/v1/check-in` | the heartbeat (and, later, everything else) |
+| `POST /console/api/v1/check-in` | the heartbeat plus the items the site shares |
 | `POST /console/api/v1/unlink` | the site forgot its link |
+| `GET /console/api/v1/live` | the WebSocket a site opens while someone watches it |
 
 Every request is signed with the site's Ed25519 key (`PhoenixKit.ConsoleAgent.Envelope`)
 and sent as `application/octet-stream`, so the host's `Plug.Parsers` passes the body
@@ -34,8 +61,30 @@ through and the signature covers exactly the bytes received. The chain token in 
 check-in lets the console tell a copied database (staging made from production) or a
 restore from backup from the real site; only hashes of tokens are stored.
 
-Sites with plain `http://` addresses can link only from `localhost`, unless
-`config :phoenix_kit_console, allow_http_sites: true` (development consoles).
+**Live view.** Nothing stays open while nobody watches. When someone opens a site, the
+console sends a signed wake-up to the site (`POST <site>/<prefix>/console/wake`, the path
+the site reports in its check-ins), and
+the site opens the WebSocket within about a second. A site the console can't reach (a dev
+box, a firewall) goes live at its next check-in instead, and its admin can choose
+"Always stay connected".
+
+## Configuration
+
+All optional:
+
+```elixir
+config :phoenix_kit_console,
+  # Sites with plain http:// addresses (development consoles). Otherwise only localhost.
+  allow_http_sites: false,
+  # Hosts the console may call even though they resolve to private addresses.
+  egress_allow_hosts: [],
+  # Encrypt every stored snapshot, not only personal data (needs PhoenixKit's encryption key).
+  encrypt_snapshots: false,
+  # Days before an item the site stopped sending is deleted.
+  snapshot_retention_days: 30,
+  # Extra report renderers, by name.
+  renderers: %{}
+```
 
 ## Installation
 
