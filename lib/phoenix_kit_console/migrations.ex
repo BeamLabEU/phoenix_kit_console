@@ -25,6 +25,9 @@ defmodule PhoenixKitConsole.Migrations do
       `viewer` (owner unchanged)
     * `5`: invitations (`phoenix_kit_console_invites`): an email and a level, until the
       account with that confirmed email opens the console and joins
+    * `6`: indexes for the periodic clean-up and the approval limit: snapshots by
+      `updated_at`, sites by `(status, inserted_at)`, link requests by
+      `(approved_by_uuid, inserted_at)`
 
   Every statement is schema-qualified with the prefix, index names are bare, and existence
   checks are anchored to the target schema.
@@ -35,7 +38,7 @@ defmodule PhoenixKitConsole.Migrations do
   alias PhoenixKit.Migrations.Postgres.Helpers
 
   @initial_version 1
-  @current_version 5
+  @current_version 6
   @default_prefix "public"
   @version_table "phoenix_kit_console_orgs"
 
@@ -356,6 +359,29 @@ defmodule PhoenixKitConsole.Migrations do
     ["DROP TABLE IF EXISTS #{prefix}.phoenix_kit_console_invites"]
   end
 
+  @doc false
+  def up_v6_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+
+    [
+      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_snapshots_updated_at_index ON #{p}phoenix_kit_console_snapshots (updated_at)",
+      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_sites_status_inserted_at_index ON #{p}phoenix_kit_console_sites (status, inserted_at)",
+      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_link_requests_approved_by_index ON #{p}phoenix_kit_console_link_requests (approved_by_uuid, inserted_at)"
+    ]
+  end
+
+  @doc false
+  def down_v6_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+
+    [
+      "DROP INDEX IF EXISTS #{prefix}.phoenix_kit_console_link_requests_approved_by_index",
+      "DROP INDEX IF EXISTS #{prefix}.phoenix_kit_console_sites_status_inserted_at_index",
+      "DROP INDEX IF EXISTS #{prefix}.phoenix_kit_console_snapshots_updated_at_index"
+    ]
+  end
+
   defp up_v1(prefix) do
     Helpers.ensure_uuid_v7_function(prefix)
     Enum.each(up_v1_statements(prefix), &execute/1)
@@ -391,6 +417,8 @@ defmodule PhoenixKitConsole.Migrations do
   defp apply_step(:down, 4, prefix), do: Enum.each(down_v4_statements(prefix), &execute/1)
   defp apply_step(:up, 5, prefix), do: Enum.each(up_v5_statements(prefix), &execute/1)
   defp apply_step(:down, 5, prefix), do: Enum.each(down_v5_statements(prefix), &execute/1)
+  defp apply_step(:up, 6, prefix), do: Enum.each(up_v6_statements(prefix), &execute/1)
+  defp apply_step(:down, 6, prefix), do: Enum.each(down_v6_statements(prefix), &execute/1)
 
   defp apply_step(direction, version, _prefix) do
     raise ArgumentError,

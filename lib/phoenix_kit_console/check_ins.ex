@@ -243,8 +243,9 @@ defmodule PhoenixKitConsole.CheckIns do
   # Quarantined: remember the latest installation that came back, so the owner accepts the
   # one checking in now. Its next check-in presents the `next` it sent here.
   defp apply_verdict(link, :quarantined, hp, hn, _body, ip) do
+    # An installation presenting no token can't replace the remembered one.
     changes =
-      if link.accepted_presented_hash,
+      if link.accepted_presented_hash || (is_nil(hp) and link.candidate_presented_hash),
         do: [last_ip: ip],
         else: [candidate_presented_hash: hp, candidate_next_hash: hn, last_ip: ip]
 
@@ -258,7 +259,7 @@ defmodule PhoenixKitConsole.CheckIns do
       last_check_in_at: now(),
       last_ip: ip,
       last_delay: default_delay(),
-      capabilities: map_or_empty(body["capabilities"]),
+      capabilities: capabilities(body["capabilities"]),
       site_info: site_info(body["site"])
     )
   end
@@ -272,8 +273,28 @@ defmodule PhoenixKitConsole.CheckIns do
 
   defp site_info(_), do: %{}
 
-  defp map_or_empty(%{} = map) when map_size(map) <= 50, do: map
-  defp map_or_empty(_), do: %{}
+  # Flat and plain, like everything else a site sends that is stored: at most 50 keys,
+  # scalar values, text cleaned (PostgreSQL's jsonb refuses a NUL).
+  defp capabilities(%{} = map) when map_size(map) <= 50 do
+    for {k, v} <- map,
+        is_binary(k) and byte_size(k) <= 64,
+        key = Snapshots.clean(k, 64),
+        is_binary(key),
+        value = capability(v),
+        not is_nil(value),
+        into: %{},
+        do: {key, value}
+  end
+
+  defp capabilities(_), do: %{}
+
+  defp capability(v) when is_binary(v), do: Snapshots.clean(v, 300)
+  defp capability(v) when is_integer(v) or is_boolean(v), do: v
+
+  defp capability(v) when is_list(v),
+    do: v |> Enum.take(20) |> Enum.map(&capability/1) |> Enum.reject(&(is_nil(&1) or is_list(&1)))
+
+  defp capability(_), do: nil
 
   defp touch_site(link, status, body) do
     version =

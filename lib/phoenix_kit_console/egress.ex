@@ -7,7 +7,7 @@ defmodule PhoenixKitConsole.Egress do
   must be public (`PhoenixKit.Utils.PublicAddress.resolve_public/1`: no loopback, private,
   link-local, metadata or other special-purpose ranges); the request then goes to that
   address (the name is kept for TLS and the `Host` header), so a second DNS answer can't
-  point elsewhere. Redirects are never followed. The request itself is one Mint connection
+  point elsewhere. Only port 443. Redirects are never followed. The request itself is one Mint connection
   (`PhoenixKitConsole.Live`), no pool, and only the status line is read.
 
   An operator can allow named hosts anyway (a console and its sites on one private
@@ -30,6 +30,10 @@ defmodule PhoenixKitConsole.Egress do
 
       uri.host in Application.get_env(:phoenix_kit_console, :egress_allow_hosts, []) ->
         {:ok, target(uri, uri.host)}
+
+      # Only the https port: a wake-up must not become a way to probe other ports.
+      uri.port != 443 ->
+        {:error, :port}
 
       true ->
         case PublicAddress.resolve_public(uri.host) do

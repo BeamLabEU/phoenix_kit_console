@@ -54,7 +54,7 @@ defmodule PhoenixKitConsole.Orgs do
     end
   end
 
-  defp personal_name(%{email: email}) when is_binary(email), do: email
+  defp personal_name(%{email: email}) when is_binary(email), do: String.slice(email, 0, 200)
   defp personal_name(_), do: "Personal"
 
   @doc "Creates an organisation owned by `user`."
@@ -119,7 +119,7 @@ defmodule PhoenixKitConsole.Orgs do
   @spec get_org(String.t()) :: Org.t() | nil
   def get_org(uuid) do
     case Ecto.UUID.cast(uuid) do
-      {:ok, uuid} -> repo().get(Org, uuid)
+      {:ok, uuid} -> repo().one(from(o in Org, where: o.uuid == ^uuid and is_nil(o.deleted_at)))
       :error -> nil
     end
   end
@@ -362,6 +362,8 @@ defmodule PhoenixKitConsole.Orgs do
   defp take_and_join(invite_uuid, user) do
     with true <- still_confirmed?(user) || repo().rollback(:not_confirmed),
          %{} = invite <- take_invite(invite_uuid) || repo().rollback(:gone),
+         # An organisation deleted meanwhile: nobody joins it.
+         %Org{} <- get_org(invite.org_uuid) || repo().rollback(:gone),
          false <- member?(invite.org_uuid, user.uuid) do
       {:ok, _} = insert_member(invite, user)
       invite

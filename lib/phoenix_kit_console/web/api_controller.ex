@@ -13,6 +13,7 @@ defmodule PhoenixKitConsole.Web.ApiController do
   """
   use Phoenix.Controller, formats: [:json]
 
+  alias PhoenixKit.Users.RateLimiter.Backend
   alias PhoenixKit.Utils.IpAddress
   alias PhoenixKitConsole.{CheckIns, Linking}
 
@@ -25,7 +26,16 @@ defmodule PhoenixKitConsole.Web.ApiController do
 
   def unlink(conn, _params), do: with_body(conn, &CheckIns.unlink(conn, &1))
 
+  # Before anything is read: at most 600 requests a minute from one address. Generous (a
+  # server hosting many sites checks in once a minute for each); a flood stops here.
   defp with_body(conn, fun) do
+    case Backend.hit("console_api:#{client_ip(conn) || "unknown"}", 60_000, 600) do
+      {:allow, _} -> read_and_run(conn, fun)
+      {:deny, _} -> send_json(conn, 429, %{"status" => "error", "reason" => "rate_limited"})
+    end
+  end
+
+  defp read_and_run(conn, fun) do
     case read_raw(conn) do
       {:ok, raw, conn} ->
         {status, reply} = fun.(raw)

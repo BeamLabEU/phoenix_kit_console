@@ -206,7 +206,7 @@ defmodule PhoenixKitConsole do
           business = Context.can?(%{role: role}, :view_business)
           sources = Items.sources(Sites.current_link(site), business: business)
 
-          site_tabs(site, sources, 670 + idx * 20)
+          site_tabs(site, sources, idx, 670 + idx * 20)
         end)
 
       _ ->
@@ -218,9 +218,11 @@ defmodule PhoenixKitConsole do
       []
   end
 
-  defp site_tabs(site, sources, priority) do
+  # Tab ids are atoms, so they come from positions, never from a site's id or the source
+  # names a site sends: those would make a new atom for every site ever listed.
+  defp site_tabs(site, sources, idx, priority) do
     base = "console/sites/#{site.uuid}"
-    id = :"admin_console_site_#{String.replace(site.uuid, "-", "")}"
+    id = :"admin_console_s#{idx}"
 
     site_tab = %Tab{
       id: id,
@@ -251,9 +253,9 @@ defmodule PhoenixKitConsole do
            {"settings", "Settings", "hero-cog-6-tooth", base <> "/settings", :prefix, true}
          ])
       |> Enum.with_index(1)
-      |> Enum.map(fn {{key, label, icon, path, match, translate?}, n} ->
+      |> Enum.map(fn {{_key, label, icon, path, match, translate?}, n} ->
         %Tab{
-          id: :"#{id}_#{key}",
+          id: :"#{id}_#{n}",
           label: label,
           gettext_backend: if(translate?, do: PhoenixKitConsole.Gettext),
           gettext_domain: if(translate?, do: "default"),

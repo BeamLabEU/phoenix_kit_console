@@ -82,9 +82,11 @@ defmodule PhoenixKitConsole.Web.SitesLive do
 
     if connected?(socket) do
       uuids |> MapSet.difference(known) |> Enum.each(&Events.subscribe_org/1)
+      # Organisations left meanwhile: their events no longer concern this page.
+      known |> MapSet.difference(uuids) |> Enum.each(&Events.unsubscribe_org/1)
     end
 
-    assign(socket, :subscribed, MapSet.union(known, uuids))
+    assign(socket, :subscribed, uuids)
   end
 
   @impl true

@@ -117,7 +117,7 @@ defmodule PhoenixKitConsole.SnapshotsTest do
     assert Snapshots.for_site(s.site_id) == []
   end
 
-  test "oversized and malformed items are dropped, the check-in still succeeds" do
+  test "malformed items are dropped and an oversized one says so; the check-in succeeds" do
     s = linked_site()
     big = %{"kind" => "table", "data" => %{"rows" => [[String.duplicate("x", 70_000)]]}}
     long_key = String.duplicate("k", 200)
@@ -131,7 +131,10 @@ defmodule PhoenixKitConsole.SnapshotsTest do
                items(%{"x.big" => big, long_key => stat(1), "x.notmap" => 5, "x.ok" => stat(1)})
              )
 
-    assert [%Snapshot{item_key: "x.ok"}] = Snapshots.for_site(s.site_id)
+    assert [
+             %Snapshot{item_key: "x.big", body: nil, error: "not stored: larger than 64 KB"},
+             %Snapshot{item_key: "x.ok"}
+           ] = Snapshots.for_site(s.site_id)
   end
 
   test "members see operational items only; unknown items count as business" do

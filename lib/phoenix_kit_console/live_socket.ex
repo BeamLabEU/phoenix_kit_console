@@ -20,8 +20,8 @@ defmodule PhoenixKitConsole.LiveSocket do
   * `{:query, id, pid, key, params}` (from `Live.query/3`, over PubSub) is sent on to the
     site as `{"type":"query",…}`; its `{"type":"answer","id":id,…}` goes back to `pid` as
     `{:phoenix_kit_console_answer, id, result}`. Only answers to a question asked here are
-    read (and before the one-frame-a-second limit, which they don't count against); at most
-    four are waited for, each for 30 s.
+    read (and before the one-frame-a-second limit, which they don't count against, though at
+    most eight such frames are parsed per 15 s); at most four are waited for, each for 30 s.
   * The link stops being active (revoked, forked): closed with 4003.
   """
   @behaviour WebSock
@@ -34,6 +34,8 @@ defmodule PhoenixKitConsole.LiveSocket do
   @silent_ms 45_000
   @max_pending 4
   @answer_ms 30_000
+  # Frames parsed as possible answers between two ticks.
+  @answer_budget 8
 
   @impl true
   def init(%{link_uuid: uuid, fence: fence}) do
@@ -51,7 +53,8 @@ defmodule PhoenixKitConsole.LiveSocket do
          streaming?: false,
          last_values_at: nil,
          heard_at: System.monotonic_time(:millisecond),
-         pending: %{}
+         pending: %{},
+         answer_budget: @answer_budget
        }}
     else
       _ -> {:stop, :normal, {4001, "superseded"}, %{link_uuid: uuid, fence: fence}}
@@ -59,11 +62,14 @@ defmodule PhoenixKitConsole.LiveSocket do
   end
 
   @impl true
-  def handle_in({raw, [opcode: :text]}, %{pending: pending} = state)
-      when map_size(pending) > 0 do
-    # Only a frame that can be an answer is parsed here; anything else goes through the
-    # one-frame-a-second limit as usual.
-    decoded = if :binary.match(raw, ~s("answer")) != :nomatch, do: Jason.decode(raw)
+  def handle_in({raw, [opcode: :text]}, %{pending: pending, answer_budget: budget} = state)
+      when map_size(pending) > 0 and budget > 0 do
+    # Only a frame that can be an answer is parsed here, within a budget; anything else goes
+    # through the one-frame-a-second limit as usual.
+    {decoded, state} =
+      if :binary.match(raw, ~s("answer")) != :nomatch,
+        do: {Jason.decode(raw), %{state | answer_budget: budget - 1}},
+        else: {nil, state}
 
     case decoded do
       {:ok, %{"type" => "answer", "id" => id} = answer} when is_map_key(pending, id) ->
@@ -94,10 +100,15 @@ defmodule PhoenixKitConsole.LiveSocket do
   defp handle_values(raw, state) do
     now = System.monotonic_time(:millisecond)
     on_time? = is_nil(state.last_values_at) or now - state.last_values_at >= 1_000
-    state = %{state | heard_at: now}
+    # A frame inside the second is dropped unparsed; one on time starts the next second
+    # whatever it turns out to be.
+    state = %{
+      state
+      | heard_at: now,
+        last_values_at: if(on_time?, do: now, else: state.last_values_at)
+    }
 
     with true <- on_time?,
-         state = %{state | last_values_at: now},
          true <- state.streaming?,
          {:ok, %{"type" => "values", "values" => %{} = values}} <- Jason.decode(raw),
          %SiteLink{status: "active", live_fence: fence} = link when fence == state.fence <-
@@ -121,7 +132,12 @@ defmodule PhoenixKitConsole.LiveSocket do
   @impl true
   def handle_info(:tick, state) do
     Process.send_after(self(), :tick, @tick_ms)
-    state = %{state | pending: expire(state.pending, System.monotonic_time(:millisecond))}
+
+    state = %{
+      state
+      | pending: expire(state.pending, System.monotonic_time(:millisecond)),
+        answer_budget: @answer_budget
+    }
 
     case repo().get(SiteLink, state.link_uuid) do
       %SiteLink{status: "active", live_fence: fence} when fence <= state.fence ->

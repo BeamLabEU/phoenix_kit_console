@@ -221,4 +221,34 @@ defmodule PhoenixKitConsole.CheckInsTest do
     assert conn.status in [400, 401]
     assert link(s.link_id).status == "active"
   end
+
+  test "capabilities are kept flat and clean; a NUL in them doesn't break the check-in" do
+    s = linked_site()
+
+    caps = %{
+      "items" => 1,
+      "kinds" => ["stat", %{"x" => 1}],
+      "note" => "a\u0000b",
+      "deep" => %{"x" => 1}
+    }
+
+    n2 = token()
+
+    assert {200, %{"status" => "ok"}} =
+             check_in(s.link_id, s.keys, s.token, n2, extra: %{"capabilities" => caps})
+
+    assert link(s.link_id).capabilities == %{"items" => 1, "kinds" => ["stat"], "note" => "ab"}
+  end
+
+  test "the wake-up only goes to the https port" do
+    assert {:error, :port} = PhoenixKitConsole.Egress.check("https://1.1.1.1:2222/console/wake")
+  end
+
+  test "used nonces past the clock window are cleaned up" do
+    s = linked_site()
+    old = NaiveDateTime.utc_now() |> NaiveDateTime.add(-600) |> NaiveDateTime.truncate(:second)
+    Repo.update_all("phoenix_kit_console_nonces", set: [inserted_at: old])
+    assert PhoenixKitConsole.Nonces.prune() >= 1
+    assert {200, _} = check_in(s.link_id, s.keys, s.token, token())
+  end
 end

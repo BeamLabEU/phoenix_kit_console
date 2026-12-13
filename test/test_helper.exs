@@ -101,6 +101,8 @@ Application.put_env(:phoenix_kit_console, :test_repo_available, repo_available)
 # (PubSub topics, ModuleRegistry) resolve during tests.
 {:ok, _pid} = PhoenixKit.PubSub.Manager.start_link([])
 {:ok, _pid} = PhoenixKit.ModuleRegistry.start_link([])
+# The rate limiter the protocol endpoints use (core's supervisor starts it in a real host).
+{:ok, _pid} = PhoenixKit.Users.RateLimiter.Backend.start_link([])
 
 # Exclude integration tests when DB is not available
 exclude = if repo_available, do: [], else: [:integration]

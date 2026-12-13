@@ -291,7 +291,15 @@ defmodule PhoenixKitConsole.Live do
 
     if is_binary(path) and byte_size(path) <= 200 and String.starts_with?(path, "/") and
          not String.starts_with?(path, "//") and uri.scheme == "https" and is_binary(uri.host) do
-      {:ok, URI.to_string(%URI{scheme: "https", host: uri.host, port: uri.port, path: path})}
+      {:ok,
+       URI.to_string(%{
+         uri
+         | scheme: "https",
+           path: path,
+           query: nil,
+           fragment: nil,
+           userinfo: nil
+       })}
     else
       {:error, :no_wake_url}
     end

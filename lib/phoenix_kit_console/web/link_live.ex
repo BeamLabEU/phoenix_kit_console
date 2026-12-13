@@ -67,10 +67,23 @@ defmodule PhoenixKitConsole.Web.LinkLive do
         %{assigns: %{request: req}} = socket
       )
       when not is_nil(req) do
-    with {:ok, org} <- target_org(org_uuid, params["new_org_name"], socket.assigns.user),
-         {:ok, url} <- Linking.approve(req, org, socket.assigns.user) do
-      {:noreply, redirect(socket, external: url)}
-    else
+    user = socket.assigns.user
+
+    # One transaction: a new organisation exists only if the site was approved into it.
+    result =
+      PhoenixKit.RepoHelper.repo().transaction(fn ->
+        with {:ok, org} <- target_org(org_uuid, params["new_org_name"], user),
+             {:ok, url} <- Linking.approve(req, org, user) do
+          url
+        else
+          {:error, reason} -> PhoenixKit.RepoHelper.repo().rollback(reason)
+        end
+      end)
+
+    case result do
+      {:ok, url} ->
+        {:noreply, redirect(socket, external: url)}
+
       {:error, :rate_limited} ->
         {:noreply, put_flash(socket, :error, gettext("Too many links approved this hour."))}
 

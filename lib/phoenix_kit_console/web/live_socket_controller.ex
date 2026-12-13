@@ -22,8 +22,9 @@ defmodule PhoenixKitConsole.Web.LiveSocketController do
          {:ok, link} <- find(env.link),
          {:ok, key} <- key(link),
          {:ok, env} <- verify(conn, key, fence),
-         :ok <- allow(link.uuid),
-         :ok <- Nonces.claim(link.uuid, env.nonce) do
+         # A replayed upgrade is refused before it can use up the link's quota.
+         :ok <- Nonces.claim(link.uuid, env.nonce),
+         :ok <- allow(link.uuid) do
       conn
       |> WebSockAdapter.upgrade(LiveSocket, %{link_uuid: link.uuid, fence: fence},
         timeout: 60_000,

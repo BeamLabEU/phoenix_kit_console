@@ -85,7 +85,8 @@ defmodule PhoenixKitConsole.Snapshots do
     entries =
       manifest
       |> Enum.take(@max_manifest)
-      |> Enum.filter(&(is_map(&1) and is_binary(&1["key"])))
+      # The same key rule as values: a key a snapshot can't hold isn't declared at all.
+      |> Enum.filter(&(is_map(&1) and is_binary(&1["key"]) and byte_size(&1["key"]) <= 120))
       |> Enum.map(&sanitize_entry/1)
 
     reports = for %{"kind" => "report", "key" => key} <- entries, do: key
@@ -148,30 +149,33 @@ defmodule PhoenixKitConsole.Snapshots do
   defp store_item(site_uuid, key, item, %{personal?: personal?, sensitivity: sensitivity}) do
     json = Jason.encode!(item)
 
-    with true <- byte_size(json) <= @max_body,
-         {encoding, body, error} <- encode(json, personal?) do
-      now = DateTime.utc_now() |> DateTime.truncate(:second)
+    # Too large to keep: the card says so instead of silently showing nothing.
+    {encoding, body, error} =
+      if byte_size(json) <= @max_body,
+        do: encode(json, personal?),
+        else: {"json", nil, "not stored: larger than 64 KB"}
 
-      repo().insert!(
-        %Snapshot{
-          site_uuid: site_uuid,
-          item_key: key,
-          kind: text(item["kind"]),
-          encoding: encoding,
-          body: body,
-          attention: attention(item["attention"]),
-          sensitivity: sensitivity,
-          error: error || text(item["error"], 200),
-          collected_at: collected_at(item["at"]),
-          inserted_at: now,
-          updated_at: now
-        },
-        on_conflict:
-          {:replace,
-           [:kind, :encoding, :body, :attention, :sensitivity, :error, :collected_at, :updated_at]},
-        conflict_target: [:site_uuid, :item_key]
-      )
-    end
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    repo().insert!(
+      %Snapshot{
+        site_uuid: site_uuid,
+        item_key: key,
+        kind: text(item["kind"]),
+        encoding: encoding,
+        body: body,
+        attention: attention(item["attention"]),
+        sensitivity: sensitivity,
+        error: error || text(item["error"], 200),
+        collected_at: collected_at(item["at"]),
+        inserted_at: now,
+        updated_at: now
+      },
+      on_conflict:
+        {:replace,
+         [:kind, :encoding, :body, :attention, :sensitivity, :error, :collected_at, :updated_at]},
+      conflict_target: [:site_uuid, :item_key]
+    )
   end
 
   # `{encoding, body, error}`. Personal data never falls back to plain text: without an

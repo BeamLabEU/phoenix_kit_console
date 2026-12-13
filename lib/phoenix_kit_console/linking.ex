@@ -10,8 +10,9 @@ defmodule PhoenixKitConsole.Linking do
      (`deny_url/1`).
   3. The site exchanges the code in a request signed with the key it was approved for
      (`exchange/2`). The console creates the site and its link, both `pending`, and answers
-     with their ids and the console's public key. The same signed exchange again returns
-     the same answer (the site may have lost the reply).
+     with their ids and the console's public key. Exchanging the same code again (a new
+     signed request: a replayed one is refused by its nonce) returns the same answer, for a
+     site that lost the reply.
   4. The site's first check-in activates the link (`PhoenixKitConsole.CheckIns`). A link
      still pending after 10 minutes is deleted with its site (`expire_pending/0`).
   """
@@ -79,9 +80,15 @@ defmodule PhoenixKitConsole.Linking do
 
   defp callback(url, site_origin) when is_binary(url) do
     case origin(url) do
-      {:ok, ^site_origin} -> {:ok, url}
-      {:ok, _other} -> {:error, :callback_mismatch}
-      :error -> {:error, :invalid_callback}
+      # No fragment: the code and state go in the query, which a fragment would swallow.
+      {:ok, ^site_origin} ->
+        if URI.parse(url).fragment, do: {:error, :invalid_callback}, else: {:ok, url}
+
+      {:ok, _other} ->
+        {:error, :callback_mismatch}
+
+      :error ->
+        {:error, :invalid_callback}
     end
   end
 

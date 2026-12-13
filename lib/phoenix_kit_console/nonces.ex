@@ -31,7 +31,7 @@ defmodule PhoenixKitConsole.Nonces do
   @doc "Deletes nonces older than twice the clock window."
   @spec prune() :: non_neg_integer()
   def prune do
-    cutoff = DateTime.add(now(), -2 * Envelope.skew_seconds())
+    cutoff = NaiveDateTime.add(now(), -2 * Envelope.skew_seconds())
 
     {count, _} =
       repo().delete_all(

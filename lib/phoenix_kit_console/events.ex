@@ -22,6 +22,10 @@ defmodule PhoenixKitConsole.Events do
   @spec subscribe_org(String.t()) :: :ok | {:error, term()}
   def subscribe_org(org_uuid), do: Manager.subscribe(org_topic(org_uuid))
 
+  @doc "Unsubscribes the caller from an organisation's events."
+  @spec unsubscribe_org(String.t()) :: :ok
+  def unsubscribe_org(org_uuid), do: Manager.unsubscribe(org_topic(org_uuid))
+
   @doc "Subscribes the caller to every event (services)."
   @spec subscribe_all() :: :ok | {:error, term()}
   def subscribe_all, do: Manager.subscribe(@all)

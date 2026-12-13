@@ -21,7 +21,7 @@ defmodule PhoenixKitConsole.Web.AddSiteLive do
   # This console's origin, as a site's admin types it.
   defp console_address do
     uri = URI.parse(Routes.url("/"))
-    URI.to_string(%URI{scheme: uri.scheme, host: uri.host, port: uri.port})
+    URI.to_string(%{uri | path: nil, query: nil, fragment: nil, userinfo: nil})
   rescue
     _ -> ""
   end
