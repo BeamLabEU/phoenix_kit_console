@@ -22,6 +22,7 @@ defmodule PhoenixKitConsole do
   How it works and the protocol: the package README.
   """
   use PhoenixKit.Module
+  use Gettext, backend: PhoenixKitConsole.Gettext
 
   require Logger
 
@@ -187,6 +188,30 @@ defmodule PhoenixKitConsole do
         visible: false,
         live_view: {PhoenixKitConsole.Web.SiteLive, :source}
       }
+    ]
+  end
+
+  @doc """
+  Pins every label this module declares as plain data as a gettext msgid.
+
+  `permission_metadata/0`, `admin_tabs/0` and `console_children/1` declare their labels as
+  string literals in maps and structs, which `mix gettext.extract` cannot see; core
+  translates them at render time through each declaration's `gettext_backend` /
+  `gettext_domain`, and that lookup only resolves when the msgid is in this module's
+  catalogue. `dgettext_noop/2` registers the msgid and returns it unchanged; nothing here
+  runs at request time. Add a tab or rename a label and this list changes with it, or the
+  sidebar shows the English label in every locale (a test compares the two).
+  """
+  @spec translatable_labels() :: [String.t()]
+  def translatable_labels do
+    [
+      dgettext_noop("default", "Console"),
+      dgettext_noop("default", "Add a site"),
+      dgettext_noop("default", "Link a site"),
+      dgettext_noop("default", "Overview"),
+      dgettext_noop("default", "Team"),
+      dgettext_noop("default", "Settings"),
+      dgettext_noop("default", "Shared")
     ]
   end
 

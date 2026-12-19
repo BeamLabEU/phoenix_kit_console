@@ -236,6 +236,29 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       assert Orgs.role(org.uuid, owner.uuid) == "owner"
     end
 
+    test "a check-in or a live value doesn't re-read the team; a team change does", %{conn: conn} do
+      owner = user_fixture()
+      member = user_fixture()
+      s = linked_site(owner)
+      org = Orgs.ensure_personal_org(owner)
+
+      {:ok, view, html} = live(sign_in(conn, owner), "/admin/console/sites/#{s.site_id}/team")
+      refute html =~ member.email
+
+      # Written behind the page's back, so only a re-read shows it.
+      Repo.insert!(%Membership{org_uuid: org.uuid, user_uuid: member.uuid, role: "viewer"})
+      payload = %{org_uuid: org.uuid, site_uuid: s.site_id}
+
+      # A site that streams sends `:site_live` once a second to every open page.
+      for event <- [:site_live, :site_checked_in] do
+        send(view.pid, {:phoenix_kit_console, event, payload})
+        refute render(view) =~ member.email
+      end
+
+      send(view.pid, {:phoenix_kit_console, :members_changed, %{org_uuid: org.uuid}})
+      assert render(view) =~ member.email
+    end
+
     test "a site of another organisation's team doesn't open", %{conn: conn} do
       s = linked_site(user_fixture())
 

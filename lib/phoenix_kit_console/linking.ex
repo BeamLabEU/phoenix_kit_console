@@ -20,7 +20,7 @@ defmodule PhoenixKitConsole.Linking do
   import Ecto.Query
 
   alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
-  alias PhoenixKitConsole.{Authz, Events, Identity, Nonces}
+  alias PhoenixKitConsole.{Authz, Events, Identity, Nonces, Snapshots}
   alias PhoenixKitConsole.Schemas.{LinkRequest, Org, Site, SiteLink}
 
   @code_ttl 120
@@ -100,21 +100,24 @@ defmodule PhoenixKitConsole.Linking do
 
   defp short_text(_value, reason), do: {:error, reason}
 
+  # As the column keeps it: at most 200 code points (what varchar(200) counts; a grapheme
+  # can hold several) and no NUL, which PostgreSQL refuses.
   defp name(value, fallback) do
     text = if is_binary(value) and String.trim(value) != "", do: value, else: fallback
-    {:ok, text |> String.trim() |> String.slice(0, @max_text)}
+    {:ok, text |> String.trim() |> Snapshots.clean(@max_text)}
   end
 
   @doc "`{scheme, host, port}` of an http(s) URL, lower-cased, default ports filled in."
   @spec origin(String.t()) :: {:ok, {String.t(), String.t(), integer()}} | :error
   def origin(url) when is_binary(url) do
-    case URI.parse(url) do
-      %URI{scheme: scheme, host: host, port: port, userinfo: nil}
-      when scheme in ["http", "https"] and is_binary(host) and host != "" ->
-        {:ok, {scheme, String.downcase(host), port}}
-
-      _ ->
-        :error
+    # No control character anywhere in it: a NUL can't be stored, and none belongs in an
+    # address the browser is sent to.
+    with false <- url =~ ~r/[\x00-\x1f\x7f]/,
+         %URI{scheme: scheme, host: host, port: port, userinfo: nil}
+         when scheme in ["http", "https"] and is_binary(host) and host != "" <- URI.parse(url) do
+      {:ok, {scheme, String.downcase(host), port}}
+    else
+      _ -> :error
     end
   end
 

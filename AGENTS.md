@@ -12,5 +12,9 @@ core). What it does and the protocol: README.md.
   revoked or forked link with a bare 401/403.
 - Protocol routes are at the root (`/console/...`), not under the PhoenixKit prefix
   (`PhoenixKitConsole.Routes`).
+- **Strings**: the catalogue is `priv/gettext` (`en`, `et`, `ru`). After adding or changing
+  one: `PHOENIX_KIT_PATH=../phoenix_kit mix gettext.extract --merge`, fill the new `msgstr`
+  in `et` and `ru` (`en` stays empty), clear any `#, fuzzy`. A tab or permission label is
+  data the extractor can't see: add it to `PhoenixKitConsole.translatable_labels/0`.
 - Tests: `PHOENIX_KIT_PATH=../phoenix_kit mix test` against a real PostgreSQL;
   `test/support/protocol_helpers.ex` signs requests exactly as a site does.

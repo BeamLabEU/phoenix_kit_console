@@ -29,6 +29,35 @@ defmodule PhoenixKitConsole.CheckInsTest do
     assert Sites.state(Repo.preload(site(s.site_id), :links)) == :online
   end
 
+  test "a site renamed in its own admin shows the new name here; a blank one keeps the old" do
+    s = linked_site()
+    assert site(s.site_id).name == "Shop"
+
+    rename = fn presented, site_block ->
+      next = token()
+
+      assert {200, %{"status" => "ok"}} =
+               check_in(s.link_id, s.keys, presented, next, extra: %{"site" => site_block})
+
+      next
+    end
+
+    head = rename.(s.token, %{"name" => "  Shop & Co\u0000 ", "phoenix_kit_version" => "3.13.0"})
+    assert %{name: "Shop & Co", phoenix_kit_version: "3.13.0"} = site(s.site_id)
+
+    # No name (an older site), a blank one or one that isn't text: the name stays.
+    head =
+      Enum.reduce([%{}, %{"name" => "   "}, %{"name" => 7}], head, fn site_block, presented ->
+        next = rename.(presented, site_block)
+        assert site(s.site_id).name == "Shop & Co"
+        next
+      end)
+
+    # Longer than the column: cut to fit, counted in code points as PostgreSQL counts.
+    rename.(head, %{"name" => String.duplicate("e\u0301", 150)})
+    assert site(s.site_id).name |> String.codepoints() |> length() == 200
+  end
+
   test "a lost activation reply: the same {\"\", next} again is acknowledged" do
     s = linked_site()
     assert {200, %{"status" => "ok", "ack" => true}} = check_in(s.link_id, s.keys, "", s.token)
