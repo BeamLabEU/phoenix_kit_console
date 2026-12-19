@@ -1,0 +1,516 @@
+defmodule PhoenixKitConsole.Web.TeamLive do
+  @moduledoc """
+  A site's Team (`/admin/console/sites/:id/team`): the accounts of this console that see
+  the site, and at which of three levels (`PhoenixKitConsole.Authz`):
+
+    * **Owner**: everything, including the team and the sites themselves
+    * **Operator**: sees everything and can send commands to the sites
+    * **Viewer**: sees everything, changes nothing
+
+  The team belongs to the organisation that owns the site, so it is the same on each of
+  that organisation's sites; the page says so when there is more than one. Changes are
+  checked again by `PhoenixKitConsole.Orgs`. A site outside the person's organisations
+  doesn't open (back to the console).
+
+  Adding someone is an invitation (`PhoenixKitConsole.Orgs.invite/4`): it shows as the email
+  alone and becomes a membership, with name and picture, when that account opens the console.
+  Someone who may see this website's users (Owner, or the Users permission) picks the
+  account by name or email (core's `<.search_picker>`); anyone else types an email, so a
+  customer of a public console can neither browse its accounts nor learn whether an email
+  has one.
+  """
+  use PhoenixKitWeb, :live_view
+  use Gettext, backend: PhoenixKitConsole.Gettext
+
+  alias PhoenixKit.Users.Auth
+  alias PhoenixKit.Users.Auth.{Scope, User}
+  alias PhoenixKitConsole.{Orgs, Sites}
+  alias PhoenixKitConsole.Schemas.Membership
+  alias PhoenixKitConsole.Web.Context
+
+  @impl true
+  def mount(_params, _session, socket) do
+    {:ok,
+     assign(socket,
+       user: Context.current_user(socket),
+       site: nil,
+       members: [],
+       invites: [],
+       add_user: nil,
+       add_role: "viewer",
+       can_search: site_admin?(socket.assigns[:phoenix_kit_current_scope])
+     )}
+  end
+
+  # Searching every account is for whoever may already see this website's users.
+  defp site_admin?(scope), do: Scope.owner?(scope) or Scope.has_module_access?(scope, "users")
+
+  @impl true
+  def handle_params(%{"id" => id}, _uri, socket) do
+    socket = socket |> assign(:site_id, id) |> load()
+
+    case socket.assigns.site do
+      nil ->
+        {:noreply,
+         socket
+         |> put_flash(:error, gettext("That site isn't in your console."))
+         |> push_navigate(to: Context.sites_path())}
+
+      site ->
+        {:noreply, Context.site_trail(socket, site, gettext("Team"))}
+    end
+  end
+
+  defp load(socket) do
+    socket = Context.assign_site(socket, socket.assigns.site_id)
+
+    case socket.assigns.org do
+      nil ->
+        socket
+
+      org ->
+        site_count =
+          org.uuid |> Sites.list_sites() |> Enum.count(&(&1.status != "unlinked"))
+
+        assign(socket,
+          members: Orgs.members(org.uuid),
+          invites: Orgs.invites(org.uuid),
+          site_count: site_count
+        )
+    end
+  end
+
+  @impl true
+  def handle_info({:phoenix_kit_console, _event, _payload}, socket), do: {:noreply, load(socket)}
+  def handle_info(_msg, socket), do: {:noreply, socket}
+
+  @impl true
+  def handle_event("member_search", %{"q" => q} = params, socket) do
+    rows = if socket.assigns.can_search, do: search_rows(to_string(q), socket), else: []
+
+    {:noreply,
+     push_event(socket, "member_results", %{
+       q: q,
+       results: rows,
+       has_more: false,
+       id: params["id"]
+     })}
+  end
+
+  def handle_event("member_pick", %{"uuid" => uuid, "label" => label} = params, socket) do
+    {:noreply,
+     socket
+     |> push_event("member_staged", %{id: params["id"]})
+     |> assign(add_user: %{uuid: uuid, label: label})}
+  end
+
+  def handle_event("member_unpick", _params, socket),
+    do: {:noreply, assign(socket, add_user: nil)}
+
+  def handle_event("pick_role", %{"role" => role}, socket),
+    do: {:noreply, assign(socket, add_role: valid_role(role))}
+
+  def handle_event("add_member", params, socket) do
+    role = valid_role(params["role"])
+
+    case added_email(params, socket) do
+      nil ->
+        {:noreply, put_flash(socket, :error, gettext("Pick the person to add."))}
+
+      email ->
+        case Orgs.invite(socket.assigns.org, email, role, socket.assigns.user) do
+          {:ok, _} ->
+            {:noreply,
+             socket
+             |> assign(add_user: nil, add_role: "viewer")
+             |> put_flash(
+               :info,
+               gettext("Invited %{email}. They join when they next open the console.",
+                 email: String.downcase(String.trim(email))
+               )
+             )
+             |> load()}
+
+          error ->
+            result(socket, error, nil)
+        end
+    end
+  end
+
+  def handle_event("change_role", %{"membership" => uuid, "role" => role}, socket) do
+    result(
+      socket,
+      Orgs.change_role(socket.assigns.org, uuid, role, socket.assigns.user),
+      gettext("Access level changed.")
+    )
+  end
+
+  def handle_event("change_invite_role", %{"invite" => uuid, "role" => role}, socket) do
+    result(
+      socket,
+      Orgs.change_invite_role(socket.assigns.org, uuid, role, socket.assigns.user),
+      gettext("Access level changed.")
+    )
+  end
+
+  def handle_event("cancel_invite", %{"invite" => uuid}, socket) do
+    result(
+      socket,
+      Orgs.cancel_invite(socket.assigns.org, uuid, socket.assigns.user),
+      gettext("Invitation cancelled.")
+    )
+  end
+
+  def handle_event("remove_member", %{"membership" => uuid}, socket) do
+    result(
+      socket,
+      Orgs.remove_member(socket.assigns.org, uuid, socket.assigns.user),
+      gettext("Removed from the team.")
+    )
+  end
+
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  # The picked account (only for someone allowed to search), else the typed email.
+  defp added_email(%{"user" => uuid}, %{assigns: %{can_search: true}})
+       when is_binary(uuid) and uuid != "" do
+    case Ecto.UUID.cast(uuid) do
+      {:ok, uuid} ->
+        case Auth.get_user(uuid) do
+          %{email: email} -> email
+          _ -> nil
+        end
+
+      :error ->
+        nil
+    end
+  end
+
+  defp added_email(%{"email" => email}, _socket) when is_binary(email) do
+    case String.trim(email) do
+      "" -> nil
+      email -> email
+    end
+  end
+
+  defp added_email(_params, _socket), do: nil
+
+  defp search_rows(q, socket) do
+    in_team = MapSet.new(socket.assigns.members, & &1.membership.user_uuid)
+    invited = MapSet.new(socket.assigns.invites, & &1.email)
+
+    q
+    |> Auth.search_users()
+    |> Enum.reject(
+      &(MapSet.member?(in_team, &1.uuid) or MapSet.member?(invited, String.downcase(&1.email)))
+    )
+    |> Enum.map(fn u ->
+      name = person_name(u)
+
+      %{
+        kind: "user",
+        uuid: u.uuid,
+        label: name,
+        sublabel: if(name != u.email, do: u.email),
+        icon: "hero-user"
+      }
+    end)
+  end
+
+  defp person_name(u) do
+    full = [u[:first_name], u[:last_name]] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join(" ")
+
+    cond do
+      full != "" -> full
+      u[:username] not in [nil, ""] -> u.username
+      true -> u.email
+    end
+  end
+
+  defp valid_role(role) do
+    if role in Membership.roles(), do: role, else: "viewer"
+  end
+
+  defp result(socket, {:error, reason}, _ok),
+    do: {:noreply, socket |> put_flash(:error, member_error(reason)) |> load()}
+
+  defp result(socket, _ok_result, ok), do: {:noreply, socket |> put_flash(:info, ok) |> load()}
+
+  defp member_error(:forbidden), do: gettext("Only an owner can change the team.")
+  defp member_error(:no_such_user), do: gettext("No account here has that email address.")
+  defp member_error(:already_member), do: gettext("That account is already in the team.")
+  defp member_error(:already_invited), do: gettext("That email is already invited.")
+  defp member_error(:invalid_email), do: gettext("That isn't an email address.")
+
+  defp member_error(:personal_owner),
+    do:
+      gettext("Your personal sites have one owner. To share ownership, use a team organisation.")
+
+  defp member_error(:not_found), do: gettext("That has changed in the meantime.")
+  defp member_error(:last_owner), do: gettext("The team needs at least one owner.")
+  defp member_error(_), do: gettext("That didn't work.")
+
+  @doc false
+  def role_label("owner"), do: gettext("Owner")
+  def role_label("operator"), do: gettext("Operator")
+  def role_label("viewer"), do: gettext("Viewer")
+  def role_label(other), do: other
+
+  defp role_text("owner"),
+    do: gettext("Everything, including the team and linking or removing sites.")
+
+  defp role_text("operator"), do: gettext("Sees everything and can send commands to the sites.")
+  defp role_text("viewer"), do: gettext("Sees everything, changes nothing.")
+  defp role_text(_), do: ""
+
+  defp role_icon("owner"), do: "hero-key"
+  defp role_icon("operator"), do: "hero-command-line"
+  defp role_icon(_), do: "hero-eye"
+
+  defp member_name(%{user: %User{} = user}), do: User.display_name(user)
+  defp member_name(%{email: email}), do: email
+
+  @impl true
+  def render(%{site: nil} = assigns), do: ~H""
+
+  def render(assigns) do
+    assigns =
+      assign(assigns,
+        roles: Membership.roles(),
+        # The levels that can be given: a personal organisation keeps its one owner.
+        levels:
+          if(assigns.org && assigns.org.type == "personal",
+            do: Membership.roles() -- ["owner"],
+            else: Membership.roles()
+          ),
+        can_manage: Context.can?(assigns, :manage_members),
+        me: assigns.user && assigns.user.uuid,
+        owners: Enum.count(assigns.members, &(&1.membership.role == "owner"))
+      )
+
+    ~H"""
+    <div class="container flex flex-col mx-auto px-4 py-6" id="console-team">
+      <div class="w-full max-w-3xl mx-auto space-y-6">
+        <p class="text-sm text-base-content/70" id="team-scope">
+          <%= cond do %>
+            <% @site_count > 1 and @org.type == "personal" -> %>
+              {gettext(
+                "The people who see your %{count} sites. The same team sees all of them.",
+                count: @site_count
+              )}
+            <% @site_count > 1 -> %>
+              {gettext("The people who see the %{count} sites of %{org}. The same team sees all of them.",
+                org: @org.name,
+                count: @site_count
+              )}
+            <% true -> %>
+              {gettext("The people who see this site, and what each of them may do.")}
+          <% end %>
+        </p>
+
+        <div class="card border border-base-300 bg-base-100" id="console-members">
+          <div class="divide-y divide-base-200">
+            <div
+              :for={%{membership: m} = member <- @members}
+              class="flex items-center gap-3 px-4 py-3"
+              id={"member-#{m.uuid}"}
+            >
+              <.user_avatar :if={member.user} user={member.user} size="sm" />
+              <div class="min-w-0 flex-1">
+                <p class="text-sm font-medium truncate">
+                  {member_name(member)}
+                  <span :if={m.user_uuid == @me} class="text-base-content/50 font-normal">
+                    ({gettext("you")})
+                  </span>
+                </p>
+                <p class="text-xs text-base-content/60 truncate">{member.email}</p>
+              </div>
+              <% sole_owner = m.role == "owner" and @owners == 1 %>
+              <span
+                :if={@can_manage and sole_owner}
+                class="badge badge-ghost gap-1 shrink-0"
+                title={gettext("The team needs at least one owner. Make someone else an owner first.")}
+              >
+                <.icon name="hero-key" class="h-3.5 w-3.5" /> {role_label("owner")}
+              </span>
+              <form
+                :if={@can_manage and not sole_owner}
+                id={"member-role-#{m.uuid}"}
+                phx-change="change_role"
+                class="w-36 shrink-0"
+              >
+                <input type="hidden" name="membership" value={m.uuid} />
+                <.select
+                  name="role"
+                  value={m.role}
+                  class="select-sm"
+                  aria-label={gettext("Access level")}
+                  options={for r <- @levels, do: {role_label(r), r}}
+                />
+              </form>
+              <span :if={!@can_manage} class="badge badge-ghost gap-1 shrink-0">
+                <.icon name={role_icon(m.role)} class="h-3.5 w-3.5" /> {role_label(m.role)}
+              </span>
+              <button
+                :if={@can_manage and not sole_owner}
+                type="button"
+                phx-click="remove_member"
+                phx-value-membership={m.uuid}
+                class="btn btn-ghost btn-xs btn-circle text-error shrink-0"
+                aria-label={gettext("Remove from the team")}
+                {confirm_attrs(
+                  gettext("%{name} will no longer see these sites.", name: member_name(member)),
+                  title: gettext("Remove from the team?"),
+                  label: gettext("Remove"),
+                  danger: true
+                )}
+              >
+                <.icon name="hero-x-mark" class="h-4 w-4" />
+              </button>
+            </div>
+            <div
+              :for={invite <- @invites}
+              class="flex items-center gap-3 px-4 py-3"
+              id={"invite-#{invite.uuid}"}
+            >
+              <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-dashed border-base-content/30 text-base-content/40">
+                <.icon name="hero-envelope" class="h-4 w-4" />
+              </div>
+              <div class="min-w-0 flex-1">
+                <p class="text-sm font-medium truncate">{invite.email}</p>
+                <p class="text-xs text-base-content/60">
+                  {gettext("Invited · joins when they open the console")}
+                </p>
+              </div>
+              <form
+                :if={@can_manage}
+                id={"invite-role-#{invite.uuid}"}
+                phx-change="change_invite_role"
+                class="w-36 shrink-0"
+              >
+                <input type="hidden" name="invite" value={invite.uuid} />
+                <.select
+                  name="role"
+                  value={invite.role}
+                  class="select-sm"
+                  aria-label={gettext("Access level")}
+                  options={for r <- @levels, do: {role_label(r), r}}
+                />
+              </form>
+              <span :if={!@can_manage} class="badge badge-ghost gap-1 shrink-0">
+                <.icon name={role_icon(invite.role)} class="h-3.5 w-3.5" /> {role_label(invite.role)}
+              </span>
+              <button
+                :if={@can_manage}
+                type="button"
+                phx-click="cancel_invite"
+                phx-value-invite={invite.uuid}
+                class="btn btn-ghost btn-xs btn-circle text-error shrink-0"
+                aria-label={gettext("Cancel the invitation")}
+                {confirm_attrs(
+                  gettext("%{email} won't be able to join with it.", email: invite.email),
+                  title: gettext("Cancel the invitation?"),
+                  label: gettext("Cancel invitation"),
+                  danger: true
+                )}
+              >
+                <.icon name="hero-x-mark" class="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <.form_section :if={@can_manage} title={gettext("Invite someone")} icon="hero-user-plus">
+          <form id="console-add-member-form" phx-submit="add_member" class="space-y-4">
+            <div :if={@can_search}>
+              <span class="label-text mb-1 block text-sm">{gettext("Person")}</span>
+              <input type="hidden" name="user" value={@add_user && @add_user.uuid} />
+              <.search_picker
+                id="add-member-person"
+                dropdown_id="add-member-person-list"
+                search_event="member_search"
+                results_event="member_results"
+                pick_event="member_pick"
+                staged_event="member_staged"
+                chosen={@add_user && @add_user.label}
+                clear_event="member_unpick"
+                clear_label={gettext("Clear")}
+                close_on_pick
+                row_layout="stacked"
+                placeholder={gettext("Type a name or email…")}
+                class="input input-sm w-full"
+                searching_label={gettext("Searching…")}
+                no_matches_label={gettext("No matches")}
+              />
+            </div>
+            <label :if={!@can_search} class="block">
+              <span class="label-text mb-1 block text-sm">{gettext("Email")}</span>
+              <input
+                type="email"
+                name="email"
+                required
+                placeholder={gettext("name@example.com")}
+                class="input input-bordered input-sm w-full"
+              />
+              <span class="mt-1 block text-xs text-base-content/60">
+                {gettext("If they have an account here, they get a notification. They join when they next open the console.")}
+              </span>
+            </label>
+
+            <fieldset>
+              <legend class="label-text mb-2 text-sm">{gettext("Access level")}</legend>
+              <div
+                class={[
+                  "grid gap-2",
+                  if(length(@levels) == 3, do: "sm:grid-cols-3", else: "sm:grid-cols-2")
+                ]}
+                id="add-member-levels"
+              >
+                <label
+                  :for={r <- Enum.reverse(@levels)}
+                  class={[
+                    "flex cursor-pointer flex-col gap-1 rounded-lg border p-3 transition-colors",
+                    if(r == @add_role,
+                      do: "border-primary bg-primary/5",
+                      else: "border-base-300 hover:border-base-content/30"
+                    )
+                  ]}
+                >
+                  <input
+                    type="radio"
+                    name="role"
+                    value={r}
+                    checked={r == @add_role}
+                    phx-click="pick_role"
+                    phx-value-role={r}
+                    class="sr-only"
+                  />
+                  <span class="flex items-center gap-2 text-sm font-semibold">
+                    <.icon name={role_icon(r)} class="h-4 w-4" /> {role_label(r)}
+                  </span>
+                  <span class="text-xs text-base-content/60">{role_text(r)}</span>
+                </label>
+              </div>
+            </fieldset>
+
+            <div class="flex justify-end">
+              <button type="submit" class="btn btn-primary btn-sm" phx-disable-with={gettext("Adding…")}>
+                <.icon name="hero-envelope" class="h-4 w-4" /> {gettext("Invite")}
+              </button>
+            </div>
+          </form>
+        </.form_section>
+
+        <div :if={!@can_manage} class="grid gap-2 sm:grid-cols-3 text-xs" id="team-levels">
+          <div :for={r <- @roles} class="rounded-lg border border-base-300 p-3">
+            <p class="flex items-center gap-2 text-sm font-semibold">
+              <.icon name={role_icon(r)} class="h-4 w-4" /> {role_label(r)}
+            </p>
+            <p class="mt-1 text-base-content/60">{role_text(r)}</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    """
+  end
+end

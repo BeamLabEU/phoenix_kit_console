@@ -1,0 +1,513 @@
+defmodule PhoenixKitConsole.Orgs do
+  @moduledoc """
+  Organisations and memberships.
+
+  Every account gets a **personal organisation** the first time it opens a console page
+  (`ensure_personal_org/1`), so a site is never linked without an owner. Team
+  organisations follow PhoenixKit's own model: whoever creates one owns it, then adds
+  members with roles. Several owners are allowed; the last owner can't be removed or
+  demoted.
+  """
+
+  import Ecto.Query
+
+  alias PhoenixKit.Users.Auth
+  alias PhoenixKitConsole.Events
+  alias PhoenixKitConsole.Schemas.{Invite, Membership, Org}
+  alias PhoenixKitConsole.TeamNotices
+
+  @doc """
+  The user's personal organisation, created (with them as owner) when missing. Looked up and
+  created under a per-user advisory lock, so two first visits at once make one.
+  """
+  @spec ensure_personal_org(%{uuid: String.t()}) :: Org.t()
+  def ensure_personal_org(%{uuid: user_uuid} = user) do
+    query =
+      from(o in Org,
+        join: m in Membership,
+        on: m.org_uuid == o.uuid,
+        where:
+          m.user_uuid == ^user_uuid and m.role == "owner" and o.type == "personal" and
+            is_nil(o.deleted_at),
+        order_by: [asc: o.inserted_at],
+        limit: 1
+      )
+
+    case repo().one(query) do
+      %Org{} = org ->
+        org
+
+      nil ->
+        {:ok, org} = repo().transaction(fn -> create_personal_org(user, query) end)
+        org
+    end
+  end
+
+  defp create_personal_org(%{uuid: user_uuid} = user, query) do
+    repo().query!("SELECT pg_advisory_xact_lock(hashtext($1))", [
+      "phoenix_kit_console_personal:" <> user_uuid
+    ])
+
+    with nil <- repo().one(query) do
+      {:ok, org} = create_org(user, %{name: personal_name(user), type: "personal"})
+      org
+    end
+  end
+
+  defp personal_name(%{email: email}) when is_binary(email), do: String.slice(email, 0, 200)
+  defp personal_name(_), do: "Personal"
+
+  @doc "Creates an organisation owned by `user`."
+  @spec create_org(%{uuid: String.t()}, map()) :: {:ok, Org.t()} | {:error, Ecto.Changeset.t()}
+  def create_org(%{uuid: user_uuid}, attrs) do
+    attrs = Map.new(attrs, fn {k, v} -> {to_string(k), v} end)
+    slug = attrs["slug"] || unique_slug(attrs["name"] || "org")
+
+    repo().transaction(fn ->
+      with {:ok, org} <-
+             %Org{} |> Org.changeset(Map.put(attrs, "slug", slug)) |> repo().insert(),
+           {:ok, _} <-
+             %Membership{}
+             |> Membership.changeset(%{org_uuid: org.uuid, user_uuid: user_uuid, role: "owner"})
+             |> repo().insert() do
+        org
+      else
+        {:error, changeset} -> repo().rollback(changeset)
+      end
+    end)
+  end
+
+  defp unique_slug(name) do
+    base =
+      name
+      |> String.downcase()
+      |> String.replace(~r/[^a-z0-9]+/, "-")
+      |> String.trim("-")
+      |> String.slice(0, 60)
+
+    base = if base == "", do: "org", else: base
+    base <> "-" <> (:crypto.strong_rand_bytes(4) |> Base.encode32(case: :lower, padding: false))
+  end
+
+  @doc "The organisations `user` belongs to, each with their role: `[{org, role}]`."
+  @spec list_for_user(%{uuid: String.t()}) :: [{Org.t(), String.t()}]
+  def list_for_user(%{uuid: user_uuid}) do
+    from(o in Org,
+      join: m in Membership,
+      on: m.org_uuid == o.uuid,
+      where: m.user_uuid == ^user_uuid and is_nil(o.deleted_at),
+      order_by: [desc: o.type == "personal", asc: o.name],
+      select: {o, m.role}
+    )
+    |> repo().all()
+  end
+
+  @doc "The user's role in an organisation, or nil."
+  @spec role(String.t(), String.t() | nil) :: String.t() | nil
+  def role(_org_uuid, nil), do: nil
+
+  def role(org_uuid, user_uuid) do
+    repo().one(
+      from(m in Membership,
+        where: m.org_uuid == ^org_uuid and m.user_uuid == ^user_uuid,
+        select: m.role
+      )
+    )
+  end
+
+  @doc "An organisation by row uuid, or nil."
+  @spec get_org(String.t()) :: Org.t() | nil
+  def get_org(uuid) do
+    case Ecto.UUID.cast(uuid) do
+      {:ok, uuid} -> repo().one(from(o in Org, where: o.uuid == ^uuid and is_nil(o.deleted_at)))
+      :error -> nil
+    end
+  end
+
+  @doc "The members of an organisation: `[%{membership, email, user}]`, owners first."
+  @spec members(String.t()) :: [map()]
+  def members(org_uuid) do
+    from(m in Membership,
+      join: u in PhoenixKit.Users.Auth.User,
+      on: u.uuid == m.user_uuid,
+      where: m.org_uuid == ^org_uuid,
+      order_by: [
+        asc: fragment("CASE ? WHEN 'owner' THEN 0 WHEN 'operator' THEN 1 ELSE 2 END", m.role),
+        asc: u.email
+      ],
+      select: %{membership: m, email: u.email, user: u}
+    )
+    |> repo().all()
+  end
+
+  @doc """
+  Adds an existing account (by email) to an organisation straight away. For internal use and
+  tests only: its `:no_such_user` answer tells whether an email has an account, so pages
+  invite instead (`invite/4`). `actor` must be allowed to
+  manage members (checked here, not only on the page).
+  """
+  @spec add_member(Org.t(), String.t(), String.t(), map()) ::
+          {:ok, Membership.t()} | {:error, term()}
+  def add_member(%Org{} = org, email, role, actor) do
+    with :ok <- authorize(actor, :manage_members, org),
+         :ok <- level_allowed(org, role),
+         %{uuid: user_uuid} <-
+           Auth.get_user_by_email(String.trim(email || "")) ||
+             {:error, :no_such_user},
+         {:ok, membership} <-
+           %Membership{}
+           |> Membership.changeset(%{
+             org_uuid: org.uuid,
+             user_uuid: user_uuid,
+             role: role,
+             invited_by_uuid: actor.uuid
+           })
+           |> repo().insert() do
+      Events.broadcast(:members_changed, %{org_uuid: org.uuid})
+      TeamNotices.added(org, user_uuid, membership.role, actor)
+      {:ok, membership}
+    else
+      {:error, %Ecto.Changeset{} = cs} ->
+        if Keyword.has_key?(cs.errors, :org_uuid),
+          do: {:error, :already_member},
+          else: {:error, cs}
+
+      other ->
+        other
+    end
+  end
+
+  @doc """
+  Invites `email` to the team at `role`. The invitation shows as the email alone and turns
+  into a membership when the account with that confirmed email opens the console
+  (`join_invites/1`). Whether such an account exists is never told to the inviter; when it
+  does, its owner gets a notification (at most one a day per organisation, so inviting,
+  cancelling and inviting again can't be used to flood someone).
+
+  Every team change below checks the actor's right **inside** the organisation's lock, so
+  an owner removed a moment ago can't finish a change they had started.
+  """
+  @spec invite(Org.t(), String.t(), String.t(), map()) :: {:ok, Invite.t()} | {:error, term()}
+  def invite(%Org{} = org, email, role, actor) do
+    email = Invite.normalize(email)
+
+    case locked(org, fn -> insert_invite(org, email, role, actor) end) do
+      {:ok, invite} ->
+        Events.broadcast(:members_changed, %{org_uuid: org.uuid})
+        notify_invited(org, email, invite, actor)
+        {:ok, invite}
+
+      {:error, %Ecto.Changeset{} = cs} ->
+        {:error, invite_error(cs)}
+
+      other ->
+        other
+    end
+  end
+
+  defp insert_invite(org, email, role, actor) do
+    with :ok <- authorize(actor, :manage_members, org),
+         :ok <- level_allowed(org, role),
+         :ok <- if(member_email?(org.uuid, email), do: {:error, :already_member}, else: :ok),
+         :ok <- if(invited?(org.uuid, email), do: {:error, :already_invited}, else: :ok) do
+      %Invite{}
+      |> Invite.changeset(%{
+        org_uuid: org.uuid,
+        email: email,
+        role: role,
+        invited_by_uuid: actor.uuid
+      })
+      |> repo().insert()
+    end
+  end
+
+  defp notify_invited(org, email, invite, actor) do
+    case Auth.get_user_by_email(email) do
+      %{uuid: uuid} -> TeamNotices.invited(org, uuid, invite.role, actor)
+      _ -> :ok
+    end
+  end
+
+  defp invite_error(cs) do
+    cond do
+      Keyword.has_key?(cs.errors, :org_uuid) -> :already_invited
+      Keyword.has_key?(cs.errors, :email) -> :invalid_email
+      true -> cs
+    end
+  end
+
+  # A personal organisation has one owner, the person it was made for: an owner invited
+  # into it would take it for their own (`ensure_personal_org/1` finds it by ownership).
+  # To share ownership, make a team organisation.
+  defp level_allowed(%Org{type: "personal"}, "owner"), do: {:error, :personal_owner}
+
+  defp level_allowed(_org, role),
+    do: if(role in Membership.roles(), do: :ok, else: {:error, :invalid_role})
+
+  # Checked under the lock before inserting: a unique violation inside the transaction
+  # would abort it.
+  defp invited?(org_uuid, email),
+    do: repo().exists?(from(i in Invite, where: i.org_uuid == ^org_uuid and i.email == ^email))
+
+  defp member_email?(org_uuid, email) do
+    repo().exists?(
+      from(m in Membership,
+        join: u in PhoenixKit.Users.Auth.User,
+        on: u.uuid == m.user_uuid,
+        where: m.org_uuid == ^org_uuid and fragment("lower(?)", u.email) == ^email
+      )
+    )
+  end
+
+  @doc "An organisation's open invitations, oldest first."
+  @spec invites(String.t()) :: [Invite.t()]
+  def invites(org_uuid) do
+    repo().all(from(i in Invite, where: i.org_uuid == ^org_uuid, order_by: [asc: i.inserted_at]))
+  end
+
+  @doc "Changes the level an invitation will join at."
+  @spec change_invite_role(Org.t(), String.t(), String.t(), map()) :: :ok | {:error, term()}
+  def change_invite_role(%Org{} = org, invite_uuid, role, actor) do
+    locked(org, fn ->
+      with :ok <- authorize(actor, :manage_members, org),
+           :ok <- level_allowed(org, role),
+           {:ok, uuid} <- cast(invite_uuid) do
+        repo().update_all(
+          from(i in Invite, where: i.uuid == ^uuid and i.org_uuid == ^org.uuid),
+          set: [role: role, updated_at: now()]
+        )
+        |> changed()
+      end
+    end)
+    |> broadcast_if_ok(org)
+  end
+
+  @doc "Cancels an invitation."
+  @spec cancel_invite(Org.t(), String.t(), map()) :: :ok | {:error, term()}
+  def cancel_invite(%Org{} = org, invite_uuid, actor) do
+    locked(org, fn ->
+      with :ok <- authorize(actor, :manage_members, org),
+           {:ok, uuid} <- cast(invite_uuid) do
+        repo().delete_all(from(i in Invite, where: i.uuid == ^uuid and i.org_uuid == ^org.uuid))
+        |> changed()
+      end
+    end)
+    |> broadcast_if_ok(org)
+  end
+
+  # Gone already (cancelled in another tab, or taken up): not found, never a crash.
+  defp changed({1, _}), do: :ok
+  defp changed(_), do: {:error, :not_found}
+
+  defp cast(uuid) do
+    case Ecto.UUID.cast(uuid) do
+      {:ok, uuid} -> {:ok, uuid}
+      :error -> {:error, :not_found}
+    end
+  end
+
+  defp broadcast_if_ok(:ok, org) do
+    Events.broadcast(:members_changed, %{org_uuid: org.uuid})
+    :ok
+  end
+
+  defp broadcast_if_ok(other, _org), do: other
+
+  defp now, do: DateTime.utc_now() |> DateTime.truncate(:second)
+
+  @doc """
+  Turns the invitations for `user`'s email into memberships, and tells whoever invited
+  them. Only a confirmed email joins, so registering someone else's address claims
+  nothing. Returns how many teams were joined. Cheap when there is nothing to join.
+  """
+  @spec join_invites(map() | nil) :: non_neg_integer()
+  def join_invites(%{uuid: user_uuid}) when is_binary(user_uuid) do
+    case Auth.get_user(user_uuid) do
+      %{email: email, confirmed_at: %{}} = user when is_binary(email) -> join(user)
+      _ -> 0
+    end
+  end
+
+  def join_invites(_user), do: 0
+
+  defp join(%{email: email} = user) do
+    email = Invite.normalize(email)
+
+    from(i in Invite, where: i.email == ^email, select: i.uuid)
+    |> repo().all()
+    |> Enum.count(&join_one(&1, user))
+  end
+
+  # One invitation at a time. The invitation is deleted and read in one statement, so the
+  # level is the one stored at that moment (a downgrade a second earlier counts) and only one
+  # tab takes it. The account is checked again inside the same transaction: an email changed
+  # since the first read no longer joins.
+  defp join_one(invite_uuid, user) do
+    case repo().transaction(fn -> take_and_join(invite_uuid, user) end) do
+      {:ok, %{org_uuid: org_uuid} = invite} ->
+        Events.broadcast(:members_changed, %{org_uuid: org_uuid})
+
+        if org = get_org(org_uuid),
+          do: TeamNotices.joined(org, invite.invited_by_uuid, user)
+
+        true
+
+      _ ->
+        false
+    end
+  end
+
+  # Inside the transaction. Already in the team (added another way): the invitation is used
+  # up and nothing joins.
+  defp take_and_join(invite_uuid, user) do
+    with true <- still_confirmed?(user) || repo().rollback(:not_confirmed),
+         %{} = invite <- take_invite(invite_uuid) || repo().rollback(:gone),
+         # An organisation deleted meanwhile: nobody joins it.
+         %Org{} <- get_org(invite.org_uuid) || repo().rollback(:gone),
+         false <- member?(invite.org_uuid, user.uuid) do
+      {:ok, _} = insert_member(invite, user)
+      invite
+    else
+      true -> :already_member
+    end
+  end
+
+  defp still_confirmed?(%{uuid: uuid, email: email}) do
+    repo().exists?(
+      from(u in PhoenixKit.Users.Auth.User,
+        where: u.uuid == ^uuid and u.email == ^email and not is_nil(u.confirmed_at)
+      )
+    )
+  end
+
+  defp take_invite(uuid) do
+    case repo().delete_all(
+           from(i in Invite,
+             where: i.uuid == ^uuid,
+             select: %{org_uuid: i.org_uuid, role: i.role, invited_by_uuid: i.invited_by_uuid}
+           )
+         ) do
+      {1, [invite]} -> invite
+      _ -> nil
+    end
+  end
+
+  defp member?(org_uuid, user_uuid),
+    do:
+      repo().exists?(
+        from(m in Membership, where: m.org_uuid == ^org_uuid and m.user_uuid == ^user_uuid)
+      )
+
+  defp insert_member(invite, user) do
+    %Membership{}
+    |> Membership.changeset(%{
+      org_uuid: invite.org_uuid,
+      user_uuid: user.uuid,
+      role: invite.role,
+      invited_by_uuid: invite.invited_by_uuid
+    })
+    |> repo().insert()
+  end
+
+  @doc "Changes a member's role. The last owner can't be demoted."
+  @spec change_role(Org.t(), String.t(), String.t(), map()) :: :ok | {:error, term()}
+  def change_role(%Org{} = org, membership_uuid, role, actor) do
+    locked(org, fn ->
+      with :ok <- authorize(actor, :manage_members, org),
+           :ok <- level_allowed(org, role) do
+        with_membership(org, membership_uuid, &set_role(org, &1, role))
+      end
+    end)
+    |> notify(org, &maybe_role_notice(org, &1, role, actor))
+  end
+
+  # Demoting an owner needs another owner left.
+  defp set_role(org, %Membership{role: "owner"} = m, role) when role != "owner",
+    do: unless_last_owner(org, fn -> update_role(m, role) end)
+
+  defp set_role(_org, %Membership{} = m, role), do: update_role(m, role)
+
+  # Returns the membership as it was, so the notice can tell what changed.
+  defp update_role(%Membership{} = m, role) do
+    repo().update_all(from(x in Membership, where: x.uuid == ^m.uuid),
+      set: [role: role, updated_at: now()]
+    )
+
+    {:done, m}
+  end
+
+  @doc "Removes a member. The last owner can't be removed."
+  @spec remove_member(Org.t(), String.t(), map()) :: :ok | {:error, term()}
+  def remove_member(%Org{} = org, membership_uuid, actor) do
+    locked(org, fn ->
+      with :ok <- authorize(actor, :manage_members, org) do
+        with_membership(org, membership_uuid, &drop(org, &1))
+      end
+    end)
+    |> notify(org, &TeamNotices.removed(org, &1.user_uuid, actor))
+  end
+
+  defp with_membership(org, membership_uuid, fun) do
+    with {:ok, uuid} <- Ecto.UUID.cast(membership_uuid),
+         %Membership{} = m <- repo().get_by(Membership, uuid: uuid, org_uuid: org.uuid) do
+      fun.(m)
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  defp unless_last_owner(org, fun),
+    do: if(owner_count(org.uuid) > 1, do: fun.(), else: {:error, :last_owner})
+
+  defp drop(org, %Membership{role: "owner"} = m), do: unless_last_owner(org, fn -> delete(m) end)
+  defp drop(_org, %Membership{} = m), do: delete(m)
+
+  defp delete(m) do
+    case repo().delete_all(from(x in Membership, where: x.uuid == ^m.uuid)) do
+      {1, _} -> {:done, m}
+      _ -> {:error, :not_found}
+    end
+  end
+
+  defp maybe_role_notice(_org, %Membership{role: role}, role, _actor), do: :ok
+
+  defp maybe_role_notice(org, %Membership{} = m, role, actor),
+    do: TeamNotices.role_changed(org, m.user_uuid, role, actor)
+
+  # After the transaction: tell the pages, then the person.
+  defp notify({:done, m}, org, tell) do
+    Events.broadcast(:members_changed, %{org_uuid: org.uuid})
+    tell.(m)
+    :ok
+  end
+
+  defp notify(other, _org, _tell), do: other
+
+  # Membership changes of one organisation run one at a time, so two owners demoting each
+  # other at once can't leave it without an owner.
+  defp locked(org, fun) do
+    {:ok, result} =
+      repo().transaction(fn ->
+        repo().one!(
+          from(o in Org, where: o.uuid == ^org.uuid, lock: "FOR UPDATE", select: o.uuid)
+        )
+
+        fun.()
+      end)
+
+    result
+  end
+
+  defp owner_count(org_uuid) do
+    repo().aggregate(
+      from(m in Membership, where: m.org_uuid == ^org_uuid and m.role == "owner"),
+      :count
+    )
+  end
+
+  defp authorize(actor, action, org) do
+    if PhoenixKitConsole.Authz.can?(actor, action, org), do: :ok, else: {:error, :forbidden}
+  end
+
+  defp repo, do: PhoenixKit.RepoHelper.repo()
+end

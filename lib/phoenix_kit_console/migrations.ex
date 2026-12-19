@@ -1,0 +1,475 @@
+defmodule PhoenixKitConsole.Migrations do
+  @moduledoc """
+  Versioned migration coordinator for `phoenix_kit_console`, returned from
+  `PhoenixKitConsole.migration_module/0`. `mix phoenix_kit.update` compares
+  `migrated_version_runtime/1` with `current_version/0` and, when behind, generates a host
+  migration that calls `up/1` here (honouring the host's `--prefix`).
+
+  The version is a `COMMENT ON TABLE` on `phoenix_kit_console_orgs`.
+
+  Versions:
+
+    * `0`: not installed
+    * `1`: organisations, memberships, sites, site links, link requests, nonces and org
+      services and the console's own signing key (`phoenix_kit_console_*`), UUIDv7
+      primary keys
+    * `2`: what sites share (phase 2): `manifest` / `manifest_hash` on site links,
+      `attention` and `ops_attention` on sites, and `phoenix_kit_console_snapshots`, the latest value of each
+      item per site (`encoding` says how `body` is stored: `json`, or `enc:v1` for items
+      that carry personal data)
+    * `3`: live view (phase 4): `live_wanted_until` on sites (until when someone wants the
+      site live), and on site links what the wake-up calls did (`wake_sent_at`,
+      `wake_ok_at`, `wake_failures`) and the live socket (`live_connected_at`,
+      `live_seen_at`, `live_fence`)
+    * `4`: the three team levels: `admin` memberships become `operator`, `member` ones
+      `viewer` (owner unchanged)
+    * `5`: invitations (`phoenix_kit_console_invites`): an email and a level, until the
+      account with that confirmed email opens the console and joins
+    * `6`: indexes for the periodic clean-up and the approval limit: snapshots by
+      `updated_at`, sites by `(status, inserted_at)`, link requests by
+      `(approved_by_uuid, inserted_at)`
+
+  Every statement is schema-qualified with the prefix, index names are bare, and existence
+  checks are anchored to the target schema.
+  """
+
+  use Ecto.Migration
+
+  alias PhoenixKit.Migrations.Postgres.Helpers
+
+  @initial_version 1
+  @current_version 6
+  @default_prefix "public"
+  @version_table "phoenix_kit_console_orgs"
+
+  @type opts :: keyword() | map()
+
+  @doc "The version this code expects the schema to be at."
+  @spec current_version() :: pos_integer()
+  def current_version, do: @current_version
+
+  @doc "The table whose comment carries the version marker."
+  @spec version_table() :: String.t()
+  def version_table, do: @version_table
+
+  @doc "Run every step up to (and including) the target version. Migration context only."
+  @spec up(opts()) :: :ok
+  def up(opts \\ []) do
+    opts = with_defaults(opts, @current_version)
+    initial = migrated_version(opts)
+
+    cond do
+      initial == 0 -> change(@initial_version..opts.version, :up, opts)
+      initial < opts.version -> change((initial + 1)..opts.version, :up, opts)
+      true -> :ok
+    end
+
+    :ok
+  end
+
+  @doc "Roll back to the target version (default 0, everything). Migration context only."
+  @spec down(opts()) :: :ok
+  def down(opts \\ []) do
+    opts = with_defaults(opts, 0)
+    current = migrated_version(opts)
+    target = Map.get(opts, :version, 0)
+
+    if current > target, do: change(current..(target + 1)//-1, :down, opts)
+
+    :ok
+  end
+
+  @doc "The installed version (0 if absent). Migration context only."
+  @spec migrated_version(opts()) :: non_neg_integer()
+  def migrated_version(opts \\ []) do
+    opts = with_defaults(opts, @initial_version)
+    read_version(repo(), opts.escaped_prefix)
+  end
+
+  @doc "The installed version, read through PhoenixKit's repo (Mix tasks, runtime)."
+  @spec migrated_version_runtime(opts()) :: non_neg_integer()
+  def migrated_version_runtime(opts \\ []) do
+    opts = with_defaults(opts, @initial_version)
+    read_version(PhoenixKit.RepoHelper.repo(), opts.escaped_prefix)
+  rescue
+    _ -> 0
+  end
+
+  @doc false
+  def up_v1_statements(prefix) do
+    p = prefix <> "."
+    id = Helpers.uuid_v7_call(prefix)
+
+    [
+      """
+      CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_console_orgs (
+        uuid uuid PRIMARY KEY DEFAULT #{id},
+        org_uuid uuid NOT NULL DEFAULT #{id},
+        slug varchar(80) NOT NULL,
+        name varchar(200) NOT NULL,
+        type varchar(20) NOT NULL DEFAULT 'team',
+        status varchar(20) NOT NULL DEFAULT 'active',
+        billing_email varchar(320),
+        deleted_at timestamp(0) without time zone,
+        inserted_at timestamp(0) without time zone NOT NULL DEFAULT now(),
+        updated_at timestamp(0) without time zone NOT NULL DEFAULT now()
+      )
+      """,
+      "CREATE UNIQUE INDEX IF NOT EXISTS phoenix_kit_console_orgs_slug_index ON #{p}phoenix_kit_console_orgs (slug)",
+      "CREATE UNIQUE INDEX IF NOT EXISTS phoenix_kit_console_orgs_org_uuid_index ON #{p}phoenix_kit_console_orgs (org_uuid)",
+      """
+      CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_console_memberships (
+        uuid uuid PRIMARY KEY DEFAULT #{id},
+        org_uuid uuid NOT NULL REFERENCES #{p}phoenix_kit_console_orgs(uuid) ON DELETE CASCADE,
+        user_uuid uuid NOT NULL REFERENCES #{p}phoenix_kit_users(uuid) ON DELETE CASCADE,
+        role varchar(32) NOT NULL,
+        invited_by_uuid uuid REFERENCES #{p}phoenix_kit_users(uuid) ON DELETE SET NULL,
+        inserted_at timestamp(0) without time zone NOT NULL DEFAULT now(),
+        updated_at timestamp(0) without time zone NOT NULL DEFAULT now()
+      )
+      """,
+      "CREATE UNIQUE INDEX IF NOT EXISTS phoenix_kit_console_memberships_org_user_index ON #{p}phoenix_kit_console_memberships (org_uuid, user_uuid)",
+      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_memberships_user_index ON #{p}phoenix_kit_console_memberships (user_uuid)",
+      """
+      CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_console_sites (
+        uuid uuid PRIMARY KEY DEFAULT #{id},
+        org_uuid uuid NOT NULL REFERENCES #{p}phoenix_kit_console_orgs(uuid) ON DELETE RESTRICT,
+        name varchar(200) NOT NULL,
+        url text,
+        status varchar(32) NOT NULL DEFAULT 'pending',
+        created_via varchar(32) NOT NULL DEFAULT 'admin_link',
+        service_key varchar(64),
+        phoenix_kit_version varchar(40),
+        last_seen_at timestamp(0) without time zone,
+        unlinked_at timestamp(0) without time zone,
+        inserted_at timestamp(0) without time zone NOT NULL DEFAULT now(),
+        updated_at timestamp(0) without time zone NOT NULL DEFAULT now()
+      )
+      """,
+      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_sites_org_index ON #{p}phoenix_kit_console_sites (org_uuid)",
+      """
+      CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_console_site_links (
+        uuid uuid PRIMARY KEY DEFAULT #{id},
+        site_uuid uuid NOT NULL REFERENCES #{p}phoenix_kit_console_sites(uuid) ON DELETE CASCADE,
+        public_key text,
+        key_id varchar(32),
+        bound_url text,
+        status varchar(32) NOT NULL DEFAULT 'pending',
+        head_hash varchar(64),
+        prev_head_hash varchar(64),
+        candidate_presented_hash varchar(64),
+        candidate_next_hash varchar(64),
+        accepted_presented_hash varchar(64),
+        fork_detected_at timestamp(0) without time zone,
+        quarantined_at timestamp(0) without time zone,
+        last_check_in_at timestamp(0) without time zone,
+        last_ip varchar(64),
+        last_delay integer NOT NULL DEFAULT 60,
+        capabilities jsonb NOT NULL DEFAULT '{}'::jsonb,
+        site_info jsonb NOT NULL DEFAULT '{}'::jsonb,
+        activated_at timestamp(0) without time zone,
+        revoked_at timestamp(0) without time zone,
+        inserted_at timestamp(0) without time zone NOT NULL DEFAULT now(),
+        updated_at timestamp(0) without time zone NOT NULL DEFAULT now()
+      )
+      """,
+      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_site_links_site_index ON #{p}phoenix_kit_console_site_links (site_uuid)",
+      """
+      CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_console_link_requests (
+        uuid uuid PRIMARY KEY DEFAULT #{id},
+        org_uuid uuid NOT NULL REFERENCES #{p}phoenix_kit_console_orgs(uuid) ON DELETE CASCADE,
+        approved_by_uuid uuid REFERENCES #{p}phoenix_kit_users(uuid) ON DELETE SET NULL,
+        code_hash varchar(64) NOT NULL,
+        public_key text NOT NULL,
+        site_url text NOT NULL,
+        callback text NOT NULL,
+        name varchar(200),
+        status varchar(20) NOT NULL DEFAULT 'approved',
+        link_uuid uuid REFERENCES #{p}phoenix_kit_console_site_links(uuid) ON DELETE SET NULL,
+        expires_at timestamp(0) without time zone NOT NULL,
+        inserted_at timestamp(0) without time zone NOT NULL DEFAULT now(),
+        updated_at timestamp(0) without time zone NOT NULL DEFAULT now()
+      )
+      """,
+      "CREATE UNIQUE INDEX IF NOT EXISTS phoenix_kit_console_link_requests_code_hash_index ON #{p}phoenix_kit_console_link_requests (code_hash)",
+      """
+      CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_console_nonces (
+        link_key varchar(80) NOT NULL,
+        nonce varchar(64) NOT NULL,
+        inserted_at timestamp(0) without time zone NOT NULL DEFAULT now(),
+        PRIMARY KEY (link_key, nonce)
+      )
+      """,
+      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_nonces_inserted_at_index ON #{p}phoenix_kit_console_nonces (inserted_at)",
+      """
+      CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_console_org_services (
+        uuid uuid PRIMARY KEY DEFAULT #{id},
+        org_uuid uuid NOT NULL REFERENCES #{p}phoenix_kit_console_orgs(uuid) ON DELETE CASCADE,
+        service_key varchar(64) NOT NULL,
+        enabled_by_uuid uuid REFERENCES #{p}phoenix_kit_users(uuid) ON DELETE SET NULL,
+        enabled_at timestamp(0) without time zone NOT NULL DEFAULT now(),
+        config jsonb NOT NULL DEFAULT '{}'::jsonb,
+        inserted_at timestamp(0) without time zone NOT NULL DEFAULT now(),
+        updated_at timestamp(0) without time zone NOT NULL DEFAULT now()
+      )
+      """,
+      "CREATE UNIQUE INDEX IF NOT EXISTS phoenix_kit_console_org_services_org_key_index ON #{p}phoenix_kit_console_org_services (org_uuid, service_key)",
+      """
+      CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_console_keys (
+        uuid uuid PRIMARY KEY DEFAULT #{id},
+        key_id varchar(32) NOT NULL,
+        public_key text NOT NULL,
+        private_key text NOT NULL,
+        status varchar(20) NOT NULL DEFAULT 'active',
+        inserted_at timestamp(0) without time zone NOT NULL DEFAULT now(),
+        updated_at timestamp(0) without time zone NOT NULL DEFAULT now()
+      )
+      """,
+      "CREATE UNIQUE INDEX IF NOT EXISTS phoenix_kit_console_keys_one_active_index ON #{p}phoenix_kit_console_keys (status) WHERE status = 'active'"
+    ]
+  end
+
+  @doc false
+  # V2 (phase 2): what sites share. The manifest of a link's enabled items, the latest
+  # snapshot of each item per site, and a site's attention (the worst of its items).
+  def up_v2_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+    id = Helpers.uuid_v7_call(prefix)
+
+    [
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS manifest jsonb NOT NULL DEFAULT '[]'::jsonb",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS manifest_hash varchar(64)",
+      "ALTER TABLE #{p}phoenix_kit_console_sites ADD COLUMN IF NOT EXISTS attention varchar(10)",
+      "ALTER TABLE #{p}phoenix_kit_console_sites ADD COLUMN IF NOT EXISTS ops_attention varchar(10)",
+      """
+      CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_console_snapshots (
+        uuid uuid PRIMARY KEY DEFAULT #{id},
+        site_uuid uuid NOT NULL REFERENCES #{p}phoenix_kit_console_sites(uuid) ON DELETE CASCADE,
+        item_key varchar(120) NOT NULL,
+        kind varchar(20) NOT NULL,
+        encoding varchar(16) NOT NULL DEFAULT 'json',
+        body text,
+        attention varchar(10),
+        sensitivity varchar(10) NOT NULL DEFAULT 'business',
+        error text,
+        collected_at timestamp(0) without time zone,
+        inserted_at timestamp(0) without time zone NOT NULL DEFAULT now(),
+        updated_at timestamp(0) without time zone NOT NULL DEFAULT now()
+      )
+      """,
+      # For a database that ran this version before the column was added to it (dev boxes).
+      "ALTER TABLE #{p}phoenix_kit_console_snapshots ADD COLUMN IF NOT EXISTS sensitivity varchar(10) NOT NULL DEFAULT 'business'",
+      "CREATE UNIQUE INDEX IF NOT EXISTS phoenix_kit_console_snapshots_site_item_index ON #{p}phoenix_kit_console_snapshots (site_uuid, item_key)"
+    ]
+  end
+
+  @doc false
+  def down_v2_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+
+    [
+      "DROP TABLE IF EXISTS #{p}phoenix_kit_console_snapshots",
+      "ALTER TABLE #{p}phoenix_kit_console_sites DROP COLUMN IF EXISTS ops_attention",
+      "ALTER TABLE #{p}phoenix_kit_console_sites DROP COLUMN IF EXISTS attention",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links DROP COLUMN IF EXISTS manifest_hash",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links DROP COLUMN IF EXISTS manifest"
+    ]
+  end
+
+  @doc false
+  # V3 (phase 4): live view. When someone last wanted a site live (the viewer lease), and
+  # per link what the wake-up calls and the live socket did.
+  def up_v3_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+
+    [
+      "ALTER TABLE #{p}phoenix_kit_console_sites ADD COLUMN IF NOT EXISTS live_wanted_until timestamp(0) without time zone",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS wake_sent_at timestamp(0) without time zone",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS wake_ok_at timestamp(0) without time zone",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS wake_failures integer NOT NULL DEFAULT 0",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS live_connected_at timestamp(0) without time zone",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS live_seen_at timestamp(0) without time zone",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS live_fence bigint NOT NULL DEFAULT 0"
+    ]
+  end
+
+  @doc false
+  def down_v3_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+
+    ["ALTER TABLE #{p}phoenix_kit_console_sites DROP COLUMN IF EXISTS live_wanted_until"] ++
+      for column <-
+            ~w(live_fence live_seen_at live_connected_at wake_failures wake_ok_at wake_sent_at) do
+        "ALTER TABLE #{p}phoenix_kit_console_site_links DROP COLUMN IF EXISTS #{column}"
+      end
+  end
+
+  @doc false
+  def up_v4_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    t = prefix <> ".phoenix_kit_console_memberships"
+
+    [
+      "UPDATE #{t} SET role = 'operator' WHERE role = 'admin'",
+      "UPDATE #{t} SET role = 'viewer' WHERE role = 'member'"
+    ]
+  end
+
+  @doc false
+  def down_v4_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    t = prefix <> ".phoenix_kit_console_memberships"
+
+    [
+      "UPDATE #{t} SET role = 'admin' WHERE role = 'operator'",
+      "UPDATE #{t} SET role = 'member' WHERE role = 'viewer'"
+    ]
+  end
+
+  @doc false
+  def up_v5_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+    id = Helpers.uuid_v7_call(prefix)
+
+    [
+      """
+      CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_console_invites (
+        uuid uuid PRIMARY KEY DEFAULT #{id},
+        org_uuid uuid NOT NULL REFERENCES #{p}phoenix_kit_console_orgs(uuid) ON DELETE CASCADE,
+        email varchar(255) NOT NULL,
+        role varchar(32) NOT NULL,
+        invited_by_uuid uuid REFERENCES #{p}phoenix_kit_users(uuid) ON DELETE SET NULL,
+        inserted_at timestamp(0) without time zone NOT NULL DEFAULT now(),
+        updated_at timestamp(0) without time zone NOT NULL DEFAULT now()
+      )
+      """,
+      "CREATE UNIQUE INDEX IF NOT EXISTS phoenix_kit_console_invites_org_email_index ON #{p}phoenix_kit_console_invites (org_uuid, email)",
+      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_invites_email_index ON #{p}phoenix_kit_console_invites (email)"
+    ]
+  end
+
+  @doc false
+  def down_v5_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    ["DROP TABLE IF EXISTS #{prefix}.phoenix_kit_console_invites"]
+  end
+
+  @doc false
+  def up_v6_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+
+    [
+      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_snapshots_updated_at_index ON #{p}phoenix_kit_console_snapshots (updated_at)",
+      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_sites_status_inserted_at_index ON #{p}phoenix_kit_console_sites (status, inserted_at)",
+      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_link_requests_approved_by_index ON #{p}phoenix_kit_console_link_requests (approved_by_uuid, inserted_at)"
+    ]
+  end
+
+  @doc false
+  def down_v6_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+
+    [
+      "DROP INDEX IF EXISTS #{prefix}.phoenix_kit_console_link_requests_approved_by_index",
+      "DROP INDEX IF EXISTS #{prefix}.phoenix_kit_console_sites_status_inserted_at_index",
+      "DROP INDEX IF EXISTS #{prefix}.phoenix_kit_console_snapshots_updated_at_index"
+    ]
+  end
+
+  defp up_v1(prefix) do
+    Helpers.ensure_uuid_v7_function(prefix)
+    Enum.each(up_v1_statements(prefix), &execute/1)
+  end
+
+  defp down_v1(prefix) do
+    p = prefix <> "."
+
+    for table <-
+          ~w(keys org_services nonces link_requests site_links sites memberships orgs) do
+      execute("DROP TABLE IF EXISTS #{p}phoenix_kit_console_#{table}")
+    end
+  end
+
+  # ── internals ─────────────────────────────────────────────────────────────
+
+  defp change(range, direction, opts) do
+    Enum.each(range, &apply_step(direction, &1, opts.prefix))
+
+    case direction do
+      :up -> record_version(opts, Enum.max(range))
+      :down -> record_version(opts, max(Enum.min(range) - 1, 0))
+    end
+  end
+
+  defp apply_step(:up, 1, prefix), do: up_v1(prefix)
+  defp apply_step(:down, 1, prefix), do: down_v1(prefix)
+  defp apply_step(:up, 2, prefix), do: Enum.each(up_v2_statements(prefix), &execute/1)
+  defp apply_step(:down, 2, prefix), do: Enum.each(down_v2_statements(prefix), &execute/1)
+  defp apply_step(:up, 3, prefix), do: Enum.each(up_v3_statements(prefix), &execute/1)
+  defp apply_step(:down, 3, prefix), do: Enum.each(down_v3_statements(prefix), &execute/1)
+  defp apply_step(:up, 4, prefix), do: Enum.each(up_v4_statements(prefix), &execute/1)
+  defp apply_step(:down, 4, prefix), do: Enum.each(down_v4_statements(prefix), &execute/1)
+  defp apply_step(:up, 5, prefix), do: Enum.each(up_v5_statements(prefix), &execute/1)
+  defp apply_step(:down, 5, prefix), do: Enum.each(down_v5_statements(prefix), &execute/1)
+  defp apply_step(:up, 6, prefix), do: Enum.each(up_v6_statements(prefix), &execute/1)
+  defp apply_step(:down, 6, prefix), do: Enum.each(down_v6_statements(prefix), &execute/1)
+
+  defp apply_step(direction, version, _prefix) do
+    raise ArgumentError,
+          "no #{direction} step defined for phoenix_kit_console schema version #{version}"
+  end
+
+  defp record_version(_opts, 0), do: :ok
+
+  defp record_version(%{prefix: prefix}, version) do
+    execute("COMMENT ON TABLE #{Helpers.qualify_table(@version_table, prefix)} IS '#{version}'")
+  end
+
+  defp with_defaults(opts, version) do
+    opts = Enum.into(opts, %{prefix: @default_prefix, version: version})
+    Helpers.validate_prefix!(opts.prefix)
+    Map.put(opts, :escaped_prefix, String.replace(opts.prefix, "'", "''"))
+  end
+
+  defp read_version(repo, escaped_prefix) do
+    table_exists_query = """
+    SELECT EXISTS (
+      SELECT FROM information_schema.tables
+      WHERE table_name = '#{@version_table}'
+      AND table_schema = '#{escaped_prefix}'
+    )
+    """
+
+    case repo.query(table_exists_query, [], log: false) do
+      {:ok, %{rows: [[true]]}} -> read_comment_version(repo, escaped_prefix)
+      _ -> 0
+    end
+  end
+
+  defp read_comment_version(repo, escaped_prefix) do
+    version_query = """
+    SELECT pg_catalog.obj_description(pg_class.oid, 'pg_class')
+    FROM pg_class
+    LEFT JOIN pg_namespace ON pg_namespace.oid = pg_class.relnamespace
+    WHERE pg_class.relname = '#{@version_table}'
+    AND pg_namespace.nspname = '#{escaped_prefix}'
+    """
+
+    case repo.query(version_query, [], log: false) do
+      {:ok, %{rows: [[version]]}} when is_binary(version) ->
+        case Integer.parse(version) do
+          {v, ""} -> v
+          _ -> 1
+        end
+
+      _ ->
+        1
+    end
+  end
+end

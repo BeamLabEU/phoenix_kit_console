@@ -1,0 +1,254 @@
+defmodule PhoenixKitConsole.CheckInsTest do
+  use PhoenixKitConsole.DataCase, async: false
+
+  import PhoenixKitConsole.ProtocolHelpers
+
+  alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
+  alias PhoenixKitConsole.Schemas.{Site, SiteLink}
+  alias PhoenixKitConsole.Sites
+  alias PhoenixKitConsole.Test.Endpoint
+
+  defp link(id), do: Repo.get!(SiteLink, id)
+  defp site(id), do: Repo.get!(Site, id)
+
+  defp age_last_check_in(link_id, seconds) do
+    at = DateTime.add(DateTime.utc_now(), -seconds) |> DateTime.truncate(:second)
+    Repo.update_all(from(l in SiteLink, where: l.uuid == ^link_id), set: [last_check_in_at: at])
+  end
+
+  test "the first check-in activates the link and the site, and stores only hashes" do
+    s = linked_site()
+    l = link(s.link_id)
+
+    assert l.status == "active"
+    assert l.activated_at
+    assert l.head_hash == Crypto.hash(s.token)
+    refute inspect(l) =~ s.token
+    assert site(s.site_id).status == "active"
+    assert site(s.site_id).phoenix_kit_version == "3.12.0"
+    assert Sites.state(Repo.preload(site(s.site_id), :links)) == :online
+  end
+
+  test "a lost activation reply: the same {\"\", next} again is acknowledged" do
+    s = linked_site()
+    assert {200, %{"status" => "ok", "ack" => true}} = check_in(s.link_id, s.keys, "", s.token)
+    assert link(s.link_id).status == "active"
+  end
+
+  test "normal rotation: presenting the head moves it on" do
+    s = linked_site()
+    n2 = token()
+
+    assert {200, %{"status" => "ok", "ack" => true, "next_delay" => 60}} =
+             check_in(s.link_id, s.keys, s.token, n2)
+
+    n3 = token()
+    assert {200, %{"status" => "ok"}} = check_in(s.link_id, s.keys, n2, n3)
+    assert link(s.link_id).head_hash == Crypto.hash(n3)
+  end
+
+  test "a lost reply: the same pair resent is acknowledged without rotating" do
+    s = linked_site()
+    n2 = token()
+    assert {200, %{"status" => "ok"}} = check_in(s.link_id, s.keys, s.token, n2)
+    assert {200, %{"status" => "ok"}} = check_in(s.link_id, s.keys, s.token, n2)
+    assert link(s.link_id).head_hash == Crypto.hash(n2)
+
+    # and the chain goes on from there
+    assert {200, %{"status" => "ok"}} = check_in(s.link_id, s.keys, n2, token())
+  end
+
+  test "two installations moving on from the same token: forked" do
+    s = linked_site()
+    assert {200, %{"status" => "ok"}} = check_in(s.link_id, s.keys, s.token, token())
+
+    # a copy made before that check-in proposes its own successor of the same token
+    assert {200, %{"status" => "forked", "next_delay" => 300}} =
+             check_in(s.link_id, s.keys, s.token, token())
+
+    assert link(s.link_id).status == "forked"
+    assert site(s.site_id).status == "forked"
+
+    # everyone is told, the original too
+    assert {200, %{"status" => "forked"}} = check_in(s.link_id, s.keys, token(), token())
+  end
+
+  test "an old token while the head checks in regularly: forked" do
+    s = linked_site()
+    n2 = token()
+    {200, _} = check_in(s.link_id, s.keys, s.token, n2)
+    {200, _} = check_in(s.link_id, s.keys, n2, token())
+
+    assert {200, %{"status" => "forked"}} = check_in(s.link_id, s.keys, s.token, token())
+  end
+
+  test "an old token while the head is quiet: quarantined; the owner accepts it" do
+    s = linked_site()
+    n2 = token()
+    {200, _} = check_in(s.link_id, s.keys, s.token, n2)
+    {200, _} = check_in(s.link_id, s.keys, n2, token())
+    age_last_check_in(s.link_id, 3600)
+
+    # a restore from a backup taken after the first check-in
+    restored_next = token()
+
+    assert {200, %{"status" => "quarantined"}} =
+             check_in(s.link_id, s.keys, s.token, restored_next)
+
+    assert link(s.link_id).status == "quarantined"
+
+    # not accepted yet: the resend stays quarantined
+    assert {200, %{"status" => "quarantined"}} =
+             check_in(s.link_id, s.keys, s.token, restored_next)
+
+    site =
+      Repo.preload(site(s.site_id), links: from(l in SiteLink, order_by: [desc: l.inserted_at]))
+
+    assert Sites.state(site) == :quarantined
+    assert :ok = Sites.accept_installation(site, s.user)
+
+    # the restored site resends its pair (it never got an ack) and is the head again
+    assert {200, %{"status" => "ok"}} = check_in(s.link_id, s.keys, s.token, restored_next)
+    assert link(s.link_id).status == "active"
+    assert {200, %{"status" => "ok"}} = check_in(s.link_id, s.keys, restored_next, token())
+  end
+
+  test "a member who is not owner can't accept or revoke" do
+    s = linked_site()
+    member = user_fixture()
+    {:ok, _} = PhoenixKitConsole.Orgs.add_member(s.org, member.email, "operator", s.user)
+    site = Repo.preload(site(s.site_id), :links)
+
+    assert {:error, :forbidden} = Sites.revoke(site, member)
+    assert {:error, :forbidden} = Sites.accept_installation(site, member)
+  end
+
+  test "a replayed request (same nonce) is refused" do
+    s = linked_site()
+    n2 = token()
+    assert {200, _} = check_in(s.link_id, s.keys, s.token, n2, nonce: "n-1")
+    assert {409, %{"reason" => "replay"}} = check_in(s.link_id, s.keys, s.token, n2, nonce: "n-1")
+  end
+
+  test "a bad signature, a stale timestamp and an unknown link are refused" do
+    s = linked_site()
+
+    assert {401, %{"reason" => "bad_signature"}} =
+             check_in(s.link_id, key_pair(), s.token, token())
+
+    assert {401, _} =
+             check_in(s.link_id, s.keys, s.token, token(), now: System.system_time(:second) - 600)
+
+    assert {404, %{"reason" => "unknown_link"}} =
+             check_in(Ecto.UUID.generate(), s.keys, s.token, token())
+
+    assert link(s.link_id).status == "active"
+  end
+
+  test "a revoked link is told so, with a structured reply" do
+    s = linked_site()
+    site = Repo.preload(site(s.site_id), :links)
+    assert :ok = Sites.revoke(site, s.user)
+
+    link_id = s.link_id
+
+    assert {200, %{"status" => "revoked", "link_id" => ^link_id}} =
+             check_in(s.link_id, s.keys, s.token, token())
+
+    assert site(s.site_id).status == "unlinked"
+    assert site(s.site_id).unlinked_at
+  end
+
+  test "a site that forgets its link tells the console, which keeps a tombstone" do
+    s = linked_site()
+
+    assert {200, %{"status" => "ok"}} =
+             signed_post("/console/api/v1/unlink", "unlink", %{"protocol_version" => 1}, s.keys,
+               link_id: s.link_id
+             )
+
+    assert link(s.link_id).status == "revoked"
+    assert site(s.site_id).status == "unlinked"
+  end
+
+  test "an unlink signed by another key is refused" do
+    s = linked_site()
+
+    assert {401, _} =
+             signed_post("/console/api/v1/unlink", "unlink", %{}, key_pair(), link_id: s.link_id)
+
+    assert link(s.link_id).status == "active"
+  end
+
+  test "a check-in before the link is pending-activated with a token is refused" do
+    user = user_fixture()
+    keys = key_pair()
+    {code, request, _org} = approved_code(user, keys)
+    {200, %{"link_id" => link_id}} = exchange(code, keys, request)
+
+    assert {422, %{"reason" => "not_active"}} = check_in(link_id, keys, token(), token())
+  end
+
+  test "a request a host's parsers already read (JSON content type) is refused, not misread" do
+    s = linked_site()
+
+    raw =
+      Jason.encode!(%{"presented" => s.token, "next" => token(), "protocol_version" => 1})
+
+    headers =
+      Envelope.sign_headers(
+        type: "check_in",
+        method: "POST",
+        url: "http://www.example.com/console/api/v1/check-in",
+        link_id: s.link_id,
+        public_key: s.keys.public,
+        private_key: s.keys.private,
+        body: raw
+      )
+      |> List.keyreplace("content-type", 0, {"content-type", "application/json"})
+
+    conn =
+      Enum.reduce(headers, Phoenix.ConnTest.build_conn(), fn {k, v}, c ->
+        Plug.Conn.put_req_header(c, k, v)
+      end)
+      |> Phoenix.ConnTest.dispatch(
+        Endpoint,
+        :post,
+        "/console/api/v1/check-in",
+        raw
+      )
+
+    assert conn.status in [400, 401]
+    assert link(s.link_id).status == "active"
+  end
+
+  test "capabilities are kept flat and clean; a NUL in them doesn't break the check-in" do
+    s = linked_site()
+
+    caps = %{
+      "items" => 1,
+      "kinds" => ["stat", %{"x" => 1}],
+      "note" => "a\u0000b",
+      "deep" => %{"x" => 1}
+    }
+
+    n2 = token()
+
+    assert {200, %{"status" => "ok"}} =
+             check_in(s.link_id, s.keys, s.token, n2, extra: %{"capabilities" => caps})
+
+    assert link(s.link_id).capabilities == %{"items" => 1, "kinds" => ["stat"], "note" => "ab"}
+  end
+
+  test "the wake-up only goes to the https port" do
+    assert {:error, :port} = PhoenixKitConsole.Egress.check("https://1.1.1.1:2222/console/wake")
+  end
+
+  test "used nonces past the clock window are cleaned up" do
+    s = linked_site()
+    old = NaiveDateTime.utc_now() |> NaiveDateTime.add(-600) |> NaiveDateTime.truncate(:second)
+    Repo.update_all("phoenix_kit_console_nonces", set: [inserted_at: old])
+    assert PhoenixKitConsole.Nonces.prune() >= 1
+    assert {200, _} = check_in(s.link_id, s.keys, s.token, token())
+  end
+end
