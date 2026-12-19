@@ -69,10 +69,16 @@ defmodule PhoenixKitConsole.MixProject do
   # mix hex.publish is unaffected.
   #
   # <APP>_FLOOR=1 resolves exactly the requirement's floor (`>= 3.5.0 and …`
-  # becomes `== 3.5.0`). mix.lock pins core at the floor so the suite proves
-  # the code against the oldest core it admits; a plain `mix deps.update --all`
-  # moves it off. Update with `PHOENIX_KIT_FLOOR=1 mix deps.update --all`
-  # instead (test/core_pin_conformance_test.exs fails on a lock off the floor).
+  # becomes `== 3.5.0`). mix.lock is to pin core at the floor so the suite
+  # proves the code against the oldest core it admits; a plain
+  # `mix deps.update --all` moves it off. Update with
+  # `PHOENIX_KIT_FLOOR=1 mix deps.update --all` instead
+  # (test/core_pin_conformance_test.exs fails on a lock off the floor).
+  #
+  # Until the first core release with the console's site side is on Hex, the
+  # suite only runs under PHOENIX_KIT_PATH and mix.lock carries no core entry;
+  # that test skips its lock check under PHOENIX_KIT_PATH and fails without it,
+  # which is the reminder to set the floor and re-pin before publishing.
   defp pk_dep(app, requirement, opts \\ []) do
     prefix = String.upcase(Atom.to_string(app))
 
@@ -108,6 +114,10 @@ defmodule PhoenixKitConsole.MixProject do
       # LiveView is needed for the admin page.
       {:phoenix_live_view, "~> 1.1"},
       {:websock_adapter, "~> 0.5"},
+      # The wake-up call is one hand-held Mint connection to an address the
+      # console checked (`PhoenixKitConsole.Live.post/3`). Core brings Mint too,
+      # but a module names what it calls directly.
+      {:mint, "~> 1.11"},
 
       # The module's own Gettext backend (PhoenixKitConsole.Gettext); its
       # catalogue ships in priv/gettext, which is why `priv` is in `files:`.

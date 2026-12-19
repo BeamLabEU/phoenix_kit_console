@@ -29,6 +29,11 @@ defmodule PhoenixKitConsole.Services do
           Logger.warning(
             "PhoenixKitConsole: service #{inspect(mod)} failed on #{event}: #{inspect(e.__struct__)}"
           )
+      catch
+        # A throw or an exit (a `GenServer.call` that timed out) must not fail the check-in
+        # that announced the event either.
+        kind, _reason ->
+          Logger.warning("PhoenixKitConsole: service #{inspect(mod)} failed on #{event}: #{kind}")
       end
     end
 

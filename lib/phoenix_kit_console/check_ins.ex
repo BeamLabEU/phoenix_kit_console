@@ -241,7 +241,8 @@ defmodule PhoenixKitConsole.CheckIns do
   end
 
   # Quarantined: remember the latest installation that came back, so the owner accepts the
-  # one checking in now. Its next check-in presents the `next` it sent here.
+  # one checking in now. A held site resends the same pair, so once accepted its next
+  # check-in presents the same token again (`:adopt` in `verdict/3`).
   defp apply_verdict(link, :quarantined, hp, hn, _body, ip) do
     # An installation presenting no token can't replace the remembered one.
     changes =
@@ -297,18 +298,37 @@ defmodule PhoenixKitConsole.CheckIns do
   defp capability(_), do: nil
 
   defp touch_site(link, status, body) do
+    site = if is_map(body["site"]), do: body["site"], else: %{}
+
     version =
-      case body["site"] do
+      case site do
         %{"phoenix_kit_version" => v} when is_binary(v) -> Snapshots.clean(v, 40)
         _ -> nil
       end
 
-    repo().update_all(from(s in Site, where: s.uuid == ^link.site_uuid),
-      set: [status: status, last_seen_at: now(), phoenix_kit_version: version, updated_at: now()]
-    )
+    set = [status: status, last_seen_at: now(), phoenix_kit_version: version, updated_at: now()]
+
+    # The site's name is its project title as it is now: renamed there, renamed here. A
+    # site that sends none (or a blank one) keeps the name it was linked with.
+    set =
+      case site_name(site["name"]) do
+        nil -> set
+        name -> Keyword.put(set, :name, name)
+      end
+
+    repo().update_all(from(s in Site, where: s.uuid == ^link.site_uuid), set: set)
 
     link
   end
+
+  defp site_name(name) when is_binary(name) do
+    case name |> Snapshots.clean(200) |> to_string() |> String.trim() do
+      "" -> nil
+      name -> name
+    end
+  end
+
+  defp site_name(_name), do: nil
 
   defp set_site_status(link, status) do
     repo().update_all(from(s in Site, where: s.uuid == ^link.site_uuid),

@@ -80,7 +80,13 @@ defmodule PhoenixKitConsole.Web.TeamLive do
     end
   end
 
+  # A check-in or a live value changes nothing shown here, and a site that streams sends one
+  # a second to every open page of its organisation: only the other events re-read the team.
   @impl true
+  def handle_info({:phoenix_kit_console, event, _payload}, socket)
+      when event in [:site_live, :site_checked_in],
+      do: {:noreply, socket}
+
   def handle_info({:phoenix_kit_console, _event, _payload}, socket), do: {:noreply, load(socket)}
   def handle_info(_msg, socket), do: {:noreply, socket}
 
@@ -423,7 +429,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
         <.form_section :if={@can_manage} title={gettext("Invite someone")} icon="hero-user-plus">
           <form id="console-add-member-form" phx-submit="add_member" class="space-y-4">
             <div :if={@can_search}>
-              <span class="label-text mb-1 block text-sm">{gettext("Person")}</span>
+              <span class="fieldset-legend mb-1 block text-sm">{gettext("Person")}</span>
               <input type="hidden" name="user" value={@add_user && @add_user.uuid} />
               <.search_picker
                 id="add-member-person"
@@ -444,13 +450,13 @@ defmodule PhoenixKitConsole.Web.TeamLive do
               />
             </div>
             <label :if={!@can_search} class="block">
-              <span class="label-text mb-1 block text-sm">{gettext("Email")}</span>
+              <span class="fieldset-legend mb-1 block text-sm">{gettext("Email")}</span>
               <input
                 type="email"
                 name="email"
                 required
                 placeholder={gettext("name@example.com")}
-                class="input input-bordered input-sm w-full"
+                class="input input-sm w-full"
               />
               <span class="mt-1 block text-xs text-base-content/60">
                 {gettext("If they have an account here, they get a notification. They join when they next open the console.")}
@@ -458,7 +464,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
             </label>
 
             <fieldset>
-              <legend class="label-text mb-2 text-sm">{gettext("Access level")}</legend>
+              <legend class="fieldset-legend mb-2 text-sm">{gettext("Access level")}</legend>
               <div
                 class={[
                   "grid gap-2",

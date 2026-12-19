@@ -50,6 +50,40 @@ defmodule PhoenixKitConsole.LinkingTest do
       assert {:error, :invalid_key} =
                Linking.validate_request(site_params(keys, %{"public_key" => "abc"}))
     end
+
+    test "a name longer than the column, or with a NUL in it, is cut and cleaned, not a crash" do
+      keys = key_pair()
+      user = user_fixture()
+      org = PhoenixKitConsole.Orgs.ensure_personal_org(user)
+
+      # 150 letters, each with a combining accent: 150 graphemes, 300 code points.
+      # varchar(200) counts code points.
+      name = String.duplicate("e\u0301", 150) <> "\u0000"
+
+      assert {:ok, req} = Linking.validate_request(site_params(keys, %{"name" => name}))
+      assert req.name |> String.codepoints() |> length() == 200
+      refute req.name =~ <<0>>
+      assert {:ok, _url} = Linking.approve(req, org, user)
+    end
+
+    test "an address or return address with a control character is refused" do
+      keys = key_pair()
+
+      assert {:error, :invalid_site_url} =
+               Linking.validate_request(
+                 site_params(keys, %{"site_url" => "https://shop.example/\u0000"})
+               )
+
+      assert {:error, :invalid_callback} =
+               Linking.validate_request(
+                 site_params(keys, %{"callback" => "https://shop.example/cb?x=\u0000"})
+               )
+
+      assert {:error, :invalid_callback} =
+               Linking.validate_request(
+                 site_params(keys, %{"callback" => "https://shop.example/cb\nx"})
+               )
+    end
   end
 
   describe "exchange" do

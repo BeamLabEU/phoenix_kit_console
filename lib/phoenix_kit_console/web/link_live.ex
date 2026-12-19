@@ -169,18 +169,18 @@ defmodule PhoenixKitConsole.Web.LinkLive do
             phx-change="pick_org"
             class="flex flex-col gap-3"
           >
-            <label class="form-control">
-              <span class="label-text mb-1">{gettext("Organisation")}</span>
-              <select name="org_uuid" class="select select-bordered w-full">
+            <label class="fieldset">
+              <span class="fieldset-legend mb-1">{gettext("Organisation")}</span>
+              <select name="org_uuid" class="select w-full">
                 <option :for={org <- @orgs} value={org.uuid}>{org.name}</option>
                 <option value="new" selected={@new_org? or @orgs == []}>
                   {gettext("New organisation…")}
                 </option>
               </select>
             </label>
-            <label :if={@new_org? or @orgs == []} class="form-control" id="link-new-org">
-              <span class="label-text mb-1">{gettext("Name of the new organisation")}</span>
-              <input type="text" name="new_org_name" class="input input-bordered w-full" />
+            <label :if={@new_org? or @orgs == []} class="fieldset" id="link-new-org">
+              <span class="fieldset-legend mb-1">{gettext("Name of the new organisation")}</span>
+              <input type="text" name="new_org_name" class="input w-full" />
               <span class="text-xs text-base-content/60 mt-1">
                 {gettext("A separate group of sites with its own team, such as one for a client.")}
               </span>
