@@ -14,36 +14,13 @@ defmodule PhoenixKitConsole.Web.Context do
   import Phoenix.Component, only: [assign: 2, assign: 3]
 
   alias PhoenixKit.Utils.Routes
-  alias PhoenixKitConsole.{Authz, Events, Orgs, Sites}
+  alias PhoenixKitConsole.{Authz, Events, Sites}
 
   @doc "The signed-in person, or nil."
   def current_user(socket) do
     case socket.assigns[:phoenix_kit_current_scope] do
       %{user: %{uuid: _} = user} -> user
       _ -> socket.assigns[:phoenix_kit_current_user]
-    end
-  end
-
-  @doc """
-  Assigns `user`, `orgs`, `org` (picked by `params["org"]`, else the first) and `role`,
-  and follows the organisation's events. The first visit makes the personal organisation.
-  """
-  def assign_org(socket, params) do
-    user = socket.assigns[:user] || current_user(socket)
-
-    if user do
-      Orgs.ensure_personal_org(user)
-      orgs = Orgs.list_for_user(user)
-
-      {org, role} =
-        Enum.find(orgs, List.first(orgs), fn {o, _} -> o.uuid == params["org"] end) ||
-          {nil, nil}
-
-      socket
-      |> assign(user: user, orgs: orgs, org: org, role: role)
-      |> subscribe(org)
-    else
-      assign(socket, user: nil, orgs: [], org: nil, role: nil)
     end
   end
 

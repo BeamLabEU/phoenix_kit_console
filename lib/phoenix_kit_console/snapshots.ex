@@ -99,6 +99,20 @@ defmodule PhoenixKitConsole.Snapshots do
       )
     )
 
+    # A value kept as operational stays so only while the manifest says so: one withdrawn,
+    # or now marked business, is hidden from a level that sees operations only at once, not
+    # when its snapshot expires. (Never the other way: a value collected as business turns
+    # operational with the next one the site sends.)
+    ops = ops_keys(entries)
+
+    repo().update_all(
+      from(s in Snapshot,
+        where: s.site_uuid == ^link.site_uuid and s.sensitivity == "ops",
+        where: s.item_key not in ^ops
+      ),
+      set: [sensitivity: "business"]
+    )
+
     link
     |> Ecto.Changeset.change(manifest: entries, manifest_hash: clean(hash, 64))
     |> repo().update!()

@@ -3,12 +3,16 @@ defmodule PhoenixKitConsole.Nonces do
   Single use of a signed request's nonce, across nodes: one insert into
   `phoenix_kit_console_nonces` that conflicts on `(link_key, nonce)`. The envelope's
   timestamp window (±60 s) bounds how long a nonce must be remembered; `prune/0` deletes
-  those older than twice the window.
+  those older than twice the window plus #{div(300, 60)} minutes.
   """
 
   import Ecto.Query
 
   alias PhoenixKit.ConsoleAgent.Envelope
+
+  # A nonce is stamped with the claiming node's clock and pruned by another's: the margin
+  # keeps a replay window from opening when the console's nodes disagree by a few minutes.
+  @clock_margin 300
 
   @doc "`:ok` the first time `nonce` is seen for `link_key`, `{:error, :replay}` after."
   @spec claim(String.t(), String.t()) :: :ok | {:error, :replay}
@@ -28,10 +32,10 @@ defmodule PhoenixKitConsole.Nonces do
     end
   end
 
-  @doc "Deletes nonces older than twice the clock window."
+  @doc "Deletes nonces older than twice the clock window plus a margin for node clocks."
   @spec prune() :: non_neg_integer()
   def prune do
-    cutoff = NaiveDateTime.add(now(), -2 * Envelope.skew_seconds())
+    cutoff = NaiveDateTime.add(now(), -(2 * Envelope.skew_seconds() + @clock_margin))
 
     {count, _} =
       repo().delete_all(

@@ -6,6 +6,7 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
   alias PhoenixKitConsole.Orgs
   alias PhoenixKitConsole.Schemas.{Membership, Org}
   alias PhoenixKitConsole.Test.Repo
+  alias PhoenixKitConsole.Web.{SiteLive, TeamLive}
 
   defp sign_in(conn, user),
     do: put_test_scope(conn, fake_scope(user_uuid: user.uuid, email: user.email))
@@ -130,6 +131,38 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       {:ok, view, _} = live(sign_in(conn, viewer), "/admin/console/sites/#{s.site_id}/team")
       :ok = Orgs.remove_member(s.org, member.uuid, s.user)
       assert_redirect(view, "/admin/console")
+    end
+
+    test "a late event after access is lost does nothing, and malformed input is ignored" do
+      lost = %Phoenix.LiveView.Socket{assigns: %{__changed__: %{}, org: nil, site: nil}}
+
+      for {event, params} <- [
+            {"add_member", %{"email" => "a@b.c"}},
+            {"remove_member", %{"membership" => Ecto.UUID.generate()}},
+            {"member_search", %{"q" => "a"}}
+          ] do
+        assert {:noreply, ^lost} =
+                 TeamLive.handle_event(event, params, lost)
+      end
+
+      for event <- ["revoke", "accept"] do
+        assert {:noreply, ^lost} = SiteLive.handle_event(event, %{}, lost)
+      end
+
+      # A crafted client sends a map where text belongs: no crash, nothing staged.
+      open = %Phoenix.LiveView.Socket{
+        assigns: %{__changed__: %{}, org: %Org{}, can_search: true}
+      }
+
+      assert {:noreply, ^open} =
+               TeamLive.handle_event("member_search", %{"q" => %{}}, open)
+
+      assert {:noreply, ^open} =
+               TeamLive.handle_event(
+                 "member_pick",
+                 %{"uuid" => %{}, "label" => "x"},
+                 open
+               )
     end
 
     test "an owner adds a member; a member sees but can't manage", %{conn: conn} do

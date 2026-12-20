@@ -78,9 +78,13 @@ defmodule PhoenixKitConsole.Web.TeamLive do
   def handle_info({:phoenix_kit_console, _event, _payload}, socket), do: {:noreply, load(socket)}
   def handle_info(_msg, socket), do: {:noreply, socket}
 
+  # Access lost (the page is on its way back to the console): nothing to act on. Every
+  # change is checked again in `Orgs` anyway; this only keeps a late event from crashing.
   @impl true
-  def handle_event("member_search", %{"q" => q} = params, socket) do
-    rows = if socket.assigns.can_search, do: search_rows(to_string(q), socket), else: []
+  def handle_event(_event, _params, %{assigns: %{org: nil}} = socket), do: {:noreply, socket}
+
+  def handle_event("member_search", %{"q" => q} = params, socket) when is_binary(q) do
+    rows = if socket.assigns.can_search, do: search_rows(q, socket), else: []
 
     {:noreply,
      push_event(socket, "member_results", %{
@@ -91,7 +95,8 @@ defmodule PhoenixKitConsole.Web.TeamLive do
      })}
   end
 
-  def handle_event("member_pick", %{"uuid" => uuid, "label" => label} = params, socket) do
+  def handle_event("member_pick", %{"uuid" => uuid, "label" => label} = params, socket)
+      when is_binary(uuid) and is_binary(label) do
     {:noreply,
      socket
      |> push_event("member_staged", %{id: params["id"]})

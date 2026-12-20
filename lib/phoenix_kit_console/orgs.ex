@@ -125,7 +125,12 @@ defmodule PhoenixKitConsole.Orgs do
     end
   end
 
-  @doc "The members of an organisation: `[%{membership, email, user}]`, owners first."
+  @doc """
+  The members of an organisation: `[%{membership, email, user}]`, owners first.
+
+  Checks no right: for a caller that reached `org_uuid` through the person's own
+  memberships (`Sites.get_for_user/2`, `list_for_user/1`), as every page does.
+  """
   @spec members(String.t()) :: [map()]
   def members(org_uuid) do
     from(m in Membership,
@@ -150,11 +155,22 @@ defmodule PhoenixKitConsole.Orgs do
   @spec add_member(Org.t(), String.t(), String.t(), map()) ::
           {:ok, Membership.t()} | {:error, term()}
   def add_member(%Org{} = org, email, role, actor) do
+    with {:ok, membership} <- locked(org, fn -> insert_member(org, email, role, actor) end) do
+      Events.broadcast(:members_changed, %{org_uuid: org.uuid})
+      TeamNotices.added(org, membership.user_uuid, membership.role, actor)
+      {:ok, membership}
+    end
+  end
+
+  # Under the organisation's lock, like every other team change. An existing member is
+  # answered before the insert: a unique violation would abort the whole transaction.
+  defp insert_member(org, email, role, actor) do
     with :ok <- authorize(actor, :manage_members, org),
          :ok <- level_allowed(org, role),
          %{uuid: user_uuid} <-
            Auth.get_user_by_email(String.trim(email || "")) ||
              {:error, :no_such_user},
+         false <- member?(org.uuid, user_uuid),
          {:ok, membership} <-
            %Membership{}
            |> Membership.changeset(%{
@@ -164,10 +180,11 @@ defmodule PhoenixKitConsole.Orgs do
              invited_by_uuid: actor.uuid
            })
            |> repo().insert() do
-      Events.broadcast(:members_changed, %{org_uuid: org.uuid})
-      TeamNotices.added(org, user_uuid, membership.role, actor)
       {:ok, membership}
     else
+      true ->
+        {:error, :already_member}
+
       {:error, %Ecto.Changeset{} = cs} ->
         if Keyword.has_key?(cs.errors, :org_uuid),
           do: {:error, :already_member},
@@ -260,7 +277,9 @@ defmodule PhoenixKitConsole.Orgs do
     )
   end
 
-  @doc "An organisation's open invitations, oldest first."
+  @doc """
+  An organisation's open invitations, oldest first. Checks no right, like `members/1`.
+  """
   @spec invites(String.t()) :: [Invite.t()]
   def invites(org_uuid) do
     repo().all(from(i in Invite, where: i.org_uuid == ^org_uuid, order_by: [asc: i.inserted_at]))
@@ -484,13 +503,21 @@ defmodule PhoenixKitConsole.Orgs do
 
   defp notify(other, _org, _tell), do: other
 
-  # Membership changes of one organisation run one at a time, so two owners demoting each
-  # other at once can't leave it without an owner.
-  defp locked(org, fun) do
+  defp locked(org, fun), do: with_lock(org.uuid, fun)
+
+  @doc """
+  Runs `fun` in a transaction holding the organisation's row lock, and returns what it
+  returns. Membership changes of one organisation run one at a time under it (so two
+  owners demoting each other at once can't leave it without an owner), and so does
+  anything that checks a member's right and then acts on it (`Sites.revoke/2`): a role
+  changed meanwhile is seen.
+  """
+  @spec with_lock(String.t(), (-> result)) :: result when result: term()
+  def with_lock(org_uuid, fun) do
     {:ok, result} =
       repo().transaction(fn ->
         repo().one!(
-          from(o in Org, where: o.uuid == ^org.uuid, lock: "FOR UPDATE", select: o.uuid)
+          from(o in Org, where: o.uuid == ^org_uuid, lock: "FOR UPDATE", select: o.uuid)
         )
 
         fun.()

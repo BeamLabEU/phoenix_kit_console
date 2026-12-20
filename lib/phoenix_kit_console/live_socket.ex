@@ -17,7 +17,7 @@ defmodule PhoenixKitConsole.LiveSocket do
     most one frame a second of any kind (others are dropped before they are parsed); the
     organisation's open pages are told.
     Anything else is ignored.
-  * `{:query, id, pid, key, params}` (from `Live.query/3`, over PubSub) is sent on to the
+  * `{:query, id, pid, key, params}` (from `Live.query/4`, over PubSub) is sent on to the
     site as `{"type":"query",…}`; its `{"type":"answer","id":id,…}` goes back to `pid` as
     `{:phoenix_kit_console_answer, id, result}`. Only answers to a question asked here are
     read (and before the one-frame-a-second limit, which they don't count against, though at
@@ -41,7 +41,7 @@ defmodule PhoenixKitConsole.LiveSocket do
 
   @impl true
   def init(%{link_uuid: uuid, fence: fence}) do
-    with %SiteLink{status: "active"} = link <- repo().get(SiteLink, uuid),
+    with {:ok, link} <- active(repo().get(SiteLink, uuid)),
          :ok <- Live.connected(link, fence) do
       Manager.subscribe(Live.link_topic(uuid))
       Manager.broadcast(Live.link_topic(uuid), {:live_taken, fence, self()})
@@ -61,9 +61,14 @@ defmodule PhoenixKitConsole.LiveSocket do
          answer_budget: @answer_budget
        }}
     else
-      _ -> {:stop, :normal, {4001, "superseded"}, %{link_uuid: uuid, fence: fence}}
+      # Revoked, forked or gone: the same answer `current_link/2` gives later on.
+      :inactive -> {:stop, :normal, {4003, "link not active"}, %{link_uuid: uuid, fence: fence}}
+      :stale -> {:stop, :normal, {4001, "superseded"}, %{link_uuid: uuid, fence: fence}}
     end
   end
+
+  defp active(%SiteLink{status: "active"} = link), do: {:ok, link}
+  defp active(_link), do: :inactive
 
   @impl true
   def handle_in({raw, [opcode: :text]}, %{pending: pending, answer_budget: budget} = state)

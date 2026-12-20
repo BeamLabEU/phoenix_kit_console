@@ -67,9 +67,9 @@ defmodule PhoenixKitConsole.LiveTest do
     )
   end
 
-  describe "want/1 and wake-up calls" do
+  describe "want/2 and wake-up calls" do
     test "opening a site page wants it live and sends one signed wake", ctx do
-      assert Live.want(site_row(ctx)) == :connecting
+      assert Live.want(site_row(ctx), ctx.site.user) == :connecting
       assert Live.wanted?(site_row(ctx))
 
       assert_receive {:wake, conn, body}
@@ -84,14 +84,14 @@ defmodule PhoenixKitConsole.LiveTest do
       assert link_id == ctx.site.link_id
 
       # A second page within 10 s sends none.
-      Live.want(site_row(ctx))
+      Live.want(site_row(ctx), ctx.site.user)
       refute_receive {:wake, _, _}
     end
 
     test "a wake no socket followed counts; three such and the console stops", ctx do
       for _ <- 1..3 do
         shift_wake(ctx, -20)
-        Live.want(site_row(ctx))
+        Live.want(site_row(ctx), ctx.site.user)
       end
 
       assert link(ctx).wake_failures == 3
@@ -100,17 +100,17 @@ defmodule PhoenixKitConsole.LiveTest do
 
       flush()
       shift_wake(ctx, -20)
-      Live.want(site_row(ctx))
+      Live.want(site_row(ctx), ctx.site.user)
       refute_receive {:wake, _, _}
 
       # An hour on, it tries again.
       shift_wake(ctx, -3_700)
-      Live.want(site_row(ctx))
+      Live.want(site_row(ctx), ctx.site.user)
       assert_receive {:wake, _, _}
     end
 
     test "a socket arriving after a wake marks wakes as working", ctx do
-      Live.want(site_row(ctx))
+      Live.want(site_row(ctx), ctx.site.user)
       assert :ok = Live.connected(link(ctx), 1)
 
       link = link(ctx)
@@ -121,7 +121,7 @@ defmodule PhoenixKitConsole.LiveTest do
       # While a socket is connected, no wake at all.
       flush()
       shift_wake(ctx, -60)
-      Live.want(site_row(ctx))
+      Live.want(site_row(ctx), ctx.site.user)
       refute_receive {:wake, _, _}
     end
 
@@ -131,6 +131,25 @@ defmodule PhoenixKitConsole.LiveTest do
       assert :ok = Live.connected(link(ctx), 6)
     end
 
+    test "a lower fence is taken once the last socket has gone quiet (a restored site)",
+         ctx do
+      assert :ok = Live.connected(link(ctx), 40)
+      # Still heard from: a lower fence is an older attempt.
+      assert :stale = Live.connected(link(ctx), 3)
+
+      quiet = DateTime.utc_now() |> DateTime.add(-60) |> DateTime.truncate(:second)
+
+      repo().update_all(from(l in SiteLink, where: l.uuid == ^ctx.site.link_id),
+        set: [live_seen_at: quiet]
+      )
+
+      assert :ok = Live.connected(link(ctx), 3)
+      assert link(ctx).live_fence == 3
+      # And it is the one to beat from now on.
+      assert :stale = Live.connected(link(ctx), 2)
+      assert :ok = Live.connected(link(ctx), 4)
+    end
+
     test "a connection cannot claim a link revoked during the upgrade", ctx do
       link = link(ctx)
       :ok = PhoenixKitConsole.Sites.unlink_site(link.site_uuid, :owner)
@@ -138,12 +157,49 @@ defmodule PhoenixKitConsole.LiveTest do
       refute Live.connected?(link(ctx))
     end
 
+    test "only a member extends the lease or wakes the site", ctx do
+      assert Live.want(site_row(ctx), user_fixture()) == :unavailable
+      assert Live.want(site_row(ctx), nil) == :unavailable
+      refute Live.wanted?(site_row(ctx))
+      refute_receive {:wake, _, _}
+    end
+
+    test "a report question needs the right to see that report", ctx do
+      viewer = user_fixture()
+
+      {:ok, _} =
+        PhoenixKitConsole.Orgs.add_member(ctx.site.org, viewer.email, "viewer", ctx.site.user)
+
+      repo().update_all(from(l in SiteLink, where: l.uuid == ^ctx.site.link_id),
+        set: [
+          manifest: [
+            %{"key" => "x.ops", "kind" => "report", "sensitivity" => "ops"},
+            %{"key" => "x.business", "kind" => "report"},
+            %{"key" => "x.stat", "kind" => "stat", "sensitivity" => "ops"}
+          ]
+        ]
+      )
+
+      site = site_row(ctx)
+
+      # Every level sees business data today; someone outside the team sees nothing.
+      assert {:ok, _} = Live.query(site, ctx.site.user, "x.business", %{})
+      assert {:ok, _} = Live.query(site, viewer, "x.ops", %{})
+      assert {:ok, _} = Live.query(site, viewer, "x.business", %{})
+      assert {:error, :forbidden} = Live.query(site, user_fixture(), "x.ops", %{})
+      assert {:error, :forbidden} = Live.query(site, user_fixture(), "x.business", %{})
+      assert {:error, :forbidden} = Live.query(site, nil, "x.ops", %{})
+      # Not a report the site declares: nothing to ask.
+      assert {:error, :unavailable} = Live.query(site, ctx.site.user, "x.stat", %{})
+      assert {:error, :unavailable} = Live.query(site, ctx.site.user, "x.gone", %{})
+    end
+
     test "a site too old for live view: no wake, state unavailable", ctx do
       repo().update_all(from(l in SiteLink, where: l.uuid == ^ctx.site.link_id),
         set: [capabilities: %{"items" => 1}]
       )
 
-      assert Live.want(site_row(ctx)) == :unavailable
+      assert Live.want(site_row(ctx), ctx.site.user) == :unavailable
       refute_receive {:wake, _, _}
     end
   end
@@ -216,7 +272,7 @@ defmodule PhoenixKitConsole.LiveTest do
 
   describe "check-in replies" do
     test "go_live while someone looks and no socket is connected", ctx do
-      Live.want(site_row(ctx))
+      Live.want(site_row(ctx), ctx.site.user)
       next = token()
 
       {200, reply} = check_in(ctx.site.link_id, ctx.site.keys, ctx.token, next, extra: @caps)
@@ -234,7 +290,7 @@ defmodule PhoenixKitConsole.LiveTest do
       )
 
       assert Live.live_state(site_row(ctx)) == :unreachable
-      Live.want(site_row(ctx))
+      Live.want(site_row(ctx), ctx.site.user)
       refute_receive {:wake, _, _}
 
       {200, reply} = check_in(ctx.site.link_id, ctx.site.keys, ctx.token, token(), extra: @caps)
@@ -324,7 +380,7 @@ defmodule PhoenixKitConsole.LiveTest do
       state = open(ctx, 1)
       assert {:ok, ^state} = LiveSocket.handle_info(:tick, state)
 
-      Live.want(site_row(ctx))
+      Live.want(site_row(ctx), ctx.site.user)
       assert {:push, {:text, json}, state} = LiveSocket.handle_info(:tick, state)
       assert %{"type" => "stream", "ttl" => 120} = Jason.decode!(json)
 
@@ -378,6 +434,13 @@ defmodule PhoenixKitConsole.LiveTest do
       assert :stale = Live.connected(link(ctx), 1)
 
       assert {:stop, :normal, {4001, _}, _} =
+               LiveSocket.init(%{link_uuid: ctx.site.link_id, fence: 1})
+    end
+
+    test "a link that isn't active is refused as such, not as superseded", ctx do
+      :ok = PhoenixKitConsole.Sites.unlink_site(ctx.site.site_id, :owner)
+
+      assert {:stop, :normal, {4003, "link not active"}, _} =
                LiveSocket.init(%{link_uuid: ctx.site.link_id, fence: 1})
     end
 

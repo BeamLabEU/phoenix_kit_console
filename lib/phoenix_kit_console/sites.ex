@@ -9,7 +9,7 @@ defmodule PhoenixKitConsole.Sites do
 
   import Ecto.Query
 
-  alias PhoenixKitConsole.{Authz, CheckIns, Events}
+  alias PhoenixKitConsole.{Authz, CheckIns, Events, Orgs}
   alias PhoenixKitConsole.Schemas.{Site, SiteLink}
 
   @doc "Number of sites in the organisation, excluding unlinked sites."
@@ -21,9 +21,19 @@ defmodule PhoenixKitConsole.Sites do
     )
   end
 
-  defp newest_links, do: from(l in SiteLink, order_by: [desc: l.inserted_at, desc: l.uuid])
+  # Only the newest link of each site: it is the one that speaks for it (`current_link/1`),
+  # and a site's older links (revoked, or replaced on key rotation) would otherwise be loaded
+  # on every list, tick and sidebar render. `distinct` is `DISTINCT ON (site_uuid)`; Ecto puts
+  # `site_uuid` first in the ordering.
+  defp newest_links do
+    from(l in SiteLink, distinct: l.site_uuid, order_by: [desc: l.inserted_at, desc: l.uuid])
+  end
 
-  @doc "The sites of an organisation with their current link, newest first."
+  @doc """
+  The sites of an organisation with their current link, newest first. Checks no right: for
+  a caller that already holds the organisation through someone's membership (team
+  notices); a page lists through `list_for_user/2`.
+  """
   @spec list_sites(String.t()) :: [Site.t()]
   def list_sites(org_uuid) do
     from(s in Site,
@@ -113,23 +123,6 @@ defmodule PhoenixKitConsole.Sites do
 
   defp short_url(_), do: nil
 
-  @doc "A site of an organisation, with its links, or nil."
-  @spec get_site(String.t(), String.t()) :: Site.t() | nil
-  def get_site(org_uuid, uuid) do
-    with {:ok, uuid} <- Ecto.UUID.cast(uuid),
-         %Site{} = site <-
-           repo().one(
-             from(s in Site,
-               where: s.uuid == ^uuid and s.org_uuid == ^org_uuid,
-               preload: [links: ^newest_links()]
-             )
-           ) do
-      site
-    else
-      _ -> nil
-    end
-  end
-
   @doc "The link that speaks for a site now: the newest one."
   @spec current_link(Site.t()) :: SiteLink.t() | nil
   def current_link(%Site{links: links}) when is_list(links), do: List.first(links)
@@ -161,11 +154,17 @@ defmodule PhoenixKitConsole.Sites do
   @doc "Revokes a site's current link (owner). The site's next check-in is told so."
   @spec revoke(Site.t(), map()) :: :ok | {:error, atom()}
   def revoke(%Site{} = site, actor) do
-    if Authz.can?(actor, :manage_sites, site) do
-      unlink_site(site.uuid, :owner)
-      :ok
-    else
-      {:error, :forbidden}
+    # The right is checked under the organisation's lock, which every team change takes: an
+    # owner demoted a moment ago can't finish a revoke they had started.
+    result =
+      Orgs.with_lock(site.org_uuid, fn ->
+        if Authz.can?(actor, :manage_sites, site),
+          do: {:ok, revoke_links(site.uuid)},
+          else: {:error, :forbidden}
+      end)
+
+    with {:ok, unlinked} <- result do
+      announce_unlinked(unlinked, :owner)
     end
   end
 
@@ -175,25 +174,44 @@ defmodule PhoenixKitConsole.Sites do
   """
   @spec accept_installation(Site.t(), map()) :: :ok | {:error, atom()}
   def accept_installation(%Site{} = site, actor) do
-    with true <- Authz.can?(actor, :manage_sites, site) || {:error, :forbidden},
-         %SiteLink{status: "quarantined", candidate_presented_hash: candidate} = link
-         when is_binary(candidate) <- current_link(site) || {:error, :not_quarantined} do
-      {count, _} =
-        repo().update_all(
-          from(l in SiteLink,
-            where: l.uuid == ^link.uuid and l.status == "quarantined",
-            where: l.candidate_presented_hash == ^candidate
-          ),
-          set: [accepted_presented_hash: candidate, updated_at: now()]
-        )
-
-      if count == 1, do: :ok, else: {:error, :changed}
-    else
-      %SiteLink{} -> {:error, :not_quarantined}
-      {:error, reason} -> {:error, reason}
-      _ -> {:error, :not_quarantined}
-    end
+    Orgs.with_lock(site.org_uuid, fn ->
+      with true <- Authz.can?(actor, :manage_sites, site) || {:error, :forbidden},
+           %SiteLink{status: "quarantined"} = link <-
+             current_link(site) || {:error, :not_quarantined},
+           {:ok, query, accepted} <- candidate(link),
+           {1, _} <-
+             repo().update_all(query, set: [accepted_presented_hash: accepted, updated_at: now()]) do
+        :ok
+      else
+        {0, _} -> {:error, :changed}
+        %SiteLink{} -> {:error, :not_quarantined}
+        {:error, reason} -> {:error, reason}
+      end
+    end)
   end
+
+  # The installation the page showed, still the one held: matched on what it presented, or,
+  # for one restored from before its first acknowledged check-in (it presents no token), on
+  # its next token. Either way the update finds nothing if another came back meanwhile.
+  defp candidate(%SiteLink{candidate_presented_hash: presented} = link)
+       when is_binary(presented) do
+    {:ok,
+     from(l in SiteLink,
+       where: l.uuid == ^link.uuid and l.status == "quarantined",
+       where: l.candidate_presented_hash == ^presented
+     ), presented}
+  end
+
+  defp candidate(%SiteLink{candidate_presented_hash: nil, candidate_next_hash: next} = link)
+       when is_binary(next) do
+    {:ok,
+     from(l in SiteLink,
+       where: l.uuid == ^link.uuid and l.status == "quarantined",
+       where: is_nil(l.candidate_presented_hash) and l.candidate_next_hash == ^next
+     ), SiteLink.no_token()}
+  end
+
+  defp candidate(_link), do: {:error, :not_quarantined}
 
   @doc """
   Revokes every link of a site and marks it unlinked (a tombstone). `by` is `:owner` or
@@ -201,30 +219,35 @@ defmodule PhoenixKitConsole.Sites do
   """
   @spec unlink_site(String.t(), :owner | :site) :: :ok
   def unlink_site(site_uuid, by) do
-    {:ok, site} =
-      repo().transaction(fn ->
-        repo().update_all(
-          from(l in SiteLink, where: l.site_uuid == ^site_uuid and l.status != "revoked"),
-          set: [status: "revoked", revoked_at: now(), updated_at: now()]
-        )
+    {:ok, site} = repo().transaction(fn -> revoke_links(site_uuid) end)
+    announce_unlinked(site, by)
+  end
 
-        repo().update_all(from(s in Site, where: s.uuid == ^site_uuid),
-          set: [status: "unlinked", unlinked_at: now(), updated_at: now()]
-        )
+  # Inside a transaction; the events go out only after it commits (`announce_unlinked/2`),
+  # so a page that reloads on them sees the site unlinked.
+  defp revoke_links(site_uuid) do
+    repo().update_all(
+      from(l in SiteLink, where: l.site_uuid == ^site_uuid and l.status != "revoked"),
+      set: [status: "revoked", revoked_at: now(), updated_at: now()]
+    )
 
-        # Unlinked: what the site shared goes at once (the plan's 30-day ceiling is met
-        # trivially); the site row stays as a tombstone.
-        PhoenixKitConsole.Snapshots.delete_for_site(site_uuid)
+    repo().update_all(from(s in Site, where: s.uuid == ^site_uuid),
+      set: [status: "unlinked", unlinked_at: now(), updated_at: now()]
+    )
 
-        repo().get(Site, site_uuid)
-      end)
+    # Unlinked: what the site shared goes at once (the plan's 30-day ceiling is met
+    # trivially); the site row stays as a tombstone.
+    PhoenixKitConsole.Snapshots.delete_for_site(site_uuid)
 
-    if site do
-      payload = %{org_uuid: site.org_uuid, site_uuid: site.uuid, by: by}
-      Events.broadcast(:link_revoked, payload)
-      Events.broadcast(:site_unlinked, payload)
-    end
+    repo().get(Site, site_uuid)
+  end
 
+  defp announce_unlinked(nil, _by), do: :ok
+
+  defp announce_unlinked(%Site{} = site, by) do
+    payload = %{org_uuid: site.org_uuid, site_uuid: site.uuid, by: by}
+    Events.broadcast(:link_revoked, payload)
+    Events.broadcast(:site_unlinked, payload)
     :ok
   end
 

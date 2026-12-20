@@ -153,13 +153,75 @@ defmodule PhoenixKitConsole.SnapshotsTest do
         })
       )
 
-    site = Sites.get_site(s.org.uuid, s.site_id)
+    %{site: site} = Sites.get_for_user(s.user, s.site_id)
     link = Sites.current_link(site)
 
     assert ["core.failed_jobs", "core.users", "x.unknown"] =
              site |> Items.for_site(link, business: true) |> Enum.map(& &1.key)
 
     assert ["core.failed_jobs"] = site |> Items.for_site(link) |> Enum.map(& &1.key)
+  end
+
+  test "an item no longer declared operational is hidden from members at once" do
+    s = linked_site()
+    n2 = token()
+
+    {200, _} =
+      check_in(
+        s.link_id,
+        s.keys,
+        s.token,
+        n2,
+        with_manifest(%{"core.failed_jobs" => stat(1, "error")})
+      )
+
+    assert Repo.get!(Site, s.site_id).ops_attention == "error"
+
+    # The site withdraws the item from its manifest and sends no tombstone: the kept value
+    # stays until it expires, but only as business.
+    rest = Enum.reject(@manifest, &(&1["key"] == "core.failed_jobs"))
+
+    {200, _} =
+      check_in(s.link_id, s.keys, n2, token(),
+        extra: %{"manifest" => rest, "manifest_hash" => "mh2"}
+      )
+
+    %{site: site} = Sites.get_for_user(s.user, s.site_id)
+    link = Sites.current_link(site)
+
+    assert Items.for_site(site, link) == []
+
+    assert [%{key: "core.failed_jobs", sensitivity: "business"}] =
+             Items.for_site(site, link, business: true)
+
+    assert [%Snapshot{sensitivity: "business"}] = Snapshots.for_site(s.site_id)
+    assert %{attention: "error", ops_attention: nil} = Repo.get!(Site, s.site_id)
+
+    # Even a value still stamped operational shows as business without its manifest entry.
+    Repo.update_all(Snapshot, set: [sensitivity: "ops"])
+    assert Items.for_site(site, link) == []
+  end
+
+  test "a site's lists load only its newest link" do
+    s = linked_site()
+    older = Repo.get!(SiteLink, s.link_id)
+    at = DateTime.utc_now() |> DateTime.add(-3600) |> DateTime.truncate(:second)
+    Repo.update_all(from(l in SiteLink, where: l.uuid == ^older.uuid), set: [inserted_at: at])
+
+    # A second link of the same site (as a key rotation would add), newer than the first.
+    newer =
+      Repo.insert!(%SiteLink{
+        site_uuid: older.site_uuid,
+        public_key: older.public_key,
+        key_id: "rotated",
+        bound_url: older.bound_url,
+        status: "active"
+      })
+
+    assert [%{site: %{links: [%SiteLink{uuid: uuid}]}}] = Sites.list_for_user(s.user)
+    assert uuid == newer.uuid
+    assert [%Site{links: [%SiteLink{uuid: ^uuid}]}] = Sites.list_sites(s.org.uuid)
+    assert %{site: %{links: [%SiteLink{uuid: ^uuid}]}} = Sites.get_for_user(s.user, s.site_id)
   end
 
   test "unlinking deletes the snapshots; old ones are pruned" do

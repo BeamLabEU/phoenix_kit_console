@@ -2,10 +2,10 @@ defmodule PhoenixKitConsole.Live do
   @moduledoc """
   Live view, the console's side.
 
-  * **The viewer lease** (`sites.live_wanted_until`): a member's site page calls `want/1`
+  * **The viewer lease** (`sites.live_wanted_until`): a member's site page calls `want/2`
     when it opens and every ~45 s while it stays open. The lease is relative (120 s),
     in the database, so every node of the console sees it.
-  * **Wake**: `want/1` also asks the site to connect, with a signed
+  * **Wake**: `want/2` also asks the site to connect, with a signed
     `POST <site>/…/console/wake` (the path the site gave in its check-in capabilities). At
     most one per site every 10 s, never while a socket is connected, only to a public
     address (`PhoenixKitConsole.Egress`). A wake counts as working only when a socket from
@@ -21,7 +21,7 @@ defmodule PhoenixKitConsole.Live do
 
   alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
   alias PhoenixKit.PubSub.Manager
-  alias PhoenixKitConsole.{Egress, Identity}
+  alias PhoenixKitConsole.{Authz, Egress, Identity}
   alias PhoenixKitConsole.Schemas.{Site, SiteLink}
 
   @lease_seconds 120
@@ -29,6 +29,7 @@ defmodule PhoenixKitConsole.Live do
   @max_wake_failures 3
   @wake_credit_seconds 15
   @retry_after 3_600
+  @quiet_seconds 30
 
   @doc "The viewer lease, in seconds."
   @spec lease_seconds() :: pos_integer()
@@ -39,12 +40,20 @@ defmodule PhoenixKitConsole.Live do
   def link_topic(link_uuid), do: "phoenix_kit_console:live:" <> link_uuid
 
   @doc """
-  Someone is looking at `site`: extends its viewer lease, tells a connected socket, and
+  `actor` is looking at `site`: extends its viewer lease, tells a connected socket, and
   wakes the site when no socket is connected. Returns the site's live state
-  (`live_state/1`).
+  (`live_state/1`); `:unavailable` when `actor` may not view the site.
   """
-  @spec want(Site.t()) :: atom()
-  def want(%Site{uuid: uuid} = site) do
+  @spec want(Site.t(), map() | nil) :: atom()
+  def want(%Site{uuid: uuid} = site, actor) do
+    if Authz.can?(actor, :view, site), do: extend(site, uuid), else: :unavailable
+  rescue
+    _ -> :unavailable
+  catch
+    :exit, _ -> :unavailable
+  end
+
+  defp extend(site, uuid) do
     until = DateTime.add(now(), @lease_seconds)
     repo().update_all(from(s in Site, where: s.uuid == ^uuid), set: [live_wanted_until: until])
 
@@ -57,10 +66,6 @@ defmodule PhoenixKitConsole.Live do
       nil ->
         :unavailable
     end
-  rescue
-    _ -> :unavailable
-  catch
-    :exit, _ -> :unavailable
   end
 
   @doc """
@@ -68,19 +73,28 @@ defmodule PhoenixKitConsole.Live do
   The answer comes to the calling process as `{:phoenix_kit_console_answer, id, result}`,
   `result` being `{:ok, data}` or `{:error, reason}`; nothing comes when no socket is
   connected, so the caller keeps its own timeout. Returns `{:ok, id}`.
-  """
-  @spec query(Site.t(), String.t(), map()) :: {:ok, String.t()} | {:error, :unavailable}
-  def query(%Site{uuid: uuid}, key, params) when is_binary(key) and is_map(params) do
-    case active_link(uuid) do
-      %SiteLink{} = link ->
-        id = Base.url_encode64(:crypto.strong_rand_bytes(9), padding: false)
-        Manager.broadcast(link_topic(link.uuid), {:query, id, self(), key, params})
-        {:ok, id}
 
-      nil ->
-        {:error, :unavailable}
+  Only for a report the site's current manifest declares, and only when `actor` may see
+  it: any member for an operational report, `:view_business` for the others.
+  """
+  @spec query(Site.t(), map() | nil, String.t(), map()) ::
+          {:ok, String.t()} | {:error, :unavailable | :forbidden}
+  def query(%Site{uuid: uuid} = site, actor, key, params)
+      when is_binary(key) and is_map(params) do
+    with %SiteLink{} = link <- active_link(uuid) || {:error, :unavailable},
+         %{} = report <- declared_report(link, key) || {:error, :unavailable},
+         true <- Authz.can?(actor, report_right(report), site) || {:error, :forbidden} do
+      id = Base.url_encode64(:crypto.strong_rand_bytes(9), padding: false)
+      Manager.broadcast(link_topic(link.uuid), {:query, id, self(), key, params})
+      {:ok, id}
     end
   end
+
+  defp declared_report(%SiteLink{manifest: manifest}, key),
+    do: Enum.find(manifest || [], &(&1["key"] == key and &1["kind"] == "report"))
+
+  defp report_right(%{"sensitivity" => "ops"}), do: :view
+  defp report_right(_report), do: :view_business
 
   @doc "Whether someone wants `site` live right now."
   @spec wanted?(Site.t() | String.t()) :: boolean()
@@ -112,10 +126,10 @@ defmodule PhoenixKitConsole.Live do
 
   def link_state(_), do: :unavailable
 
-  @doc "Whether a socket of `link` was heard from in the last 30 s."
+  @doc "Whether a socket of `link` was heard from in the last #{@quiet_seconds} s."
   @spec connected?(SiteLink.t()) :: boolean()
   def connected?(%SiteLink{live_seen_at: %DateTime{} = seen}),
-    do: DateTime.diff(now(), seen) <= 30
+    do: DateTime.diff(now(), seen) <= @quiet_seconds
 
   def connected?(_link), do: false
 
@@ -309,17 +323,24 @@ defmodule PhoenixKitConsole.Live do
   @doc """
   A socket of `link` connected with `fence`: records it (and that a wake worked, when one
   was sent in the #{@wake_credit_seconds} s before it: a socket that came later came from a
-  check-in, and says nothing about wakes). `:ok`, or `:stale` when this fence is not newer
-  than the last one seen.
+  check-in, and says nothing about wakes). `:ok`, or `:stale` when the link isn't active, or
+  this fence is not newer than the last one seen while that socket is still heard from.
+
+  A fence is the site's own counter, which goes back when its database is restored. So
+  once the last socket has been quiet for #{@quiet_seconds} s (gone, as far as anyone can
+  tell) a lower fence is taken too, and becomes the one to beat; otherwise a restored site
+  would be refused, and it doesn't retry a refusal, until its counter passed the old one.
   """
   @spec connected(SiteLink.t(), integer()) :: :ok | :stale
   def connected(%SiteLink{uuid: uuid}, fence) do
     now = now()
+    quiet = DateTime.add(now, -@quiet_seconds)
 
     {count, _} =
       repo().update_all(
         from(l in SiteLink,
-          where: l.uuid == ^uuid and l.status == "active" and l.live_fence < ^fence
+          where: l.uuid == ^uuid and l.status == "active",
+          where: l.live_fence < ^fence or is_nil(l.live_seen_at) or l.live_seen_at < ^quiet
         ),
         set: [live_fence: fence, live_connected_at: now, live_seen_at: now]
       )

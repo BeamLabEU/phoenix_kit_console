@@ -8,13 +8,13 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   page has no tabs of its own.
 
   A module's report (`PhoenixKitConsole.Renderers`) is asked of the site over its live
-  socket (`Live.query/3`) when the page opens and whenever its form changes (`"filter"`).
+  socket (`Live.query/4`) when the page opens and whenever its form changes (`"filter"`).
   The last answer for the default period is kept, so it shows at once, with its time, until
   a fresh one arrives; a site that isn't connected yet is woken and asked again when it
   connects.
 
   A site outside the person's organisations doesn't open (back to the list). While the
-  overview is open the page keeps the viewer lease (`PhoenixKitConsole.Live.want/1`, every
+  overview is open the page keeps the viewer lease (`PhoenixKitConsole.Live.want/2`, every
   45 s), which makes the site stream its values; the cards update as they arrive.
   """
   use PhoenixKitWeb, :live_view
@@ -133,7 +133,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   defp want_live(%{assigns: %{live_action: action, site: %{} = site}} = socket)
        when action in [:show, :source] do
     if connected?(socket) do
-      state = Live.want(site)
+      state = Live.want(site, socket.assigns.user)
       socket = assign(socket, :live_state, state)
 
       if socket.assigns.live_timer do
@@ -195,7 +195,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   defp ask(%{assigns: %{report: %{key: key}, site: site}} = socket) do
     if connected?(socket) do
-      case Live.query(site, key, socket.assigns.report_params) do
+      case Live.query(site, socket.assigns.user, key, socket.assigns.report_params) do
         {:ok, id} ->
           Process.send_after(self(), {:answer_timeout, id}, @answer_ms)
 
@@ -378,7 +378,10 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     assign(socket, :reload_pending, true)
   end
 
+  # Access lost (the page is on its way back to the console): nothing to act on.
   @impl true
+  def handle_event(_event, _params, %{assigns: %{site: nil}} = socket), do: {:noreply, socket}
+
   def handle_event("revoke", _params, socket) do
     case Sites.revoke(socket.assigns.site, socket.assigns.user) do
       :ok ->

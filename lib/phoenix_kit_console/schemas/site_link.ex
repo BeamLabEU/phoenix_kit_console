@@ -7,12 +7,22 @@ defmodule PhoenixKitConsole.Schemas.SiteLink do
 
   A quarantined link records the token pair of the installation that came back
   (`candidate_*`); when the owner accepts it, `accepted_presented_hash` lets the next
-  check-in presenting that token become the head again.
+  check-in presenting that token become the head again. An installation restored from a
+  backup taken before its first check-in was acknowledged presents no token at all; its
+  acceptance is recorded as `no_token/0` in `accepted_presented_hash` (never a real hash,
+  which is longer), and then the check-in whose next matches `candidate_next_hash` is
+  adopted.
   """
   use Ecto.Schema
   use PhoenixKit.SchemaPrefix
 
   @type t :: %__MODULE__{}
+
+  @no_token "none"
+
+  @doc "What `accepted_presented_hash` holds when the accepted installation presented no token."
+  @spec no_token() :: String.t()
+  def no_token, do: @no_token
 
   @primary_key {:uuid, UUIDv7, autogenerate: true}
 

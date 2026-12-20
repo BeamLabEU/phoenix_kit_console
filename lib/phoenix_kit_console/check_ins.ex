@@ -16,6 +16,7 @@ defmodule PhoenixKitConsole.CheckIns do
   | active | anything else, head used recently | another copy is checking in: **forked** |
   | active | anything else, head quiet | a restore, or a copy of a dead original: **quarantined** |
   | quarantined | H(presented) = the owner-accepted token | becomes the head again: active |
+  | quarantined | `""`, H(next) = the owner-accepted next | a restore from before the first ack: active |
 
   A forked link answers `forked` to everyone until the owner acts (revoke, re-link); a
   quarantined one `quarantined` until the owner accepts the installation that came back.
@@ -146,8 +147,21 @@ defmodule PhoenixKitConsole.CheckIns do
   def verdict(%SiteLink{status: "pending"}, nil, _hn), do: :activate
   def verdict(%SiteLink{status: "pending"}, _hp, _hn), do: :not_active
 
-  def verdict(%SiteLink{status: "quarantined"} = link, hp, _hn) do
-    if hp != nil and eq?(hp, link.accepted_presented_hash), do: :adopt, else: :quarantined
+  def verdict(%SiteLink{status: "quarantined"} = link, hp, hn) do
+    no_token = SiteLink.no_token()
+
+    cond do
+      hp != nil and eq?(hp, link.accepted_presented_hash) ->
+        :adopt
+
+      # Restored from before its first acknowledged check-in: it has only its next token.
+      is_nil(hp) and link.accepted_presented_hash == no_token and
+          eq?(hn, link.candidate_next_hash) ->
+        :adopt
+
+      true ->
+        :quarantined
+    end
   end
 
   # The activation pair resent (its reply was lost): nothing presented yet, next is the head.
@@ -191,7 +205,9 @@ defmodule PhoenixKitConsole.CheckIns do
       case verdict do
         :activate -> %{head_hash: hn, prev_head_hash: nil, activated_at: now()}
         :rotate -> %{head_hash: hn, prev_head_hash: link.head_hash}
-        :adopt -> %{head_hash: hn, prev_head_hash: hp}
+        # The site's live counter came back with its database, below the fence this
+        # console last saw: start the fence again, or every socket it opens is refused.
+        :adopt -> %{head_hash: hn, prev_head_hash: hp, live_fence: 0, live_seen_at: nil}
       end
 
     link
@@ -242,9 +258,11 @@ defmodule PhoenixKitConsole.CheckIns do
 
   # Quarantined: remember the latest installation that came back, so the owner accepts the
   # one checking in now. A held site resends the same pair, so once accepted its next
-  # check-in presents the same token again (`:adopt` in `verdict/3`).
+  # check-in presents the same token again (`:adopt` in `verdict/3`). One that presents no
+  # token is remembered by its next token, which it resends the same way.
   defp apply_verdict(link, :quarantined, hp, hn, _body, ip) do
-    # An installation presenting no token can't replace the remembered one.
+    # Once accepted, the candidate stays put; an installation presenting no token can't
+    # replace one that presented a token.
     changes =
       if link.accepted_presented_hash || (is_nil(hp) and link.candidate_presented_hash),
         do: [last_ip: ip],

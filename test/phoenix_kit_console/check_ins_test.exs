@@ -142,6 +142,57 @@ defmodule PhoenixKitConsole.CheckInsTest do
     assert {200, %{"status" => "ok"}} = check_in(s.link_id, s.keys, restored_next, token())
   end
 
+  test "a restore from before the first acknowledged check-in can be accepted too" do
+    s = linked_site()
+    n2 = token()
+    {200, _} = check_in(s.link_id, s.keys, s.token, n2)
+    {200, _} = check_in(s.link_id, s.keys, n2, token())
+    age_last_check_in(s.link_id, 3600)
+
+    # The backup was taken while the activation pair was still unanswered: the restored
+    # site has no token to present, only the next one it keeps resending.
+    restored_next = token()
+    assert {200, %{"status" => "quarantined"}} = check_in(s.link_id, s.keys, "", restored_next)
+    assert {200, %{"status" => "quarantined"}} = check_in(s.link_id, s.keys, "", restored_next)
+
+    # Another restore without a token is the one held now; the page's copy goes stale.
+    other_next = token()
+    stale = Repo.preload(site(s.site_id), :links)
+    assert {200, %{"status" => "quarantined"}} = check_in(s.link_id, s.keys, "", other_next)
+    assert {:error, :changed} = Sites.accept_installation(stale, s.user)
+
+    site = Repo.preload(site(s.site_id), :links)
+    assert :ok = Sites.accept_installation(site, s.user)
+    assert link(s.link_id).accepted_presented_hash == SiteLink.no_token()
+
+    # Only the accepted installation comes back; the other stays held.
+    assert {200, %{"status" => "quarantined"}} = check_in(s.link_id, s.keys, "", restored_next)
+    assert {200, %{"status" => "ok"}} = check_in(s.link_id, s.keys, "", other_next)
+    assert link(s.link_id).status == "active"
+
+    # Its reply lost: the same pair is acknowledged again. Then the chain moves on.
+    assert {200, %{"status" => "ok"}} = check_in(s.link_id, s.keys, "", other_next)
+    assert {200, %{"status" => "ok"}} = check_in(s.link_id, s.keys, other_next, token())
+  end
+
+  test "an accepted restore starts the live fence again" do
+    s = linked_site()
+    n2 = token()
+    {200, _} = check_in(s.link_id, s.keys, s.token, n2)
+    {200, _} = check_in(s.link_id, s.keys, n2, token())
+    :ok = PhoenixKitConsole.Live.connected(link(s.link_id), 40)
+    age_last_check_in(s.link_id, 3600)
+
+    restored_next = token()
+    {200, %{"status" => "quarantined"}} = check_in(s.link_id, s.keys, s.token, restored_next)
+    :ok = Sites.accept_installation(Repo.preload(site(s.site_id), :links), s.user)
+    {200, %{"status" => "ok"}} = check_in(s.link_id, s.keys, s.token, restored_next)
+
+    # The restored site's counter is far below 40: its first socket is taken.
+    assert %{live_fence: 0, live_seen_at: nil} = link(s.link_id)
+    assert :ok = PhoenixKitConsole.Live.connected(link(s.link_id), 3)
+  end
+
   test "a member who is not owner can't accept or revoke" do
     s = linked_site()
     member = user_fixture()
@@ -279,5 +330,13 @@ defmodule PhoenixKitConsole.CheckInsTest do
     Repo.update_all("phoenix_kit_console_nonces", set: [inserted_at: old])
     assert PhoenixKitConsole.Nonces.prune() >= 1
     assert {200, _} = check_in(s.link_id, s.keys, s.token, token())
+  end
+
+  test "a nonce is kept a margin past twice the window, for nodes whose clocks differ" do
+    linked_site()
+    # Past twice the 60 s window, but inside the margin: another node may stamp later.
+    at = NaiveDateTime.utc_now() |> NaiveDateTime.add(-240) |> NaiveDateTime.truncate(:second)
+    Repo.update_all("phoenix_kit_console_nonces", set: [inserted_at: at])
+    assert PhoenixKitConsole.Nonces.prune() == 0
   end
 end

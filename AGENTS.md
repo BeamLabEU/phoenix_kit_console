@@ -89,7 +89,11 @@ Strings: after adding or changing one,
   (`reserved_route_prefixes/0`).
 - **One permission function**: `PhoenixKitConsole.Authz.can?/4`. Context functions
   check it themselves; pages only hide what they can't do. The role is read from the
-  database on every call, never cached.
+  database on every call, never cached. A check that is followed by a change runs inside
+  `Orgs.with_lock/2` (the organisation's row lock, which every team change takes), so a
+  role changed meanwhile is seen. The few reads that take only an organisation id
+  (`Orgs.members/1`, `invites/1`, `Sites.list_sites/1`) check nothing and say so: reach
+  them only with an id that came through the person's memberships.
 - **Only a structured `{"status": "revoked"}` reply stops a site.** Never answer a
   revoked or forked link with a bare 401/403 — core retries those and the site never
   stops.
@@ -118,6 +122,11 @@ Strings: after adding or changing one,
 
 ### Landmines
 
+- **A site's live fence is its own counter, and a restore takes it back.** The console
+  takes a lower fence once the last socket has been quiet for 30 s, and an accepted
+  restore resets it to 0 (`Live.connected/2`, `CheckIns`). Making the fence strictly
+  increasing again leaves a restored site refused (`4001`, which it never retries) for
+  hours.
 - **The suite only runs under `PHOENIX_KIT_PATH`** until the first core release with
   the site side is on Hex; without the override `test/core_pin_conformance_test.exs`
   fails *on purpose* (mix.lock carries no core entry). It looks like a broken suite;
@@ -299,7 +308,7 @@ publish has succeeded.
   `phoenix_kit_console_org_services` until one exists.
 - **Key rotation.** `Identity` keeps one active key; retiring a row and adding one is
   not implemented. Trigger: the first rotation policy or compromise.
-- **Columns written and never read** (`candidate_next_hash`, `fork_detected_at`,
-  `last_ip`, `wake_ok_at`, `site_info` beyond the name) are groundwork for the fork
+- **Columns written and never read** (`fork_detected_at`, `last_ip`, `wake_ok_at`,
+  `site_info` beyond the name) are groundwork for the fork
   and wake-up diagnostics no page shows yet. Don't drop them as dead code, and don't
   build on them without the page that justifies them.

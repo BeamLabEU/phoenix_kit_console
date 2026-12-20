@@ -108,7 +108,13 @@ defmodule PhoenixKitConsole.Items do
       description: meta["description"],
       unit: meta["unit"],
       source: meta["source"],
-      sensitivity: if(snapshot.sensitivity == "ops", do: "ops", else: "business"),
+      # Operational only while both the stored value and the link's manifest say so: an
+      # item whose manifest entry is missing counts as business.
+      sensitivity:
+        if(snapshot.sensitivity == "ops" and meta["sensitivity"] == "ops",
+          do: "ops",
+          else: "business"
+        ),
       attention: snapshot.attention,
       error: snapshot.error,
       collected_at: snapshot.collected_at,
