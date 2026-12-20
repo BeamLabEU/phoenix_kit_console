@@ -1,20 +1,305 @@
-# AGENTS.md: phoenix_kit_console
+# AGENTS.md
 
-The console half of PhoenixKit Console (the site half is `PhoenixKit.ConsoleAgent` in
-core). What it does and the protocol: README.md.
+Guidance for AI agents working on `phoenix_kit_console`.
 
-- **Reuse core's protocol code** (`PhoenixKit.ConsoleAgent.Crypto`, `Envelope`); never
-  reimplement signing or hashing here.
-- **Store hashes of chain tokens and codes, never the values.**
-- **One permission function**: `PhoenixKitConsole.Authz.can?/4`. Context functions check
-  it themselves; pages only hide what they can't do.
+## Overview
+
+The console half of PhoenixKit Console: people link their PhoenixKit sites to one
+place and watch them together. This package is installed on the site people sign in
+to (phoenixkit.eu, or any site that wants to be a console); the **site** half ships
+in core as `PhoenixKit.ConsoleAgent`, where a site connects itself from
+Settings → Console and checks in on its own clock. Monitoring only: a console sees
+what each site chooses to share and can't change anything on a site.
+
+- **Depends on:** `phoenix_kit` `>= 3.12.0 and < 4.0.0` (Hex; the floor is the first
+  core release that carries `PhoenixKit.ConsoleAgent` — see TODOs), plus
+  `phoenix_live_view`, `websock_adapter`, `mint` (the wake-up call) and `gettext`
+  (the module's own backend). No sibling `phoenix_kit_*` deps.
+- **Consumed by:** no package depends on it. Modules installed on a *site*
+  (phoenix_kit_web_analytics first) expose `console_items/0` / `console_renderers/0`,
+  which a console reads duck-typed — a report whose renderer isn't installed here
+  shows a note, not an error.
+- **Admin surface:** parent tab `/admin/console` (priority 660, `:admin_modules`
+  group, behind the `console` permission) with one dynamic sidebar child per site the
+  person sees; hidden subtabs for Add a site, Link a site, and each site's Overview,
+  Team, Settings and per-module Shared pages.
+- **Module key** `"console"`; settings prefix `console_` (one key today:
+  `console_enabled`).
+
+## What this module does NOT do
+
+- **No commands to a site.** Monitoring only. `Authz` grants `:send_commands` to
+  owner and operator so the level exists, but nothing sends a command; a change that
+  reaches a site stays the site admin's, not the console's.
+- **No signing or hashing of its own.** Every signature is made and verified with
+  core's `PhoenixKit.ConsoleAgent.Crypto` / `Envelope`; never reimplement them here.
+- **No token or code values in the database.** Chain tokens and link codes are stored
+  as hashes only, so a database read leaks nothing that can be replayed.
+- **No site side.** Linking, check-ins and the live socket on the *site* are core's
+  `PhoenixKit.ConsoleAgent`; this package cannot link anything against a core that
+  lacks it.
+- **No analytics of its own.** A site's report is drawn by a renderer from a module
+  installed on the console (`console_renderers/0`, or
+  `config :phoenix_kit_console, renderers: %{…}`); this package stores and forwards
+  answers, it doesn't interpret them.
+- **No JavaScript.** `js_sources/0` is unimplemented (default `[]`); every
+  interaction uses a `phx-` binding. `css_sources/0` names the app so the host's
+  Tailwind scans its templates.
+- **No services yet.** `PhoenixKitConsole.Service` is the shape only; no service
+  exists and nothing writes `phoenix_kit_console_org_services`.
+- **No notification delivery of its own.** Team notices are core `PhoenixKit.Activity`
+  entries; core's notifications deliver them (bell, inbox, email, …).
+
+## Commands
+
+```bash
+mix deps.get
+mix test.setup        # create the test database (alias for ecto.create)
+mix test              # needs PostgreSQL; :integration tests are excluded without it
+mix precommit         # compile --warnings-as-errors + deps.unlock --check-unused
+                      # + hex.audit + format --check-formatted + credo --strict + dialyzer
+mix format          # mix credo --strict / mix dialyzer run standalone too
+```
+
+### Local cross-repo development
+
+`phoenix_kit` resolves from Hex by default. To build against a local checkout:
+
+```bash
+PHOENIX_KIT_PATH=../phoenix_kit mix test
+```
+
+The variable is the dep's app name upper-cased with `_PATH`. Unset = the published
+pin, so `mix hex.publish` and CI resolve exactly as before. Never hand-edit a
+`phoenix_kit*` dep into a `path:` tuple — a committed path dep ships a broken
+package. `PHOENIX_KIT_FLOOR=1` resolves exactly the requirement's floor, which is how
+the lock is re-pinned when the floor moves.
+
+Strings: after adding or changing one,
+`PHOENIX_KIT_PATH=../phoenix_kit mix gettext.extract --merge`, then fill the new
+`msgstr` in `et` and `ru` (`en` stays empty) and clear any `#, fuzzy`.
+
+## Conventions
+
+- **Module key** `"console"`, used consistently across every callback; tab ids are
+  `:admin_console*` for the static tabs.
+- **Protocol routes live at the root** (`/console/...`, `PhoenixKitConsole.Routes`),
+  not under the host's PhoenixKit URL prefix: a site builds them from the console's
+  origin alone and can't know another site's prefix. `console` is a reserved prefix
+  (`reserved_route_prefixes/0`).
+- **One permission function**: `PhoenixKitConsole.Authz.can?/4`. Context functions
+  check it themselves; pages only hide what they can't do. The role is read from the
+  database on every call, never cached.
 - **Only a structured `{"status": "revoked"}` reply stops a site.** Never answer a
-  revoked or forked link with a bare 401/403.
-- Protocol routes are at the root (`/console/...`), not under the PhoenixKit prefix
-  (`PhoenixKitConsole.Routes`).
-- **Strings**: the catalogue is `priv/gettext` (`en`, `et`, `ru`). After adding or changing
-  one: `PHOENIX_KIT_PATH=../phoenix_kit mix gettext.extract --merge`, fill the new `msgstr`
-  in `et` and `ru` (`en` stays empty), clear any `#, fuzzy`. A tab or permission label is
-  data the extractor can't see: add it to `PhoenixKitConsole.translatable_labels/0`.
-- Tests: `PHOENIX_KIT_PATH=../phoenix_kit mix test` against a real PostgreSQL;
-  `test/support/protocol_helpers.ex` signs requests exactly as a site does.
+  revoked or forked link with a bare 401/403 — core retries those and the site never
+  stops.
+- **Hashes of chain tokens and codes, never the values** (`head_hash` /
+  `prev_head_hash`, the link code).
+- **Signing and verification go through core's `ConsoleAgent.Crypto` / `Envelope`**,
+  and a nonce is claimed only after the signature verifies, so an unsigned request
+  can't burn one.
+- **Gettext backend** `PhoenixKitConsole.Gettext`; the catalogue is `priv/gettext`
+  (`en`, `et`, `ru`). A tab or permission label is *data* the extractor can't see:
+  pin it in `PhoenixKitConsole.translatable_labels/0` (a test compares the two) or
+  the sidebar shows English in every locale.
+- **Schemas**: `@primary_key {:uuid, UUIDv7, autogenerate: true}` +
+  `use PhoenixKit.SchemaPrefix` (guarded by
+  `test/schema_prefix_conformance_test.exs`).
+- **Everything a site sends is untrusted**: bounded and cleaned before it is stored
+  (`Snapshots`) and again before it is drawn; the renderers print text only, and a
+  logo is taken only from the site's own https host.
+- **`enabled?/0` answers `false` when it can't tell** (it rescues and catches) — boot
+  ordering and a stopped test sandbox both hit this.
+- **LiveViews** `use PhoenixKitWeb, :live_view`; pages sit in the admin live session
+  core injects, behind the `console` permission.
+- **Dynamic tab ids are atoms built from positions** (`:"admin_console_s#{idx}"`),
+  never from a site's id or a source name a site sends — those would mint a new atom
+  for every site ever listed.
+
+### Landmines
+
+- **The suite only runs under `PHOENIX_KIT_PATH`** until the first core release with
+  the site side is on Hex; without the override `test/core_pin_conformance_test.exs`
+  fails *on purpose* (mix.lock carries no core entry). It looks like a broken suite;
+  it is the reminder to set the floor and re-pin before publishing.
+- **`varchar(n)` counts code points, not graphemes.** Cut a site- or user-supplied
+  string with `Snapshots.clean/2` (code points, NUL removed), never a grapheme slice:
+  a NUL reaches PostgreSQL and the insert raises — a 500 on an unrelated page.
+- **`mix.lock` reflects the Hex pins.** A `mix deps.get` under `PHOENIX_KIT_PATH` can
+  rewrite it for local core's transitive deps; don't commit that. A legitimate Hex
+  bump (a transitive dep's new floor) is fine on its own.
+- **The signature covers the exact bytes received.** Protocol requests are
+  `application/octet-stream` and the API scope pipes through nothing (no session, no
+  CSRF, no `accepts`); a host plug or parser that reads the body first breaks every
+  verification at once, and the failure reads like bad keys.
+- **Labels declared as data are invisible to the extractor** (tabs, permission
+  metadata, `console_children/1`). No error anywhere — just an English sidebar in
+  every locale; `translatable_labels/0` and its test are the only net.
+
+## Architecture
+
+```
+lib/phoenix_kit_console.ex         the PhoenixKit.Module implementation: tabs, the
+                                   dynamic sidebar (console_children/1), pinned labels
+lib/phoenix_kit_console/
+├── authz.ex                       the one permission function, can?/4
+├── check_ins.ex                   the console's half of a check-in: envelope verdict,
+│                                  chain-token table, what the site reported
+├── linking.ex                     approval page logic, single-use code, exchange
+├── live.ex                        viewer lease, the signed wake-up call, go_live fallback
+├── live_socket.ex                 one site's WebSocket: fencing token, stream/idle
+├── egress.ex                      public-address guard on every call the console starts
+├── nonces.ex                      single-use nonces across nodes (one conflicting insert)
+├── identity.ex                    the console's own Ed25519 key, encrypted at rest
+├── snapshots.ex / items.ex        what sites share: bounded storage, filtered reads
+├── orgs.ex / sites.ex             organisations, memberships, invites; sites and links
+├── team_notices.ex                activity entries when a team changes around someone
+├── events.ex                      PubSub lifecycle events (+ Services.dispatch)
+├── services.ex / service.ex       the service plug: shape only, none installed
+├── renderers.ex                   who draws a site's report on this console
+├── migrations.ex                  the versioned chain, current version 6
+├── routes.ex                      the protocol routes at the root
+├── prune_worker.ex                the 5-minute Oban cron (nonces, stale links, snapshots)
+├── schemas/                       org, membership, invite, site, site_link,
+│                                  link_request, snapshot, key, org_service
+└── web/                           context.ex (person, org in view, role, paths),
+                                   sites_live / site_live / team_live / link_live /
+                                   add_site_live, api_controller.ex,
+                                   live_socket_controller.ex, link_redirect_controller.ex,
+                                   components.ex, item_cards.ex, core_overview.ex,
+                                   generic_report.ex
+```
+
+**Data model** (all `phoenix_kit_console_*`, UUIDv7 keys):
+
+| Table | What it is |
+|---|---|
+| `orgs` | the owner of sites; `org_uuid` is the public id, `type` is `personal` (made for every account on first visit) or `team` |
+| `memberships` | a person's role in an org, stored as a validated string (`owner` / `operator` / `viewer`) |
+| `invites` | an email and a level; becomes a membership when the account with that confirmed email opens the console |
+| `sites` | the stable thing; `status`: `pending`, `active`, `forked`, `quarantined`, `unlinked` (a tombstone kept for references), `provisioning` (later) |
+| `site_links` | one revocable credential per link: the site's public key, its address, the chain-token **hashes** (`head_hash`, `prev_head_hash`), wake-up and live-socket state |
+| `link_requests` | an approved linking request: the single-use code (hashed, 2 minutes) bound to key, address and callback |
+| `nonces` | claimed nonces, unique on `(link_key, nonce)` |
+| `snapshots` | the latest value of each item a site shares; `encoding` is `json` or `enc:v1` (encrypted; always for personal data) |
+| `keys` | the console's own signing key, one `active` row, private key encrypted |
+| `org_services` | a service an org's owner enabled; nothing writes it yet |
+
+**PubSub** (core's `PhoenixKit.PubSub.Manager`): `"phoenix_kit_console:org:<org_uuid>"`
+per organisation and `"phoenix_kit_console:events"` for everything (services).
+Messages are `{:phoenix_kit_console, event, %{org_uuid: …, site_uuid: …}}` with
+events `:site_created`, `:site_linked`, `:site_checked_in`, `:site_live`,
+`:link_forked`, `:link_quarantined`, `:link_revoked`, `:site_unlinked`,
+`:members_changed`. Nothing is broadcast on a shared per-site topic.
+
+**Settings**: `console_enabled` is the only key (module enable/disable, through
+core's Settings API).
+
+**Permissions**: the core permission `console` gates the whole admin area. Inside
+it, `Authz.can?/4` grants per organisation role:
+
+| action | owner | operator | viewer |
+|---|---|---|---|
+| `:view`, `:view_business` | ✓ | ✓ | ✓ |
+| `:send_commands` (once commands exist), `:approve_link` | ✓ | ✓ | |
+| `:manage_sites`, `:manage_members` | ✓ | | |
+
+## Database & migrations
+
+Module-owned and versioned: `lib/phoenix_kit_console/migrations.ex` implements
+`current_version/0`, `migrated_version_runtime/1`, `up/1`, `down/1`, tracks the
+installed version in a `COMMENT ON TABLE` on `phoenix_kit_console_orgs`, and is
+returned from `migration_module/0`. `mix phoenix_kit.update` in the host generates
+the migration that calls it, honouring the host's `--prefix`.
+
+Current version **6**: v1 orgs, memberships, sites, links, link requests, nonces,
+org services and the console's key; v2 snapshots and the manifest; v3 live view
+(lease, wake-up and socket state); v4 the three team levels; v5 invites; v6 the
+clean-up and approval-limit indexes. Adding a version means bumping
+`@current_version` and adding the step; every statement stays schema-qualified with
+the prefix, index names bare, existence checks anchored to the target schema, and
+each version records itself.
+
+`test/support/test_migration.ex` is the checked-in equivalent of the generated host
+migration, so the suite runs against exactly the DDL an install gets.
+
+## Testing
+
+`test/test_helper.exs` preflights PostgreSQL with the repo's own credentials (core's
+`PhoenixKit.TestSupport.PostgresPreflight`), runs **core's** versioned migrations
+and then this module's through `Test.Migration`, and only then starts the sandbox.
+Without a reachable database every `:integration` test is excluded — `DataCase` and
+`LiveCase` tag themselves — so a DB-less run is green but proves little; the suite
+is meant to run against a real PostgreSQL.
+
+```bash
+PHOENIX_KIT_PATH=../phoenix_kit mix test     # against local core
+PGDATABASE=my_db mix test                    # an existing database, no test.setup
+```
+
+`PGUSER` / `PGPASSWORD` / `PGHOST` override credentials, `PGPOOL` bounds the pool.
+
+- `PhoenixKitConsole.DataCase` — sandbox + changeset helpers.
+- `PhoenixKitConsole.LiveCase` — the test endpoint/router for LiveView and controller
+  tests, with fake scopes core's role checks read.
+- `PhoenixKitConsole.ProtocolHelpers` — signs requests **exactly as a site does**
+  (core's `ConsoleAgent.Crypto` / `Envelope`); the suite's site half. Protocol tests
+  go through it, never through hand-rolled signatures.
+- `test/support/` is compiled only in `:test` (`elixirc_paths/1` in mix.exs), so
+  `DataCase` and `TestRepo` don't leak into the published package.
+
+Known noise: a migration-version warning when the test migration's number sorts
+below one already run, and a plaintext-encryption warning when no integration
+encryption key is set (`config/test.exs` sets a dedicated one, so the suite proves
+the console's private key is stored encrypted as in production).
+
+## Feature notes
+
+None. There is no `dev_docs/guides/` yet; the paragraph-length narrative lives in
+`README.md` (the protocol, live view, teams) and in each module's `@moduledoc`.
+Rules and pointers are in this file.
+
+## Versioning & releases
+
+SemVer. The version is single-sourced in `mix.exs` (`@version`); `version/0`
+reads it at compile time and the behaviour test asserts against
+`Mix.Project.config()[:version]`, so nothing else needs bumping.
+
+Release procedure (the steps the maintainer runs):
+
+1. Bump `@version` in `mix.exs`; add a `CHANGELOG.md` entry headed `## x.y.z - YYYY-MM-DD`.
+2. `mix precommit` clean.
+3. Commit (`"Bump version to x.y.z"`) and push; verify the push landed.
+4. `mix hex.publish`.
+5. Tag, matching the form of the newest existing tag (`git tag --sort=-creatordate | head -1` shows it), and push the tag.
+6. GitHub release via `gh release create` if the repo does those (`gh release list` shows whether it does).
+
+Tags are immutable pointers: never tag before the commit is pushed and the
+publish has succeeded.
+
+## Pull requests & commits
+
+- Commit messages start with an action verb (`Add`, `Update`, `Fix`, `Remove`, `Merge`).
+- Version bumps and CHANGELOG entries land with the release commit on upstream, not in feature PRs.
+- Review files live in `dev_docs/pull_requests/{year}/{pr_number}-{slug}/{AGENT}_REVIEW.md`, one file per reviewing agent, never edited by another agent; `FOLLOW_UP.md` records how each finding was resolved. Severities: `BUG - CRITICAL/HIGH/MEDIUM`, `IMPROVEMENT - HIGH/MEDIUM`, `NITPICK`.
+
+## TODOs
+
+- **The core floor.** Until the first core release carrying
+  `PhoenixKit.ConsoleAgent` is on Hex, the suite only runs under `PHOENIX_KIT_PATH`
+  and mix.lock carries no core entry; `test/core_pin_conformance_test.exs` fails
+  without the override on purpose. Trigger: that core release — raise the floor in
+  `mix.exs`, re-pin with `PHOENIX_KIT_FLOOR=1 mix deps.update --all`, run the suite
+  without the override, then publish.
+- **Commands.** `Authz` grants `:send_commands` to owner and operator, but no command
+  exists. Trigger: the first command — it adds the action to the pages and the
+  protocol, and the grant stops being groundwork.
+- **Services.** `PhoenixKitConsole.Service` is the shape only; discovery by beam scan
+  comes with the first real service, and nothing writes
+  `phoenix_kit_console_org_services` until one exists.
+- **Key rotation.** `Identity` keeps one active key; retiring a row and adding one is
+  not implemented. Trigger: the first rotation policy or compromise.
+- **Columns written and never read** (`candidate_next_hash`, `fork_detected_at`,
+  `last_ip`, `wake_ok_at`, `site_info` beyond the name) are groundwork for the fork
+  and wake-up diagnostics no page shows yet. Don't drop them as dead code, and don't
+  build on them without the page that justifies them.

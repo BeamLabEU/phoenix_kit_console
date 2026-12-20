@@ -84,6 +84,33 @@ defmodule PhoenixKitConsole.LinkingTest do
                  site_params(keys, %{"callback" => "https://shop.example/cb\nx"})
                )
     end
+
+    test "invalid UTF-8 is refused in an address, a return address and the state, and a name falls back" do
+      keys = key_pair()
+      bad = <<255>>
+
+      # What Plug's query decoder hands over for a %FF in the URL: no check downstream
+      # catches it, and the approve insert would raise on the undecodable bytes.
+      assert {:error, :invalid_site_url} =
+               Linking.validate_request(
+                 site_params(keys, %{"site_url" => "https://shop.example/" <> bad})
+               )
+
+      assert {:error, :invalid_callback} =
+               Linking.validate_request(
+                 site_params(keys, %{"callback" => "https://shop.example/cb?x=" <> bad})
+               )
+
+      assert {:error, :invalid_state} =
+               Linking.validate_request(site_params(keys, %{"state" => bad}))
+
+      # A name that is not valid UTF-8 counts as no name: the address is kept instead,
+      # and approving stores a decidable string.
+      assert {:ok, req} =
+               Linking.validate_request(site_params(keys, %{"name" => "Shop" <> bad}))
+
+      assert req.name == "https://shop.example"
+    end
   end
 
   describe "exchange" do

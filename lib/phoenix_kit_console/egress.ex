@@ -12,6 +12,8 @@ defmodule PhoenixKitConsole.Egress do
 
   An operator can allow named hosts anyway (a console and its sites on one private
   network): `config :phoenix_kit_console, :egress_allow_hosts, ["intranet.example"]`.
+  The connection then goes to the name as given — a second DNS answer can move it — but
+  still only to port 443.
   """
 
   alias PhoenixKit.Utils.PublicAddress
@@ -28,12 +30,13 @@ defmodule PhoenixKitConsole.Egress do
       uri.scheme != "https" or not is_binary(uri.host) or uri.host == "" ->
         {:error, :not_https}
 
-      uri.host in Application.get_env(:phoenix_kit_console, :egress_allow_hosts, []) ->
-        {:ok, target(uri, uri.host)}
-
-      # Only the https port: a wake-up must not become a way to probe other ports.
+      # Only the https port: a wake-up must not become a way to probe other ports. This
+      # holds for an operator's allowed hosts too, so the check comes first.
       uri.port != 443 ->
         {:error, :port}
+
+      uri.host in Application.get_env(:phoenix_kit_console, :egress_allow_hosts, []) ->
+        {:ok, target(uri, uri.host)}
 
       true ->
         case PublicAddress.resolve_public(uri.host) do

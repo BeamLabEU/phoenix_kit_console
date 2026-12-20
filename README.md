@@ -99,3 +99,12 @@ Modules.
 
 Against a local core: `PHOENIX_KIT_PATH=../phoenix_kit mix test`. The suite needs
 PostgreSQL (`PGDATABASE` to point it at an existing database).
+
+## License
+
+MIT — see [LICENSE](LICENSE) for details.
+
+## Links
+
+- [GitHub](https://github.com/BeamLabEU/phoenix_kit_console)
+- [PhoenixKit](https://github.com/BeamLabEU/phoenix_kit)

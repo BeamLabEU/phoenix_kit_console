@@ -94,25 +94,35 @@ defmodule PhoenixKitConsole.Linking do
 
   defp callback(_url, _origin), do: {:error, :invalid_callback}
 
-  defp short_text(value, _reason)
-       when is_binary(value) and value != "" and byte_size(value) <= 256,
-       do: {:ok, value}
+  defp short_text(value, reason)
+       when is_binary(value) and value != "" and byte_size(value) <= 256 do
+    # Valid UTF-8 throughout: it is echoed into a redirect, and PostgreSQL refuses a
+    # byte sequence it cannot decode.
+    if String.valid?(value), do: {:ok, value}, else: {:error, reason}
+  end
 
   defp short_text(_value, reason), do: {:error, reason}
 
   # As the column keeps it: at most 200 code points (what varchar(200) counts; a grapheme
-  # can hold several) and no NUL, which PostgreSQL refuses.
+  # can hold several) and no NUL, which PostgreSQL refuses. A name that is not valid UTF-8
+  # counts as no name and falls back, like a blank one.
   defp name(value, fallback) do
-    text = if is_binary(value) and String.trim(value) != "", do: value, else: fallback
+    text =
+      if is_binary(value) and String.valid?(value) and String.trim(value) != "",
+        do: value,
+        else: fallback
+
     {:ok, text |> String.trim() |> Snapshots.clean(@max_text)}
   end
 
   @doc "`{scheme, host, port}` of an http(s) URL, lower-cased, default ports filled in."
   @spec origin(String.t()) :: {:ok, {String.t(), String.t(), integer()}} | :error
   def origin(url) when is_binary(url) do
-    # No control character anywhere in it: a NUL can't be stored, and none belongs in an
-    # address the browser is sent to.
-    with false <- url =~ ~r/[\x00-\x1f\x7f]/,
+    # Valid UTF-8 and no control character anywhere in it: a NUL can't be stored, none
+    # belongs in an address the browser is sent to, and an undecodable byte sequence
+    # would raise on the approve insert.
+    with true <- String.valid?(url),
+         false <- url =~ ~r/[\x00-\x1f\x7f]/,
          %URI{scheme: scheme, host: host, port: port, userinfo: nil}
          when scheme in ["http", "https"] and is_binary(host) and host != "" <- URI.parse(url) do
       {:ok, {scheme, String.downcase(host), port}}
