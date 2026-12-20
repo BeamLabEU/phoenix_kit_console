@@ -11,8 +11,8 @@ in core as `PhoenixKit.ConsoleAgent`, where a site connects itself from
 Settings → Console and checks in on its own clock. Monitoring only: a console sees
 what each site chooses to share and can't change anything on a site.
 
-- **Depends on:** `phoenix_kit` `>= 3.12.0 and < 4.0.0` (Hex; the floor is the first
-  core release that carries `PhoenixKit.ConsoleAgent` — see TODOs), plus
+- **Depends on:** `phoenix_kit` `>= 3.13.0 and < 4.0.0` (Hex; the floor is the first
+  core release that carries `PhoenixKit.ConsoleAgent`, and mix.lock pins it), plus
   `phoenix_live_view`, `websock_adapter`, `mint` (the wake-up call) and `gettext`
   (the module's own backend). No sibling `phoenix_kit_*` deps.
 - **Consumed by:** no package depends on it. Modules installed on a *site*
@@ -127,10 +127,10 @@ Strings: after adding or changing one,
   restore resets it to 0 (`Live.connected/2`, `CheckIns`). Making the fence strictly
   increasing again leaves a restored site refused (`4001`, which it never retries) for
   hours.
-- **The suite only runs under `PHOENIX_KIT_PATH`** until the first core release with
-  the site side is on Hex; without the override `test/core_pin_conformance_test.exs`
-  fails *on purpose* (mix.lock carries no core entry). It looks like a broken suite;
-  it is the reminder to set the floor and re-pin before publishing.
+- **The floor is 3.13.0 because core 3.12.0 has no site side.** Lowering it admits a
+  core the module can't link against (`ConsoleAgent.Crypto` / `Envelope` are missing);
+  `test/core_pin_conformance_test.exs` fails when mix.lock is off the floor, so re-pin
+  with `PHOENIX_KIT_FLOOR=1 mix deps.update --all`, never a plain update.
 - **`varchar(n)` counts code points, not graphemes.** Cut a site- or user-supplied
   string with `Snapshots.clean/2` (code points, NUL removed), never a grapheme slice:
   a NUL reaches PostgreSQL and the insert raises — a 500 on an unrelated page.
@@ -294,12 +294,6 @@ publish has succeeded.
 
 ## TODOs
 
-- **The core floor.** Until the first core release carrying
-  `PhoenixKit.ConsoleAgent` is on Hex, the suite only runs under `PHOENIX_KIT_PATH`
-  and mix.lock carries no core entry; `test/core_pin_conformance_test.exs` fails
-  without the override on purpose. Trigger: that core release — raise the floor in
-  `mix.exs`, re-pin with `PHOENIX_KIT_FLOOR=1 mix deps.update --all`, run the suite
-  without the override, then publish.
 - **Commands.** `Authz` grants `:send_commands` to owner and operator, but no command
   exists. Trigger: the first command — it adds the action to the pages and the
   protocol, and the grant stops being groundwork.

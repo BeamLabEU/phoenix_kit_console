@@ -74,11 +74,6 @@ defmodule PhoenixKitConsole.MixProject do
   # `mix deps.update --all` moves it off. Update with
   # `PHOENIX_KIT_FLOOR=1 mix deps.update --all` instead
   # (test/core_pin_conformance_test.exs fails on a lock off the floor).
-  #
-  # Until the first core release with the console's site side is on Hex, the
-  # suite only runs under PHOENIX_KIT_PATH and mix.lock carries no core entry;
-  # that test skips its lock check under PHOENIX_KIT_PATH and fails without it,
-  # which is the reminder to set the floor and re-pin before publishing.
   defp pk_dep(app, requirement, opts \\ []) do
     prefix = String.upcase(Atom.to_string(app))
 
@@ -103,8 +98,8 @@ defmodule PhoenixKitConsole.MixProject do
     [
       # PhoenixKit provides the Module behaviour, Settings API and the console protocol.
       # The console protocol (`PhoenixKit.ConsoleAgent.Crypto` / `Envelope`) ships
-      # in core; floor = the first core release that carries it.
-      pk_dep(:phoenix_kit, ">= 3.12.0 and < 4.0.0"),
+      # in core; floor = the first core release that carries it (3.13.0).
+      pk_dep(:phoenix_kit, ">= 3.13.0 and < 4.0.0"),
       # Build MDEx's Rust NIF from source on OTP versions it ships no
       # compatible precompiled NIF for — same escape hatch core's mix.exs
       # carries: MDEx's force_build requires rustler itself, not just

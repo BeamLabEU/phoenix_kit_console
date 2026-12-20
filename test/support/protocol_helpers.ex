@@ -99,7 +99,7 @@ defmodule PhoenixKitConsole.ProtocolHelpers do
       "site" => %{
         "url" => "https://shop.example",
         "name" => "Shop",
-        "phoenix_kit_version" => "3.12.0"
+        "phoenix_kit_version" => "3.13.0"
       },
       "items" => %{},
       "services" => %{},

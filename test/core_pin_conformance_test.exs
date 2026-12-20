@@ -55,7 +55,13 @@ defmodule PhoenixKitConsole.CorePinConformanceTest do
       :ok
     else
       floor = floor!(committed_requirement())
-      {lock, _binding} = Code.eval_file("mix.lock")
+      # Read as Mix reads it: a lock's keys are quoted strings, which Elixir 1.19 warns
+      # about once per dependency unless told not to.
+      {lock, _binding} =
+        "mix.lock"
+        |> File.read!()
+        |> Code.string_to_quoted!(emit_warnings: false)
+        |> Code.eval_quoted()
 
       locked =
         case lock[:phoenix_kit] do

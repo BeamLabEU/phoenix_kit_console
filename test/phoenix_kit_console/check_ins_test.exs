@@ -25,7 +25,7 @@ defmodule PhoenixKitConsole.CheckInsTest do
     assert l.head_hash == Crypto.hash(s.token)
     refute inspect(l) =~ s.token
     assert site(s.site_id).status == "active"
-    assert site(s.site_id).phoenix_kit_version == "3.12.0"
+    assert site(s.site_id).phoenix_kit_version == "3.13.0"
     assert Sites.state(Repo.preload(site(s.site_id), :links)) == :online
   end
 
