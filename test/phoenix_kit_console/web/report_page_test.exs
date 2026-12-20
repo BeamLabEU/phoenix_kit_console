@@ -4,7 +4,7 @@ defmodule PhoenixKitConsole.Web.ReportPageTest do
   import PhoenixKitConsole.ProtocolHelpers, only: [linked_site: 1, check_in: 5, token: 0]
 
   alias PhoenixKit.PubSub.Manager
-  alias PhoenixKitConsole.{Items, Live, Snapshots}
+  alias PhoenixKitConsole.{Items, Live, Orgs, Sites, Snapshots}
   alias PhoenixKitConsole.Schemas.SiteLink
   alias PhoenixKitConsole.Test.Repo
   alias PhoenixKitConsole.Web.GenericReport
@@ -232,6 +232,22 @@ defmodule PhoenixKitConsole.Web.ReportPageTest do
     assert to =~ s.site_id
   end
 
+  test "a late answer uses the current privacy setting even if the page has an old link" do
+    s = site_with_report()
+    link = Repo.get!(SiteLink, s.link_id)
+    key = "web_analytics.reports"
+    report = %{"key" => key, "kind" => "report", "personal_data" => true}
+
+    {200, _} =
+      check_in(s.link_id, s.keys, s.token, token(),
+        extra: %{"manifest" => [report], "manifest_hash" => "h2"}
+      )
+
+    Snapshots.store_report(link, key, %{"views" => 17})
+    assert [%{encoding: "enc:v1"}] = Snapshots.for_site(s.site_id)
+    assert {%{"views" => 17}, _} = Snapshots.report(s.site_id, key)
+  end
+
   test "a report no longer in the manifest loses its kept answer" do
     s = site_with_report()
     link = Repo.get!(SiteLink, s.link_id)
@@ -244,5 +260,78 @@ defmodule PhoenixKitConsole.Web.ReportPageTest do
       )
 
     refute Snapshots.report(s.site_id, "web_analytics.reports")
+
+    # A page may still hold the old link and a question in flight.
+    Snapshots.store_report(link, "web_analytics.reports", %{"v" => 1})
+    refute Snapshots.report(s.site_id, "web_analytics.reports")
+  end
+
+  test "an answer arriving after unlink cannot recreate a snapshot", %{conn: conn} do
+    s = site_with_report()
+    link = Repo.get!(SiteLink, s.link_id)
+    {:ok, view, _} = page(conn, s)
+    assert_receive {:query, id, pid, key, %{}}, 1_000
+    :ok = Sites.unlink_site(s.site_id, :site)
+
+    data = %{"v" => 1, "views" => 91}
+    send(pid, {:phoenix_kit_console_answer, id, {:ok, data}})
+    assert_redirect(view, "/admin/console/sites/#{s.site_id}")
+    Snapshots.store_report(link, key, data)
+    assert Snapshots.for_site(s.site_id) == []
+  end
+
+  test "an open page drops a withdrawn report and stops asking for it", %{conn: conn} do
+    s = site_with_report()
+    {:ok, view, _} = page(conn, s)
+    assert_receive {:query, id, pid, key, %{}}, 1_000
+    send(pid, {:phoenix_kit_console_answer, id, {:ok, %{"v" => 1, "views" => 12}}})
+    assert render(view) =~ "views=12"
+
+    item = %{"key" => "web_analytics.visits", "kind" => "stat", "source" => "web_analytics"}
+
+    {200, _} =
+      check_in(s.link_id, s.keys, s.token, token(),
+        extra: %{"manifest" => [item], "manifest_hash" => "h2"}
+      )
+
+    send(pid, :reload)
+    refute render(view) =~ "views=12"
+    render_click(view, "retry_report", %{})
+    refute_receive {:query, _, ^pid, ^key, _}
+  end
+
+  test "a removed viewer leaves the report even if the answer arrives before reload", %{
+    conn: conn
+  } do
+    s = site_with_report()
+    viewer = user_fixture()
+    {:ok, member} = Orgs.add_member(s.org, viewer.email, "viewer", s.user)
+    {:ok, view, _} = page(conn, %{s | user: viewer})
+    assert_receive {:query, id, pid, _key, %{}}, 1_000
+    :ok = Orgs.remove_member(s.org, member.uuid, s.user)
+    send(pid, {:phoenix_kit_console_answer, id, {:ok, %{"v" => 1, "views" => 9}}})
+    assert_redirect(view, "/admin/console")
+  end
+
+  test "a pending question is retried on the first live tick without a values frame", %{
+    conn: conn
+  } do
+    s = site_with_report()
+    {:ok, _view, _} = page(conn, s)
+    assert_receive {:query, id, pid, key, %{}}, 1_000
+    link = Repo.get!(SiteLink, s.link_id)
+    Repo.update!(Ecto.Changeset.change(link, capabilities: %{"live" => 1}))
+    :ok = Live.connected(link, 1)
+    send(pid, :tick)
+    assert_receive {:query, new_id, ^pid, ^key, %{}}, 1_000
+    refute new_id == id
+
+    # A fast reconnect can replace the socket without the page ever seeing it offline.
+    :ok = Live.connected(link, 2)
+    send(pid, :reload)
+    assert_receive {:query, latest_id, ^pid, ^key, %{}}, 1_000
+    refute latest_id == new_id
+    send(pid, :reload)
+    refute_receive {:query, _, ^pid, ^key, %{}}
   end
 end

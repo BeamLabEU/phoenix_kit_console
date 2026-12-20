@@ -32,7 +32,7 @@ Sites belong to an organisation; everyone gets a personal one. Three levels:
 | Level | Can |
 |---|---|
 | **Owner** | everything: the team, linking and removing sites |
-| **Operator** | sees everything; will send commands to sites once those exist |
+| **Operator** | sees everything and can approve site links. Can send commands once those exist |
 | **Viewer** | sees everything, changes nothing |
 
 People are invited by email and join when they next open the console with that
@@ -97,8 +97,17 @@ Modules.
 
 ## Development
 
-Against a local core: `PHOENIX_KIT_PATH=../phoenix_kit mix test`. The suite needs
-PostgreSQL (`PGDATABASE` to point it at an existing database).
+Development requires a local core checkout with `PhoenixKit.ConsoleAgent`. The published
+3.12.0 package lacks the site side of the protocol. With PostgreSQL running, use
+
+```sh
+export PHOENIX_KIT_PATH=../phoenix_kit
+mix deps.get
+MIX_ENV=test mix test.setup
+mix test
+```
+
+Set `PGDATABASE` to use an existing test database and skip the setup command.
 
 ## License
 

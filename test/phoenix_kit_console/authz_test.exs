@@ -5,6 +5,15 @@ defmodule PhoenixKitConsole.AuthzTest do
 
   alias PhoenixKitConsole.{Authz, Orgs}
 
+  test "a deleted organisation no longer grants permissions through stale memberships" do
+    owner = user_fixture()
+    {:ok, org} = Orgs.create_org(owner, %{name: "Former team"})
+    Repo.update!(Ecto.Changeset.change(org, deleted_at: DateTime.utc_now(:second)))
+
+    refute Authz.can?(owner, :view, org)
+    assert {:error, :forbidden} = Orgs.invite(org, "member@example.com", "viewer", owner)
+  end
+
   test "roles grant what the table says, and nothing outside the organisation" do
     owner = user_fixture()
     admin = user_fixture()

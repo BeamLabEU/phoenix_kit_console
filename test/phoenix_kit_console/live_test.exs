@@ -131,6 +131,13 @@ defmodule PhoenixKitConsole.LiveTest do
       assert :ok = Live.connected(link(ctx), 6)
     end
 
+    test "a connection cannot claim a link revoked during the upgrade", ctx do
+      link = link(ctx)
+      :ok = PhoenixKitConsole.Sites.unlink_site(link.site_uuid, :owner)
+      assert :stale = Live.connected(link, 1)
+      refute Live.connected?(link(ctx))
+    end
+
     test "a site too old for live view: no wake, state unavailable", ctx do
       repo().update_all(from(l in SiteLink, where: l.uuid == ^ctx.site.link_id),
         set: [capabilities: %{"items" => 1}]
@@ -282,6 +289,35 @@ defmodule PhoenixKitConsole.LiveTest do
     defp open(ctx, fence) do
       {:ok, state} = LiveSocket.init(%{link_uuid: ctx.site.link_id, fence: fence})
       state
+    end
+
+    test "a socket announces its arrival even before the first values frame", ctx do
+      PhoenixKitConsole.Events.subscribe_org(ctx.site.org.uuid)
+      open(ctx, 1)
+      assert_receive {:phoenix_kit_console, :site_live, %{site_uuid: uuid}}
+      assert uuid == ctx.site.site_id
+    end
+
+    test "a superseded socket drops pending answers and live values", ctx do
+      declare(ctx, ["core.users"])
+      old = %{open(ctx, 1) | streaming?: true}
+      {:push, _, old} = LiveSocket.handle_info({:query, "id", self(), "report", %{}}, old)
+      open(ctx, 2)
+
+      assert {:stop, :normal, {4001, _}, _} = LiveSocket.handle_info({:want, 120}, old)
+
+      assert {:stop, :normal, {4001, _}, _} =
+               LiveSocket.handle_info({:query, "new", self(), "report", %{}}, old)
+
+      answer = Jason.encode!(%{"type" => "answer", "id" => "id", "data" => %{}})
+      assert {:stop, :normal, {4001, _}, _} = LiveSocket.handle_in({answer, [opcode: :text]}, old)
+      refute_receive {:phoenix_kit_console_answer, _, _}
+
+      values =
+        Jason.encode!(%{"type" => "values", "values" => %{"core.users" => %{"kind" => "stat"}}})
+
+      assert {:stop, :normal, {4001, _}, _} = LiveSocket.handle_in({values, [opcode: :text]}, old)
+      assert PhoenixKitConsole.Snapshots.for_site(ctx.site.site_id) == []
     end
 
     test "tells the site to stream while someone looks, idle after", ctx do

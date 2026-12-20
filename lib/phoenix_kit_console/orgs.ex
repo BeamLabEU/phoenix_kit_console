@@ -109,7 +109,8 @@ defmodule PhoenixKitConsole.Orgs do
   def role(org_uuid, user_uuid) do
     repo().one(
       from(m in Membership,
-        where: m.org_uuid == ^org_uuid and m.user_uuid == ^user_uuid,
+        join: o in assoc(m, :org),
+        where: m.org_uuid == ^org_uuid and m.user_uuid == ^user_uuid and is_nil(o.deleted_at),
         select: m.role
       )
     )

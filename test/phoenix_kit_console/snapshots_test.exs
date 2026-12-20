@@ -215,10 +215,24 @@ defmodule PhoenixKitConsole.SnapshotsTest do
 
       assert length(Snapshots.for_site(s.site_id)) == 200
 
+      # Report answers share the cap. Updating an existing key still works.
+      reports = for key <- ["x.report", "x.k1"], do: %{"key" => key, "kind" => "report"}
+
+      {200, _} =
+        check_in(s.link_id, s.keys, n4, n5 = token(),
+          extra: %{"manifest" => reports, "manifest_hash" => "reports"}
+        )
+
+      link = Repo.get!(SiteLink, s.link_id)
+      Snapshots.store_report(link, "x.report", %{"views" => 1})
+      Snapshots.store_report(link, "x.k1", %{"views" => 2})
+      refute Snapshots.report(s.site_id, "x.report")
+      assert {%{"views" => 2}, _} = Snapshots.report(s.site_id, "x.k1")
+
       # 120 tombstones and 80 values in one check-in: every tombstone lands.
       tombs = Map.new(1..120, &{"x.k#{&1}", %{"tombstone" => true}})
       vals = Map.new(1..80, &{"y.v#{&1}", stat(&1)})
-      {200, _} = check_in(s.link_id, s.keys, n4, token(), items(Map.merge(tombs, vals)))
+      {200, _} = check_in(s.link_id, s.keys, n5, token(), items(Map.merge(tombs, vals)))
       keys = s.site_id |> Snapshots.for_site() |> Enum.map(& &1.item_key)
       refute Enum.any?(keys, &(&1 in Map.keys(tombs)))
       assert Enum.count(keys, &String.starts_with?(&1, "y.")) == 80

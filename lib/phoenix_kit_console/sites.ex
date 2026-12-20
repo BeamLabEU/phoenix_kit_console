@@ -12,13 +12,24 @@ defmodule PhoenixKitConsole.Sites do
   alias PhoenixKitConsole.{Authz, CheckIns, Events}
   alias PhoenixKitConsole.Schemas.{Site, SiteLink}
 
+  @doc "Number of sites in the organisation, excluding unlinked sites."
+  @spec count_linked(String.t()) :: non_neg_integer()
+  def count_linked(org_uuid) do
+    repo().aggregate(
+      from(s in Site, where: s.org_uuid == ^org_uuid and s.status != "unlinked"),
+      :count
+    )
+  end
+
+  defp newest_links, do: from(l in SiteLink, order_by: [desc: l.inserted_at, desc: l.uuid])
+
   @doc "The sites of an organisation with their current link, newest first."
   @spec list_sites(String.t()) :: [Site.t()]
   def list_sites(org_uuid) do
     from(s in Site,
       where: s.org_uuid == ^org_uuid,
       order_by: [asc: s.status == "unlinked", desc: s.inserted_at],
-      preload: [links: ^from(l in SiteLink, order_by: [desc: l.inserted_at])]
+      preload: [links: ^newest_links()]
     )
     |> repo().all()
   end
@@ -33,14 +44,8 @@ defmodule PhoenixKitConsole.Sites do
 
   def list_for_user(%{uuid: user_uuid}, opts) do
     query =
-      from(s in Site,
-        join: o in assoc(s, :org),
-        join: m in PhoenixKitConsole.Schemas.Membership,
-        on: m.org_uuid == o.uuid and m.user_uuid == ^user_uuid,
-        where: is_nil(o.deleted_at),
-        order_by: [desc: o.type == "personal", asc: o.name, asc: o.uuid],
-        preload: [links: ^from(l in SiteLink, order_by: [desc: l.inserted_at])],
-        select: %{site: s, org: o, role: m.role}
+      from([s, o] in visible_sites(user_uuid),
+        order_by: [desc: o.type == "personal", asc: o.name, asc: o.uuid]
       )
 
     query =
@@ -61,6 +66,28 @@ defmodule PhoenixKitConsole.Sites do
   end
 
   def list_for_user(_user, _opts), do: []
+
+  @doc "A site and the user's current membership, or nil if it is outside their console."
+  @spec get_for_user(map() | nil, String.t()) :: map() | nil
+  def get_for_user(%{uuid: user_uuid}, site_uuid) do
+    case Ecto.UUID.cast(site_uuid) do
+      {:ok, uuid} -> repo().one(from(s in visible_sites(user_uuid), where: s.uuid == ^uuid))
+      :error -> nil
+    end
+  end
+
+  def get_for_user(_user, _site_uuid), do: nil
+
+  defp visible_sites(user_uuid) do
+    from(s in Site,
+      join: o in assoc(s, :org),
+      join: m in PhoenixKitConsole.Schemas.Membership,
+      on: m.org_uuid == o.uuid and m.user_uuid == ^user_uuid,
+      where: is_nil(o.deleted_at),
+      preload: [links: ^newest_links()],
+      select: %{site: s, org: o, role: m.role}
+    )
+  end
 
   @doc """
   The name to show for a site: its own (the project title it reports), or its address
@@ -94,7 +121,7 @@ defmodule PhoenixKitConsole.Sites do
            repo().one(
              from(s in Site,
                where: s.uuid == ^uuid and s.org_uuid == ^org_uuid,
-               preload: [links: ^from(l in SiteLink, order_by: [desc: l.inserted_at])]
+               preload: [links: ^newest_links()]
              )
            ) do
       site

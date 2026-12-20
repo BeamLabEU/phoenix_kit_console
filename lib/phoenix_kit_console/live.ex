@@ -97,14 +97,11 @@ defmodule PhoenixKitConsole.Live do
   (no active link, or a site too old for live view).
   """
   @spec live_state(Site.t()) :: atom()
-  def live_state(%Site{uuid: uuid}) do
-    case active_link(uuid) do
-      nil -> :unavailable
-      %SiteLink{} = link -> link_state(link)
-    end
-  end
+  def live_state(%Site{uuid: uuid}), do: link_state(active_link(uuid))
 
-  defp link_state(link) do
+  @doc "Live state from a link already loaded with its site."
+  @spec link_state(SiteLink.t() | nil) :: atom()
+  def link_state(%SiteLink{status: "active"} = link) do
     cond do
       not live_capable?(link) -> :unavailable
       connected?(link) -> :live
@@ -112,6 +109,8 @@ defmodule PhoenixKitConsole.Live do
       true -> :connecting
     end
   end
+
+  def link_state(_), do: :unavailable
 
   @doc "Whether a socket of `link` was heard from in the last 30 s."
   @spec connected?(SiteLink.t()) :: boolean()
@@ -319,7 +318,9 @@ defmodule PhoenixKitConsole.Live do
 
     {count, _} =
       repo().update_all(
-        from(l in SiteLink, where: l.uuid == ^uuid and l.live_fence < ^fence),
+        from(l in SiteLink,
+          where: l.uuid == ^uuid and l.status == "active" and l.live_fence < ^fence
+        ),
         set: [live_fence: fence, live_connected_at: now, live_seen_at: now]
       )
 

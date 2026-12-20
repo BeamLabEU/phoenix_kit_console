@@ -47,18 +47,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
 
   @impl true
   def handle_params(%{"id" => id}, _uri, socket) do
-    socket = socket |> assign(:site_id, id) |> load()
-
-    case socket.assigns.site do
-      nil ->
-        {:noreply,
-         socket
-         |> put_flash(:error, gettext("That site isn't in your console."))
-         |> push_navigate(to: Context.sites_path())}
-
-      site ->
-        {:noreply, Context.site_trail(socket, site, gettext("Team"))}
-    end
+    {:noreply, socket |> assign(:site_id, id) |> load()}
   end
 
   defp load(socket) do
@@ -69,13 +58,12 @@ defmodule PhoenixKitConsole.Web.TeamLive do
         socket
 
       org ->
-        site_count =
-          org.uuid |> Sites.list_sites() |> Enum.count(&(&1.status != "unlinked"))
-
-        assign(socket,
+        socket
+        |> Context.site_trail(socket.assigns.site, gettext("Team"))
+        |> assign(
           members: Orgs.members(org.uuid),
           invites: Orgs.invites(org.uuid),
-          site_count: site_count
+          site_count: Sites.count_linked(org.uuid)
         )
     end
   end

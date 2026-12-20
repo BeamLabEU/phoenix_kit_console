@@ -26,6 +26,8 @@ defmodule PhoenixKitConsole.LiveSocket do
   """
   @behaviour WebSock
 
+  import Ecto.Query
+
   alias PhoenixKit.PubSub.Manager
   alias PhoenixKitConsole.{Events, Live, Snapshots}
   alias PhoenixKitConsole.Schemas.SiteLink
@@ -43,6 +45,8 @@ defmodule PhoenixKitConsole.LiveSocket do
          :ok <- Live.connected(link, fence) do
       Manager.subscribe(Live.link_topic(uuid))
       Manager.broadcast(Live.link_topic(uuid), {:live_taken, fence, self()})
+      # Report-only sites may never send a values frame. Pages can ask again now.
+      broadcast(link)
       Process.send_after(self(), :tick, 0)
 
       {:ok,
@@ -73,15 +77,17 @@ defmodule PhoenixKitConsole.LiveSocket do
 
     case decoded do
       {:ok, %{"type" => "answer", "id" => id} = answer} when is_map_key(pending, id) ->
-        {pid, _at} = Map.fetch!(pending, id)
-        send(pid, {:phoenix_kit_console_answer, id, answer_result(answer)})
+        with {:ok, _link} <- current_link(state) do
+          {pid, _at} = Map.fetch!(pending, id)
+          send(pid, {:phoenix_kit_console_answer, id, answer_result(answer)})
 
-        {:ok,
-         %{
-           state
-           | pending: Map.delete(pending, id),
-             heard_at: System.monotonic_time(:millisecond)
-         }}
+          {:ok,
+           %{
+             state
+             | pending: Map.delete(pending, id),
+               heard_at: System.monotonic_time(:millisecond)
+           }}
+        end
 
       _ ->
         handle_values(raw, state)
@@ -110,18 +116,49 @@ defmodule PhoenixKitConsole.LiveSocket do
 
     with true <- on_time?,
          true <- state.streaming?,
-         {:ok, %{"type" => "values", "values" => %{} = values}} <- Jason.decode(raw),
-         %SiteLink{status: "active", live_fence: fence} = link when fence == state.fence <-
-           repo().get(SiteLink, state.link_uuid) do
-      Snapshots.store(link, %{"items" => values |> Map.reject(&tombstone?/1) |> declared(link)})
-      Live.seen(state.link_uuid, state.fence)
+         {:ok, %{"type" => "values", "values" => %{} = values}} <- Jason.decode(raw) do
+      store_values(state, values)
+    else
+      _ -> {:ok, state}
+    end
+  end
+
+  # Take the same lock as check-ins and unlinking. The manifest, fence and active
+  # status must stay current until the last snapshot has been written.
+  defp store_values(state, values) do
+    {:ok, result} =
+      repo().transaction(fn ->
+        with {:ok, link} <- current_link(state, lock: true) do
+          items = values |> Map.reject(&tombstone?/1) |> declared(link)
+          Snapshots.store(link, %{"items" => items})
+          Live.seen(state.link_uuid, state.fence)
+          {:ok, link}
+        end
+      end)
+
+    with {:ok, link} <- result do
       broadcast(link)
       {:ok, state}
-    else
-      %SiteLink{status: "active"} -> {:stop, :normal, {4001, "superseded"}, state}
-      %SiteLink{} -> {:stop, :normal, {4003, "link not active"}, state}
-      nil -> {:stop, :normal, {4003, "link not active"}, state}
-      _ -> {:ok, state}
+    end
+  end
+
+  defp current_link(state, opts \\ []) do
+    query = from(l in SiteLink, where: l.uuid == ^state.link_uuid)
+
+    query =
+      if opts[:lock],
+        do: lock(query, "FOR UPDATE"),
+        else: select(query, [l], struct(l, [:status, :live_fence]))
+
+    case repo().one(query) do
+      %SiteLink{status: "active", live_fence: fence} = link when fence == state.fence ->
+        {:ok, link}
+
+      %SiteLink{status: "active"} ->
+        {:stop, :normal, {4001, "superseded"}, state}
+
+      _ ->
+        {:stop, :normal, {4003, "link not active"}, state}
     end
   end
 
@@ -139,31 +176,31 @@ defmodule PhoenixKitConsole.LiveSocket do
         answer_budget: @answer_budget
     }
 
-    case repo().get(SiteLink, state.link_uuid) do
-      %SiteLink{status: "active", live_fence: fence} when fence <= state.fence ->
-        if System.monotonic_time(:millisecond) - state.heard_at <= @silent_ms,
-          do: Live.seen(state.link_uuid, state.fence)
+    with {:ok, _link} <- current_link(state) do
+      if System.monotonic_time(:millisecond) - state.heard_at <= @silent_ms,
+        do: Live.seen(state.link_uuid, state.fence)
 
-        tell(state, Live.wanted?(state.site_uuid))
-
-      _ ->
-        {:stop, :normal, {4003, "link not active"}, state}
+      tell(state, Live.wanted?(state.site_uuid))
     end
   end
 
-  def handle_info({:want, _ttl}, state), do: tell(%{state | streaming?: false}, true)
+  def handle_info({:want, _ttl}, state) do
+    with {:ok, _link} <- current_link(state), do: tell(state, true)
+  end
 
   def handle_info({:query, id, pid, key, params}, state)
       when is_binary(id) and is_pid(pid) and is_binary(key) and is_map(params) do
-    now = System.monotonic_time(:millisecond)
-    pending = expire(state.pending, now)
+    with {:ok, _link} <- current_link(state) do
+      now = System.monotonic_time(:millisecond)
+      pending = expire(state.pending, now)
 
-    if map_size(pending) >= @max_pending do
-      send(pid, {:phoenix_kit_console_answer, id, {:error, "busy"}})
-      {:ok, %{state | pending: pending}}
-    else
-      frame = Jason.encode!(%{"type" => "query", "id" => id, "key" => key, "params" => params})
-      {:push, {:text, frame}, %{state | pending: Map.put(pending, id, {pid, now})}}
+      if map_size(pending) >= @max_pending do
+        send(pid, {:phoenix_kit_console_answer, id, {:error, "busy"}})
+        {:ok, %{state | pending: pending}}
+      else
+        frame = Jason.encode!(%{"type" => "query", "id" => id, "key" => key, "params" => params})
+        {:push, {:text, frame}, %{state | pending: Map.put(pending, id, {pid, now})}}
+      end
     end
   end
 

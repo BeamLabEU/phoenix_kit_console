@@ -202,47 +202,63 @@ defmodule PhoenixKitConsole.Snapshots do
   operator asks), only for a key the manifest declares as a report.
   """
   @spec store_report(SiteLink.t(), String.t(), map()) :: :ok
-  def store_report(%SiteLink{manifest: manifest} = link, key, %{} = data) when is_binary(key) do
-    entry = Enum.find(manifest || [], &(&1["key"] == key and &1["kind"] == "report"))
-    json = if entry, do: Jason.encode!(%{"kind" => "report", "data" => data})
+  def store_report(%SiteLink{uuid: uuid}, key, %{} = data) when is_binary(key) do
+    json = Jason.encode!(%{"kind" => "report", "data" => data})
 
-    if entry && byte_size(json) <= @max_report do
-      personal? = entry["personal_data"] == true
-      sensitivity = if entry["sensitivity"] == "ops", do: "ops", else: "business"
-
-      with {encoding, body, nil} <- encode(json, personal?) do
-        now = DateTime.utc_now() |> DateTime.truncate(:second)
-
-        repo().insert!(
-          %Snapshot{
-            site_uuid: link.site_uuid,
-            item_key: key,
-            kind: "report",
-            encoding: encoding,
-            body: body,
-            sensitivity: sensitivity,
-            collected_at: now,
-            inserted_at: now,
-            updated_at: now
-          },
-          on_conflict:
-            {:replace,
-             [
-               :kind,
-               :encoding,
-               :body,
-               :attention,
-               :error,
-               :sensitivity,
-               :collected_at,
-               :updated_at
-             ]},
-          conflict_target: [:site_uuid, :item_key]
-        )
-      end
+    if byte_size(json) <= @max_report do
+      repo().transaction(fn -> store_report_locked(uuid, key, json) end)
     end
 
     :ok
+  end
+
+  # The page's copy can predate an unlink or a change to what is shared.
+  # Serialize with both, including changes to the report's privacy settings.
+  defp store_report_locked(uuid, key, json) do
+    query =
+      from(l in SiteLink, where: l.uuid == ^uuid and l.status == "active", lock: "FOR UPDATE")
+
+    with %SiteLink{} = link <- repo().one(query),
+         %{} = entry <- Enum.find(link.manifest, &(&1["key"] == key and &1["kind"] == "report")),
+         keys = keys_of(link.site_uuid),
+         true <- length(keys) < @max_per_site or key in keys do
+      save_report(link.site_uuid, key, entry, json)
+    end
+  end
+
+  defp save_report(site_uuid, key, entry, json) do
+    sensitivity = if entry["sensitivity"] == "ops", do: "ops", else: "business"
+
+    with {encoding, body, nil} <- encode(json, entry["personal_data"] == true) do
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+      repo().insert!(
+        %Snapshot{
+          site_uuid: site_uuid,
+          item_key: key,
+          kind: "report",
+          encoding: encoding,
+          body: body,
+          sensitivity: sensitivity,
+          collected_at: now,
+          inserted_at: now,
+          updated_at: now
+        },
+        on_conflict:
+          {:replace,
+           [
+             :kind,
+             :encoding,
+             :body,
+             :attention,
+             :error,
+             :sensitivity,
+             :collected_at,
+             :updated_at
+           ]},
+        conflict_target: [:site_uuid, :item_key]
+      )
+    end
   end
 
   @doc "The kept answer of `site_uuid`'s report `key`: `{data, at}` or nil."

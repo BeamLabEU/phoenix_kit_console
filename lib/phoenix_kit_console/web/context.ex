@@ -13,7 +13,6 @@ defmodule PhoenixKitConsole.Web.Context do
 
   import Phoenix.Component, only: [assign: 2, assign: 3]
 
-  alias PhoenixKit.PubSub.Manager
   alias PhoenixKit.Utils.Routes
   alias PhoenixKitConsole.{Authz, Events, Orgs, Sites}
 
@@ -50,44 +49,36 @@ defmodule PhoenixKitConsole.Web.Context do
 
   @doc """
   Finds `site_uuid` among the person's organisations: assigns `site`, `org` and `role`,
-  or `site: nil` when it isn't theirs.
+  or redirects to the console when access is missing, including on a later refresh.
   """
   def assign_site(socket, site_uuid) do
     user = socket.assigns[:user] || current_user(socket)
-    orgs = if user, do: Orgs.list_for_user(user), else: []
 
-    found =
-      Enum.find_value(orgs, fn {org, role} ->
-        case Sites.get_site(org.uuid, site_uuid) do
-          nil -> nil
-          site -> {site, org, role}
-        end
-      end)
-
-    case found do
-      {site, org, role} ->
+    case Sites.get_for_user(user, site_uuid) do
+      %{site: site, org: org, role: role} ->
         socket
-        |> assign(user: user, orgs: orgs, site: site, org: org, role: role)
+        |> assign(user: user, site: site, org: org, role: role)
         |> subscribe(org)
 
       nil ->
-        assign(socket, user: user, orgs: orgs, site: nil, org: nil, role: nil)
+        socket
+        |> assign(user: user, site: nil, org: nil, role: nil)
+        |> subscribe(nil)
+        |> Phoenix.LiveView.put_flash(:error, gettext("That site isn't in your console."))
+        |> Phoenix.LiveView.push_navigate(to: sites_path())
     end
   end
 
-  defp subscribe(socket, nil), do: socket
-
-  defp subscribe(%{assigns: %{subscribed: uuid}} = socket, %{uuid: uuid}), do: socket
-
   defp subscribe(socket, org) do
-    if Phoenix.LiveView.connected?(socket) do
-      if socket.assigns[:subscribed],
-        do: Manager.unsubscribe(Events.org_topic(socket.assigns.subscribed))
+    previous = socket.assigns[:subscribed]
+    uuid = org && org.uuid
 
-      Events.subscribe_org(org.uuid)
+    if Phoenix.LiveView.connected?(socket) and previous != uuid do
+      if previous, do: Events.unsubscribe_org(previous)
+      if uuid, do: Events.subscribe_org(uuid)
     end
 
-    assign(socket, :subscribed, org.uuid)
+    assign(socket, :subscribed, uuid)
   end
 
   @doc "Whether the person's role in the organisation in view allows `action`."

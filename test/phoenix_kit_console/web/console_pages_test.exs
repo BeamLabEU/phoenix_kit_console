@@ -123,6 +123,15 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
   end
 
   describe "Team" do
+    test "removing a viewer returns their open team page to the console", %{conn: conn} do
+      s = linked_site(user_fixture())
+      viewer = user_fixture()
+      {:ok, member} = Orgs.add_member(s.org, viewer.email, "viewer", s.user)
+      {:ok, view, _} = live(sign_in(conn, viewer), "/admin/console/sites/#{s.site_id}/team")
+      :ok = Orgs.remove_member(s.org, member.uuid, s.user)
+      assert_redirect(view, "/admin/console")
+    end
+
     test "an owner adds a member; a member sees but can't manage", %{conn: conn} do
       owner = user_fixture()
       member = user_fixture()

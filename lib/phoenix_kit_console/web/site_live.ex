@@ -58,7 +58,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
        report_generic?: false,
        report_at: nil,
        report_query: nil,
-       report_live?: false,
+       report_fence: nil,
        report_error: nil,
        report_timer: nil,
        report_quiet: false
@@ -67,58 +67,58 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   @impl true
   def handle_params(%{"id" => id} = params, _uri, socket) do
-    socket =
-      socket
-      |> reset_report(id, params["source"])
-      |> assign(site_id: id, source: params["source"])
-      |> load()
-
-    case socket.assigns.site do
-      nil ->
-        {:noreply,
-         socket
-         |> put_flash(:error, gettext("That site isn't in your console."))
-         |> push_navigate(to: Context.sites_path())}
-
-      site when socket.assigns.live_action == :source ->
-        if socket.assigns.source in socket.assigns.sources do
-          {:noreply, socket |> put_trail(site) |> want_live() |> open_report()}
-        else
-          {:noreply, push_navigate(socket, to: Context.site_path(site))}
-        end
-
-      site ->
-        {:noreply, socket |> put_trail(site) |> want_live()}
-    end
+    socket = if socket.assigns[:site_id] == id, do: socket, else: reset_report(socket)
+    socket = assign(socket, site_id: id, source: params["source"])
+    {:noreply, load(socket, :open)}
   end
 
-  defp load(socket) do
+  defp load(socket, mode \\ :refresh) do
     socket = Context.assign_site(socket, socket.assigns.site_id)
 
     case socket.assigns.site do
       nil ->
-        socket
+        reset_report(socket)
 
       site ->
         link = Sites.current_link(site)
         business = Context.can?(socket.assigns, :view_business)
 
-        items = Items.for_site(site, link, business: business)
-        source = socket.assigns.source
+        socket =
+          socket
+          |> assign(link: link, state: Sites.state(site), live_state: Live.link_state(link))
+          |> put_trail(site)
 
-        assign(socket,
-          link: link,
-          state: Sites.state(site),
-          items:
-            if(socket.assigns.live_action == :source,
-              do: Enum.filter(items, &(&1.source == source)),
-              else: Enum.filter(items, &(&1.source in [nil, "core"]))
-            ),
-          sources: Items.sources(link, business: business),
-          reports: Enum.filter(Items.reports(link, business: business), &(&1.source == source)),
-          live_state: Live.live_state(site)
-        )
+        socket = if mode == :open, do: want_live(socket), else: socket
+        load_tab(socket, site, link, business)
     end
+  end
+
+  defp load_tab(%{assigns: %{live_action: :settings}} = socket, _site, _link, _business),
+    do: reset_report(socket)
+
+  defp load_tab(
+         %{assigns: %{live_action: :source, source: source}} = socket,
+         site,
+         link,
+         business
+       ) do
+    if site.status == "unlinked" or source not in Items.sources(link, business: business) do
+      socket |> reset_report() |> push_navigate(to: Context.site_path(site))
+    else
+      report = Enum.find(Items.reports(link, business: business), &(&1.source == source))
+
+      if report && link.status == "active" do
+        open_report(socket, report)
+      else
+        items = Items.for_site(site, link, business: business)
+        socket |> reset_report() |> assign(:items, Enum.filter(items, &(&1.source == source)))
+      end
+    end
+  end
+
+  defp load_tab(socket, site, link, business) do
+    items = Items.for_site(site, link, business: business)
+    socket |> reset_report() |> assign(:items, Enum.filter(items, &(&1.source in [nil, "core"])))
   end
 
   defp put_trail(socket, site) do
@@ -151,55 +151,37 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   # ── a module's report ──────────────────────────────────────────────────
 
-  # Another site or module: its report starts over.
-  defp reset_report(%{assigns: %{site_id: id, source: source}} = socket, id, source), do: socket
+  # Forget the old answer, its timer and any question still in flight together.
+  defp reset_report(%{assigns: %{report: nil}} = socket), do: socket
 
-  defp reset_report(socket, _id, _source) do
+  defp reset_report(socket) do
     socket
     |> cancel_refresh()
     |> assign(
       report: nil,
+      report_view: nil,
+      report_generic?: false,
       report_params: %{},
       report_data: nil,
       report_at: nil,
       report_query: nil,
+      report_fence: nil,
       report_error: nil,
       report_quiet: false
     )
   end
 
-  # The source's first report this console can draw: the kept answer at once, then a fresh one.
-  defp open_report(socket) do
-    report = List.first(socket.assigns.reports)
-    view = report && Renderers.find(report.renderer)
-    # Without the module that draws it, the report is drawn plainly from its answer.
-    generic? = not is_nil(report) and is_nil(view)
-    view = if generic?, do: GenericReport, else: view
+  # Keep the filters and pending question only while the same report is shared.
+  defp open_report(%{assigns: %{report: report}} = socket, report), do: socket
 
-    socket =
-      assign(socket,
-        report: report,
-        report_view: view,
-        report_generic?: generic?,
-        report_error: nil
-      )
+  defp open_report(socket, report) do
+    view = Renderers.find(report.renderer)
 
-    cond do
-      is_nil(report) ->
-        socket
-
-      # Back on a report already shown: keep refreshing it (a tick that came while away was
-      # dropped).
-      not is_nil(socket.assigns.report_at) ->
-        if is_nil(socket.assigns[:report_timer]) and is_nil(socket.assigns.report_query),
-          do: schedule_refresh(socket),
-          else: socket
-
-      true ->
-        socket
-        |> show_kept()
-        |> ask()
-    end
+    socket
+    |> reset_report()
+    |> assign(report: report, report_view: view || GenericReport, report_generic?: is_nil(view))
+    |> show_kept()
+    |> ask()
   end
 
   defp show_kept(%{assigns: %{report: report, report_view: view, site: site}} = socket) do
@@ -219,7 +201,8 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
           assign(socket,
             report_query: id,
-            report_live?: socket.assigns.live_state == :live,
+            report_fence:
+              if(socket.assigns.live_state == :live, do: socket.assigns.link.live_fence),
             report_error: nil,
             report_quiet: false
           )
@@ -234,9 +217,10 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   defp ask(socket), do: socket
 
-  # A question asked before the site was connected went nowhere: ask again once it is.
-  defp reask(%{assigns: %{report_query: id, report_live?: false, live_state: :live}} = socket)
-       when is_binary(id),
+  # A pending question belongs to one socket. A fast reconnect can replace it
+  # without an intervening refresh ever seeing the site offline.
+  defp reask(%{assigns: %{report_query: id, live_state: :live} = assigns} = socket)
+       when is_binary(id) and assigns.report_fence != assigns.link.live_fence,
        do: ask(socket)
 
   defp reask(socket), do: socket
@@ -312,7 +296,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   end
 
   @impl true
-  def handle_info({:phoenix_kit_console, :site_live, %{site_uuid: uuid}}, socket) do
+  def handle_info({:phoenix_kit_console, _event, %{site_uuid: uuid}}, socket) do
     case socket.assigns.site do
       %{uuid: ^uuid} -> {:noreply, schedule_reload(socket)}
       _ -> {:noreply, socket}
@@ -328,8 +312,15 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   def handle_info(
         {:phoenix_kit_console_answer, id, result},
         %{assigns: %{report_query: id}} = socket
-      ),
-      do: {:noreply, answer(socket, result)}
+      )
+      when is_binary(id) do
+    # A membership or manifest change can arrive before the debounced reload.
+    socket = socket |> load() |> reask()
+
+    if socket.assigns.report_query == id,
+      do: {:noreply, answer(socket, result)},
+      else: {:noreply, socket}
+  end
 
   # Live: the report is asked again (same period), unless a question is still open.
   def handle_info({:refresh_report, tag}, %{assigns: %{report_timer: {_, tag}}} = socket) do
@@ -375,7 +366,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   def handle_info(:tick, socket) do
     Process.send_after(self(), :tick, @tick_ms)
-    {:noreply, load(socket)}
+    {:noreply, socket |> load() |> reask()}
   end
 
   def handle_info(_msg, socket), do: {:noreply, socket}
@@ -445,6 +436,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     ~H"""
     <div class="container flex flex-col mx-auto px-4 py-6 gap-4" id={"site-#{@site.uuid}"}>
       <.summary site={@site} state={@state} live_state={@live_state} now={@now} />
+      <.state_alerts state={@state} />
 
       <%= cond do %>
         <% @report && @report_view -> %>

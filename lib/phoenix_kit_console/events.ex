@@ -2,8 +2,8 @@ defmodule PhoenixKitConsole.Events do
   @moduledoc """
   The console's lifecycle events, broadcast over PhoenixKit's PubSub so pages refresh and
   services (backups, hosting, later) can react: `:site_created`, `:site_linked`,
-  `:site_checked_in`, `:site_live` (values arrived over a live socket, at most one a second
-  per site), `:link_forked`, `:link_quarantined`, `:link_revoked`, `:site_unlinked`,
+  `:site_checked_in`, `:site_live` (a socket opened or closed, or live values arrived),
+  `:link_forked`, `:link_quarantined`, `:link_revoked`, `:site_unlinked`,
   `:members_changed`.
 
   Topics: `"phoenix_kit_console:org:<org row uuid>"` for one organisation, and
