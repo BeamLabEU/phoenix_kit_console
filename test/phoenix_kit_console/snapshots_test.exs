@@ -77,6 +77,34 @@ defmodule PhoenixKitConsole.SnapshotsTest do
     assert Repo.get!(Site, s.site_id).attention == "ok"
   end
 
+  test "an oversized manifest cannot lose the privacy flag or advance the chain" do
+    s = linked_site()
+    manifest = for i <- 1..200, do: %{"key" => "x.#{i}", "kind" => "stat"}
+    personal = %{"key" => "x.personal", "kind" => "stat", "personal_data" => true}
+    oversized = manifest ++ [personal]
+    next = token()
+
+    extra = %{
+      "manifest" => oversized,
+      "manifest_hash" => PhoenixKit.ConsoleAgent.Items.manifest_hash(oversized),
+      "items" => %{"x.personal" => stat(42)}
+    }
+
+    assert {422, %{"reason" => "manifest_too_large"}} =
+             check_in(s.link_id, s.keys, s.token, next, extra: extra)
+
+    assert [] = Snapshots.for_site(s.site_id)
+    assert %SiteLink{manifest_hash: nil, manifest: []} = Repo.get!(SiteLink, s.link_id)
+
+    # The same token pair still works once the site reduces its selection.
+    smaller = %{extra | "manifest" => tl(oversized), "manifest_hash" => "smaller"}
+
+    assert {200, %{"manifest_ack" => "smaller"}} =
+             check_in(s.link_id, s.keys, s.token, next, extra: smaller)
+
+    assert [%Snapshot{encoding: "enc:v1"}] = Snapshots.for_site(s.site_id)
+  end
+
   test "a tombstone deletes the item" do
     s = linked_site()
     n2 = token()
@@ -99,6 +127,21 @@ defmodule PhoenixKitConsole.SnapshotsTest do
     assert snap.encoding == "enc:v1"
     refute snap.body =~ "a@b.c"
     assert {:ok, %{"data" => %{"rows" => [["a@b.c"]]}}} = Snapshots.decode(snap)
+  end
+
+  test "personal error messages stay inside the encrypted body" do
+    s = linked_site()
+    item = %{"kind" => "table", "error" => "Missing a@b.c"}
+
+    assert {200, _} =
+             check_in(s.link_id, s.keys, s.token, token(), with_manifest(%{"x.emails" => item}))
+
+    assert [%Snapshot{encoding: "enc:v1", error: nil}] = Snapshots.for_site(s.site_id)
+
+    %{site: site} = Sites.get_for_user(s.user, s.site_id)
+
+    assert [%{error: "Missing a@b.c"}] =
+             Items.for_site(site, Sites.current_link(site), business: true)
   end
 
   test "a forked or quarantined check-in stores nothing" do

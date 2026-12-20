@@ -42,6 +42,11 @@ an account. Every check goes through `PhoenixKitConsole.Authz.can?/4`.
 
 On a public console, give the role new accounts get the `console` permission.
 
+Before deleting a team owner's account, make sure another owner can take over.
+When account deletion removes the last owner, the console retires the organisation,
+revokes its site links, clears its snapshots and cancels outstanding invitations
+and approvals. A team with another owner keeps its sites.
+
 ## The protocol
 
 At the root of the console's site, whatever its PhoenixKit URL prefix (`console` is a
@@ -61,6 +66,11 @@ through and the signature covers exactly the bytes received. The chain token in 
 check-in lets the console tell a copied database (staging made from production) or a
 restore from backup from the real site; only hashes of tokens are stored.
 
+A site can declare up to 200 shared items in its manifest. A larger manifest
+returns HTTP 422 with `manifest_too_large`. Reduce the selection on the site to
+resume check-ins. The console keeps the previous manifest and snapshots until a
+valid check-in arrives or the snapshots expire.
+
 **Live view.** Nothing stays open while nobody watches. When someone opens a site, the
 console sends a signed wake-up to the site (`POST <site>/<prefix>/console/wake`, the path
 the site reports in its check-ins), and
@@ -70,7 +80,12 @@ box, a firewall) goes live at its next check-in instead, and its admin can choos
 
 ## Configuration
 
-All optional:
+Linking requires working PhoenixKit integration encryption. Configure a stable
+`config :phoenix_kit, :integrations_encryption_key` secret on every console node
+or use core's `secret_key_base` fallback. Keep the same secret across deployments.
+The console refuses to create its signing key in plaintext.
+
+The following console settings are optional.
 
 ```elixir
 config :phoenix_kit_console,
@@ -92,8 +107,12 @@ config :phoenix_kit_console,
 {:phoenix_kit_console, "~> 0.1"}
 ```
 
-then `mix phoenix_kit.update` (creates the tables) and switch the module on in Admin →
-Modules.
+Run `mix phoenix_kit.update` in the host, apply the generated migration with
+`mix ecto.migrate` if prompted, then enable Console in Admin → Modules.
+
+Disabling Console temporarily returns HTTP 503 on protocol routes and closes
+live streams. Existing sites retry and can resume after re-enabling. To stop
+a site permanently, revoke its link in the site's Settings tab.
 
 ## Development
 

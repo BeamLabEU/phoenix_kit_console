@@ -9,6 +9,8 @@ defmodule PhoenixKitConsole.Web.LiveSocketController do
   """
   use Phoenix.Controller, formats: [:json]
 
+  plug(PhoenixKitConsole.Web.RequireEnabled)
+
   alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
   alias PhoenixKit.Users.RateLimiter.Backend
   alias PhoenixKitConsole.{LiveSocket, Nonces}

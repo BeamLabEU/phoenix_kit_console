@@ -7,14 +7,14 @@ defmodule PhoenixKitConsole do
   itself from Settings → Console and checks in on its own clock.
 
   * Pages in the admin area, behind the `console` permission, as subtabs of Console:
-    Sites (`/admin/console`, the landing page), Team (`/admin/console/team`); and, not in
-    the menu, Add a site (`/admin/console/add`), a site's Overview and Settings
-    (`/admin/console/sites/:id`, `…/settings`), approving a link (`/admin/console/link`). On a
+    Sites (`/admin/console`), Add a site (`/admin/console/add`), approving a link
+    (`/admin/console/link`), and each site's Overview (`/admin/console/sites/:id`),
+    Team (`…/team`), Settings (`…/settings`) and module reports (`…/m/:source`). On a
     public console (phoenixkit.eu) the role new accounts get holds `console`, so a customer
     sees this and nothing else of the admin area.
   * The protocol at the root of the site (`PhoenixKitConsole.Routes`):
     `GET /console/link`, `POST /console/api/v1/link/exchange`,
-    `POST /console/api/v1/check-in`, `POST /console/api/v1/unlink`.
+    `POST /console/api/v1/check-in`, `POST /console/api/v1/unlink`, `GET /console/api/v1/live`.
   * Tables: `PhoenixKitConsole.Migrations`.
   * One permission function: `PhoenixKitConsole.Authz.can?/4`.
   * Services plug in through `PhoenixKitConsole.Service` (none yet).
@@ -75,9 +75,11 @@ defmodule PhoenixKitConsole do
     }
   end
 
+  @doc "The coordinator for the console database migrations."
   @impl PhoenixKit.Module
   def migration_module, do: PhoenixKitConsole.Migrations
 
+  @doc "The public protocol routes mounted at the console origin."
   @impl PhoenixKit.Module
   def route_module, do: PhoenixKitConsole.Routes
 

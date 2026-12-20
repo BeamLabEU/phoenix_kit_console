@@ -84,6 +84,14 @@ defmodule PhoenixKitConsole.Web.LinkLive do
       {:ok, url} ->
         {:noreply, redirect(socket, external: url)}
 
+      {:error, :encryption_unavailable} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           gettext("The console needs a working encryption key to link a site.")
+         )}
+
       {:error, :rate_limited} ->
         {:noreply, put_flash(socket, :error, gettext("Too many links approved this hour."))}
 

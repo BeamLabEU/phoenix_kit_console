@@ -80,11 +80,17 @@ defmodule PhoenixKitConsole.Snapshots do
   defp item_meta(key, personal, ops),
     do: %{personal?: key in personal, sensitivity: if(key in ops, do: "ops", else: "business")}
 
+  # Never acknowledge a partial manifest. The agent would stop sending it and a
+  # personal item beyond the cut would be treated as an ordinary value forever.
+  # Roll back the whole check-in, including the chain advance, so it can be retried.
+  defp store_manifest(_link, %{"manifest" => entries})
+       when is_list(entries) and length(entries) > @max_manifest,
+       do: repo().rollback(:manifest_too_large)
+
   defp store_manifest(link, %{"manifest" => manifest, "manifest_hash" => hash})
        when is_list(manifest) and is_binary(hash) and byte_size(hash) <= 64 do
     entries =
       manifest
-      |> Enum.take(@max_manifest)
       # The same key rule as values: a key a snapshot can't hold isn't declared at all.
       |> Enum.filter(&(is_map(&1) and is_binary(&1["key"]) and byte_size(&1["key"]) <= 120))
       |> Enum.map(&sanitize_entry/1)
@@ -118,6 +124,7 @@ defmodule PhoenixKitConsole.Snapshots do
     |> repo().update!()
   end
 
+  defp store_manifest(_link, %{"manifest" => _}), do: repo().rollback(:invalid_manifest)
   defp store_manifest(link, _body), do: link
 
   @entry_fields ~w(key kind title description unit measure every sensitivity personal_data source renderer)
@@ -180,7 +187,9 @@ defmodule PhoenixKitConsole.Snapshots do
         body: body,
         attention: attention(item["attention"]),
         sensitivity: sensitivity,
-        error: error || text(item["error"], 200),
+        # A site's error message may itself contain personal data. When the
+        # body is encrypted, read the message from there instead of copying it.
+        error: error || if(encoding == "json", do: text(item["error"], 200)),
         collected_at: collected_at(item["at"]),
         inserted_at: now,
         updated_at: now
@@ -219,7 +228,7 @@ defmodule PhoenixKitConsole.Snapshots do
   def store_report(%SiteLink{uuid: uuid}, key, %{} = data) when is_binary(key) do
     json = Jason.encode!(%{"kind" => "report", "data" => data})
 
-    if byte_size(json) <= @max_report do
+    if byte_size(json) <= @max_report and PhoenixKitConsole.enabled?() do
       repo().transaction(fn -> store_report_locked(uuid, key, json) end)
     end
 

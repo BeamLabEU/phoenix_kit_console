@@ -46,7 +46,9 @@ defmodule PhoenixKitConsole.Live do
   """
   @spec want(Site.t(), map() | nil) :: atom()
   def want(%Site{uuid: uuid} = site, actor) do
-    if Authz.can?(actor, :view, site), do: extend(site, uuid), else: :unavailable
+    if PhoenixKitConsole.enabled?() and Authz.can?(actor, :view, site),
+      do: extend(site, uuid),
+      else: :unavailable
   rescue
     _ -> :unavailable
   catch
@@ -81,7 +83,8 @@ defmodule PhoenixKitConsole.Live do
           {:ok, String.t()} | {:error, :unavailable | :forbidden}
   def query(%Site{uuid: uuid} = site, actor, key, params)
       when is_binary(key) and is_map(params) do
-    with %SiteLink{} = link <- active_link(uuid) || {:error, :unavailable},
+    with true <- PhoenixKitConsole.enabled?() || {:error, :unavailable},
+         %SiteLink{} = link <- active_link(uuid) || {:error, :unavailable},
          %{} = report <- declared_report(link, key) || {:error, :unavailable},
          true <- Authz.can?(actor, report_right(report), site) || {:error, :forbidden} do
       id = Base.url_encode64(:crypto.strong_rand_bytes(9), padding: false)
@@ -223,7 +226,8 @@ defmodule PhoenixKitConsole.Live do
     do: DateTime.compare(connected, sent) == :lt
 
   defp send_wake(link, url) do
-    with {:ok, private} <- Identity.private_key(),
+    with true <- PhoenixKitConsole.enabled?(),
+         {:ok, private} <- Identity.private_key(),
          {:ok, public} <- Crypto.decode_public_key(Identity.public_key()),
          {:ok, target} <- Egress.check(url) do
       body = Jason.encode!(%{"ttl" => @lease_seconds})

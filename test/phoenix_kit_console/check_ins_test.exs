@@ -16,6 +16,31 @@ defmodule PhoenixKitConsole.CheckInsTest do
     Repo.update_all(from(l in SiteLink, where: l.uuid == ^link_id), set: [last_check_in_at: at])
   end
 
+  test "disabling the console pauses protocol requests without consuming codes or tokens" do
+    s = linked_site()
+    keys = key_pair()
+    {code, request, _} = approved_code(s.user, keys)
+    next = token()
+    extra = %{"items" => %{"core.users" => %{"kind" => "stat"}}}
+    PhoenixKitConsole.disable_system()
+    refute PhoenixKitConsole.enabled?()
+
+    assert {503, %{"status" => "error", "reason" => "console_disabled"}} =
+             check_in(s.link_id, s.keys, s.token, next, extra: extra)
+
+    assert {503, _} = exchange(code, keys, request)
+
+    assert {503, _} =
+             signed_post("/console/api/v1/unlink", "unlink", %{}, s.keys, link_id: s.link_id)
+
+    assert [] = PhoenixKitConsole.Snapshots.for_site(s.site_id)
+    assert link(s.link_id).head_hash == Crypto.hash(s.token)
+
+    PhoenixKitConsole.enable_system()
+    assert {200, %{"ack" => true}} = check_in(s.link_id, s.keys, s.token, next, extra: extra)
+    assert {200, _} = exchange(code, keys, request)
+  end
+
   test "the first check-in activates the link and the site, and stores only hashes" do
     s = linked_site()
     l = link(s.link_id)

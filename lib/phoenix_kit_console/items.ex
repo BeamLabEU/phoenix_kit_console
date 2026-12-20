@@ -95,10 +95,10 @@ defmodule PhoenixKitConsole.Items do
   defp entry(snapshot, meta) do
     meta = meta || %{}
 
-    data =
+    item =
       case Snapshots.decode(snapshot) do
-        {:ok, %{"data" => data}} -> data
-        _ -> nil
+        {:ok, item} -> item
+        _ -> %{}
       end
 
     %{
@@ -116,9 +116,9 @@ defmodule PhoenixKitConsole.Items do
           else: "business"
         ),
       attention: snapshot.attention,
-      error: snapshot.error,
+      error: snapshot.error || Snapshots.clean(item["error"], 200),
       collected_at: snapshot.collected_at,
-      data: data
+      data: item["data"]
     }
   end
 end

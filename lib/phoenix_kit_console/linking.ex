@@ -20,7 +20,7 @@ defmodule PhoenixKitConsole.Linking do
   import Ecto.Query
 
   alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
-  alias PhoenixKitConsole.{Authz, Events, Identity, Nonces, Snapshots}
+  alias PhoenixKitConsole.{Authz, Events, Identity, Nonces, Orgs, Snapshots}
   alias PhoenixKitConsole.Schemas.{LinkRequest, Org, Site, SiteLink}
 
   @code_ttl 120
@@ -142,13 +142,20 @@ defmodule PhoenixKitConsole.Linking do
   The person approves the request into `org`. Returns the URL to send the browser back to.
   """
   @spec approve(map(), Org.t(), map()) :: {:ok, String.t()} | {:error, atom()}
-  def approve(%{} = request, %Org{} = org, %{uuid: user_uuid} = user) do
+  def approve(%{} = request, %Org{} = org, %{uuid: _} = user) do
+    Orgs.with_lock(org.uuid, fn -> approve_locked(request, org, user) end)
+  end
+
+  defp approve_locked(request, org, %{uuid: user_uuid} = user) do
     cond do
-      not Authz.can?(user, :approve_link, org) ->
+      not PhoenixKitConsole.enabled?() or not Authz.can?(user, :approve_link, org) ->
         {:error, :forbidden}
 
       approvals_last_hour(user_uuid) >= @approvals_per_hour ->
         {:error, :rate_limited}
+
+      match?({:error, _}, Identity.linking_key()) ->
+        {:error, :encryption_unavailable}
 
       true ->
         code = Crypto.random_token()
@@ -202,8 +209,9 @@ defmodule PhoenixKitConsole.Linking do
          :ok <- same(body["public_key"], request.public_key, :key_mismatch),
          :ok <- same(body["site_url"], request.site_url, :site_url_mismatch),
          :ok <- same(body["callback"], request.callback, :callback_mismatch),
-         :ok <- claim(request, env.nonce) do
-      finish_exchange(request)
+         :ok <- claim(request, env.nonce),
+         {:ok, public} <- Identity.linking_key() do
+      finish_exchange(request, public)
     else
       {:error, reason} -> error(reason)
     end
@@ -242,25 +250,22 @@ defmodule PhoenixKitConsole.Linking do
     end
   end
 
-  defp finish_exchange(request) do
+  defp finish_exchange(request, public) do
+    # Account deletion locks the organisation before retiring its approvals.
     result =
-      repo().transaction(fn ->
-        request =
-          repo().one(from(r in LinkRequest, where: r.uuid == ^request.uuid, lock: "FOR UPDATE"))
-
-        case exchange_step(request) do
-          {:error, reason} -> repo().rollback(reason)
-          result -> result
-        end
+      Orgs.with_lock(request.org_uuid, fn ->
+        from(r in LinkRequest, where: r.uuid == ^request.uuid, lock: "FOR UPDATE")
+        |> repo().one()
+        |> exchange_step()
       end)
 
     case result do
-      {:ok, {:existing, link}} ->
-        reply(link)
+      {:existing, link} ->
+        reply(link, public)
 
-      {:ok, {:created, site, link}} ->
+      {:created, site, link} ->
         Events.broadcast(:site_created, %{org_uuid: site.org_uuid, site_uuid: site.uuid})
-        reply(link)
+        reply(link, public)
 
       {:error, reason} ->
         error(reason)
@@ -316,7 +321,7 @@ defmodule PhoenixKitConsole.Linking do
     {:created, site, link}
   end
 
-  defp reply(%SiteLink{} = link) do
+  defp reply(%SiteLink{} = link, public) do
     site = repo().get!(Site, link.site_uuid)
     org = repo().get!(Org, site.org_uuid)
 
@@ -325,7 +330,7 @@ defmodule PhoenixKitConsole.Linking do
        "status" => "ok",
        "site_id" => site.uuid,
        "link_id" => link.uuid,
-       "console_public_key" => Identity.public_key(),
+       "console_public_key" => public,
        "console_name" => Identity.console_name(),
        "org_name" => org.name
      }}
@@ -339,6 +344,7 @@ defmodule PhoenixKitConsole.Linking do
         :replay -> 409
         :unknown_code -> 404
         :expired -> 410
+        :encryption_unavailable -> 503
         _ -> 422
       end
 

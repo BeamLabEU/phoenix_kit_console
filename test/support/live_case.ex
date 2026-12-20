@@ -55,6 +55,7 @@ defmodule PhoenixKitConsole.LiveCase do
   setup tags do
     pid = Sandbox.start_owner!(TestRepo, shared: not tags[:async])
     on_exit(fn -> Sandbox.stop_owner(pid) end)
+    PhoenixKitConsole.DataCase.enable_console()
 
     conn =
       Phoenix.ConnTest.build_conn()

@@ -13,6 +13,8 @@ defmodule PhoenixKitConsole.Web.ApiController do
   """
   use Phoenix.Controller, formats: [:json]
 
+  plug(PhoenixKitConsole.Web.RequireEnabled)
+
   alias PhoenixKit.Users.RateLimiter.Backend
   alias PhoenixKit.Utils.IpAddress
   alias PhoenixKitConsole.{CheckIns, Linking}

@@ -41,7 +41,8 @@ defmodule PhoenixKitConsole.LiveSocket do
 
   @impl true
   def init(%{link_uuid: uuid, fence: fence}) do
-    with {:ok, link} <- active(repo().get(SiteLink, uuid)),
+    with true <- PhoenixKitConsole.enabled?(),
+         {:ok, link} <- active(repo().get(SiteLink, uuid)),
          :ok <- Live.connected(link, fence) do
       Manager.subscribe(Live.link_topic(uuid))
       Manager.broadcast(Live.link_topic(uuid), {:live_taken, fence, self()})
@@ -61,6 +62,7 @@ defmodule PhoenixKitConsole.LiveSocket do
          answer_budget: @answer_budget
        }}
     else
+      false -> disabled(%{link_uuid: uuid, fence: fence})
       # Revoked, forked or gone: the same answer `current_link/2` gives later on.
       :inactive -> {:stop, :normal, {4003, "link not active"}, %{link_uuid: uuid, fence: fence}}
       :stale -> {:stop, :normal, {4001, "superseded"}, %{link_uuid: uuid, fence: fence}}
@@ -148,6 +150,13 @@ defmodule PhoenixKitConsole.LiveSocket do
   end
 
   defp current_link(state, opts \\ []) do
+    if PhoenixKitConsole.enabled?(), do: fetch_link(state, opts), else: disabled(state)
+  end
+
+  # Core retries 1013. A 4xxx refusal would permanently stop this connection.
+  defp disabled(state), do: {:stop, :normal, {1013, "console disabled"}, state}
+
+  defp fetch_link(state, opts) do
     query = from(l in SiteLink, where: l.uuid == ^state.link_uuid)
 
     query =

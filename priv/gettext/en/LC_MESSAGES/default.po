@@ -86,7 +86,7 @@ msgstr ""
 msgid "A plain view of what the site sends. Install the %{module} module on this console for its full report, with periods to choose and proper charts. It doesn't need to be switched on here."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:185
+#: lib/phoenix_kit_console/web/link_live.ex:193
 #, elixir-autogen, elixir-format
 msgid "A separate group of sites with its own team, such as one for a client."
 msgstr ""
@@ -124,7 +124,7 @@ msgstr ""
 msgid "Access level changed."
 msgstr ""
 
-#: lib/phoenix_kit_console.ex:209
+#: lib/phoenix_kit_console.ex:211
 #: lib/phoenix_kit_console/web/add_site_live.ex:18
 #, elixir-autogen, elixir-format
 msgid "Add a site"
@@ -146,13 +146,13 @@ msgstr ""
 msgid "Adding…"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:153
+#: lib/phoenix_kit_console/web/link_live.ex:161
 #: lib/phoenix_kit_console/web/site_live.ex:737
 #, elixir-autogen, elixir-format
 msgid "Address"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:189
+#: lib/phoenix_kit_console/web/link_live.ex:197
 #, elixir-autogen, elixir-format
 msgid "Approve"
 msgstr ""
@@ -202,7 +202,7 @@ msgstr ""
 msgid "Clear"
 msgstr ""
 
-#: lib/phoenix_kit_console.ex:208
+#: lib/phoenix_kit_console.ex:210
 #: lib/phoenix_kit_console/web/context.ex:68
 #: lib/phoenix_kit_console/web/context.ex:73
 #: lib/phoenix_kit_console/web/link_live.ex:25
@@ -230,7 +230,7 @@ msgstr ""
 msgid "Couldn't collect"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:191
+#: lib/phoenix_kit_console/web/link_live.ex:199
 #, elixir-autogen, elixir-format
 msgid "Deny"
 msgstr ""
@@ -265,7 +265,7 @@ msgstr ""
 msgid "Failed jobs, 24 h"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:91
+#: lib/phoenix_kit_console/web/link_live.ex:99
 #, elixir-autogen, elixir-format
 msgid "Give the new organisation a name."
 msgstr ""
@@ -310,7 +310,7 @@ msgstr ""
 msgid "Job queues"
 msgstr ""
 
-#: lib/phoenix_kit_console.ex:210
+#: lib/phoenix_kit_console.ex:212
 #: lib/phoenix_kit_console/web/link_live.ex:24
 #, elixir-autogen, elixir-format
 msgid "Link a site"
@@ -346,7 +346,7 @@ msgstr ""
 msgid "Name"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:182
+#: lib/phoenix_kit_console/web/link_live.ex:190
 #, elixir-autogen, elixir-format
 msgid "Name of the new organisation"
 msgstr ""
@@ -356,7 +356,7 @@ msgstr ""
 msgid "Needs attention"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:177
+#: lib/phoenix_kit_console/web/link_live.ex:185
 #, elixir-autogen, elixir-format
 msgid "New organisation…"
 msgstr ""
@@ -472,7 +472,7 @@ msgstr ""
 msgid "Operator"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:173
+#: lib/phoenix_kit_console/web/link_live.ex:181
 #, elixir-autogen, elixir-format
 msgid "Organisation"
 msgstr ""
@@ -568,7 +568,7 @@ msgstr ""
 msgid "Sees everything, changes nothing."
 msgstr ""
 
-#: lib/phoenix_kit_console.ex:213
+#: lib/phoenix_kit_console.ex:215
 #: lib/phoenix_kit_console/web/site_live.ex:126
 #: lib/phoenix_kit_console/web/sites_live.ex:227
 #: lib/phoenix_kit_console/web/sites_live.ex:233
@@ -581,7 +581,7 @@ msgstr ""
 msgid "Shared by the site"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:126
+#: lib/phoenix_kit_console/web/link_live.ex:134
 #, elixir-autogen, elixir-format
 msgid "Sign in to link a site."
 msgstr ""
@@ -596,7 +596,7 @@ msgstr ""
 msgid "Sign-up open"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:155
+#: lib/phoenix_kit_console/web/link_live.ex:163
 #: lib/phoenix_kit_console/web/site_live.ex:745
 #, elixir-autogen, elixir-format
 msgid "Site key"
@@ -613,7 +613,7 @@ msgstr ""
 msgid "Status"
 msgstr ""
 
-#: lib/phoenix_kit_console.ex:212
+#: lib/phoenix_kit_console.ex:214
 #: lib/phoenix_kit_console/web/team_live.ex:62
 #, elixir-autogen, elixir-format
 msgid "Team"
@@ -719,12 +719,12 @@ msgstr ""
 msgid "The site sent a report this console can't read (a different version)."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:127
+#: lib/phoenix_kit_console/web/link_live.ex:135
 #, elixir-autogen, elixir-format
 msgid "The site sent an invalid key."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:161
+#: lib/phoenix_kit_console/web/link_live.ex:169
 #, elixir-autogen, elixir-format
 msgid "The site shows the same key fingerprint on its Console settings page. Approve only a site you run."
 msgstr ""
@@ -734,7 +734,7 @@ msgstr ""
 msgid "The site stops reporting to this console and the console forgets what it shared. Its admin can link it again later."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:130
+#: lib/phoenix_kit_console/web/link_live.ex:138
 #, elixir-autogen, elixir-format
 msgid "The site's address is not https. Only https sites can be linked."
 msgstr ""
@@ -759,7 +759,7 @@ msgstr ""
 msgid "The site's name and what it shares are set on the site itself, in its Settings → Console."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:133
+#: lib/phoenix_kit_console/web/link_live.ex:141
 #, elixir-autogen, elixir-format
 msgid "The site's return address is not on the site itself, so it is refused."
 msgstr ""
@@ -779,12 +779,12 @@ msgstr ""
 msgid "There is nothing to accept for this site now."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:135
+#: lib/phoenix_kit_console/web/link_live.ex:143
 #, elixir-autogen, elixir-format
 msgid "This linking request is incomplete or invalid."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:148
+#: lib/phoenix_kit_console/web/link_live.ex:156
 #, elixir-autogen, elixir-format
 msgid "This site asks to report to this console. It will send a heartbeat (that it is up, its address and its PhoenixKit version) and only what its admin switches on there."
 msgstr ""
@@ -794,7 +794,7 @@ msgstr ""
 msgid "This site came back with an older state, as after a restore from backup (or a copy of a server that is gone). If you know why, accept the installation in Settings and it counts again."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:88
+#: lib/phoenix_kit_console/web/link_live.ex:96
 #, elixir-autogen, elixir-format
 msgid "Too many links approved this hour."
 msgstr ""
@@ -894,7 +894,7 @@ msgstr ""
 msgid "While someone has this site open here, it keeps a direct connection to the console and sends changes within a few seconds. The connection closes a couple of minutes after the last viewer leaves."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:95
+#: lib/phoenix_kit_console/web/link_live.ex:103
 #, elixir-autogen, elixir-format
 msgid "You can't link sites into that organisation."
 msgstr ""
@@ -966,12 +966,17 @@ msgstr ""
 msgid "you"
 msgstr ""
 
-#: lib/phoenix_kit_console.ex:211
+#: lib/phoenix_kit_console.ex:213
 #, elixir-autogen, elixir-format
 msgid "Overview"
 msgstr ""
 
-#: lib/phoenix_kit_console.ex:214
+#: lib/phoenix_kit_console.ex:216
 #, elixir-autogen, elixir-format
 msgid "Shared"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/link_live.ex:92
+#, elixir-autogen, elixir-format
+msgid "The console needs a working encryption key to link a site."
 msgstr ""

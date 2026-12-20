@@ -6,6 +6,8 @@ defmodule PhoenixKitConsole.Web.LinkRedirectController do
   """
   use Phoenix.Controller, formats: [:html]
 
+  plug(PhoenixKitConsole.Web.RequireEnabled)
+
   alias PhoenixKit.Utils.Routes
 
   def show(conn, _params) do

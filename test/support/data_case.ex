@@ -39,6 +39,18 @@ defmodule PhoenixKitConsole.DataCase do
     pid = Sandbox.start_owner!(TestRepo, shared: not tags[:async])
 
     on_exit(fn -> Sandbox.stop_owner(pid) end)
+    enable_console()
+
+    :ok
+  end
+
+  @doc false
+  def enable_console do
+    TestRepo.insert!(
+      %PhoenixKit.Settings.Setting{key: "console_enabled", value: "true", module: "console"},
+      on_conflict: {:replace, [:value]},
+      conflict_target: :key
+    )
 
     :ok
   end

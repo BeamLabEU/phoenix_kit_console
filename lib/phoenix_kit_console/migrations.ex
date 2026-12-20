@@ -28,6 +28,7 @@ defmodule PhoenixKitConsole.Migrations do
     * `6`: indexes for the periodic clean-up and the approval limit: snapshots by
       `updated_at`, sites by `(status, inserted_at)`, link requests by
       `(approved_by_uuid, inserted_at)`
+    * `7`: retire an organisation when deleting an account removes its last owner
 
   Every statement is schema-qualified with the prefix, index names are bare, and existence
   checks are anchored to the target schema.
@@ -38,7 +39,7 @@ defmodule PhoenixKitConsole.Migrations do
   alias PhoenixKit.Migrations.Postgres.Helpers
 
   @initial_version 1
-  @current_version 6
+  @current_version 7
   @default_prefix "public"
   @version_table "phoenix_kit_console_orgs"
 
@@ -382,6 +383,67 @@ defmodule PhoenixKitConsole.Migrations do
     ]
   end
 
+  # Core's before_user_delete hook runs outside the deletion transaction. The
+  # membership cascade runs inside it, so a failed account deletion cannot revoke
+  # sites. Lock in the same order as approvals, exchanges and check-ins.
+  @doc false
+  def up_v7_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> ".phoenix_kit_console_"
+
+    [
+      """
+      CREATE OR REPLACE FUNCTION #{p}retire_ownerless_org() RETURNS trigger
+      LANGUAGE plpgsql AS $$
+      BEGIN
+        PERFORM 1 FROM #{p}orgs WHERE uuid = OLD.org_uuid AND deleted_at IS NULL FOR UPDATE;
+        IF NOT FOUND OR EXISTS (
+          SELECT 1 FROM #{p}memberships WHERE org_uuid = OLD.org_uuid AND role = 'owner'
+        ) THEN
+          RETURN NULL;
+        END IF;
+
+        UPDATE #{p}orgs SET deleted_at = now(), updated_at = now() WHERE uuid = OLD.org_uuid;
+        DELETE FROM #{p}invites WHERE org_uuid = OLD.org_uuid;
+        DELETE FROM #{p}link_requests WHERE org_uuid = OLD.org_uuid;
+
+        UPDATE #{p}site_links SET status = 'revoked', revoked_at = now(),
+          live_seen_at = NULL, updated_at = now()
+          WHERE site_uuid IN (SELECT uuid FROM #{p}sites WHERE org_uuid = OLD.org_uuid)
+            AND status <> 'revoked';
+        UPDATE #{p}sites SET status = 'unlinked', unlinked_at = now(), updated_at = now(),
+          attention = NULL, ops_attention = NULL, live_wanted_until = NULL
+          WHERE org_uuid = OLD.org_uuid AND status <> 'unlinked';
+        DELETE FROM #{p}snapshots
+          WHERE site_uuid IN (SELECT uuid FROM #{p}sites WHERE org_uuid = OLD.org_uuid);
+        RETURN NULL;
+      END;
+      $$
+      """,
+      drop_owner_trigger(prefix),
+      """
+      CREATE TRIGGER phoenix_kit_console_owner_deleted
+        AFTER DELETE ON #{p}memberships
+        FOR EACH ROW WHEN (OLD.role = 'owner')
+        EXECUTE FUNCTION #{p}retire_ownerless_org()
+      """
+    ]
+  end
+
+  @doc false
+  def down_v7_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+
+    [
+      drop_owner_trigger(prefix),
+      "DROP FUNCTION IF EXISTS #{prefix}.phoenix_kit_console_retire_ownerless_org()"
+    ]
+  end
+
+  defp drop_owner_trigger(prefix),
+    do:
+      "DROP TRIGGER IF EXISTS phoenix_kit_console_owner_deleted ON #{prefix}.phoenix_kit_console_memberships"
+
   defp up_v1(prefix) do
     Helpers.ensure_uuid_v7_function(prefix)
     Enum.each(up_v1_statements(prefix), &execute/1)
@@ -419,6 +481,9 @@ defmodule PhoenixKitConsole.Migrations do
   defp apply_step(:down, 5, prefix), do: Enum.each(down_v5_statements(prefix), &execute/1)
   defp apply_step(:up, 6, prefix), do: Enum.each(up_v6_statements(prefix), &execute/1)
   defp apply_step(:down, 6, prefix), do: Enum.each(down_v6_statements(prefix), &execute/1)
+
+  defp apply_step(:up, 7, prefix), do: Enum.each(up_v7_statements(prefix), &execute/1)
+  defp apply_step(:down, 7, prefix), do: Enum.each(down_v7_statements(prefix), &execute/1)
 
   defp apply_step(direction, version, _prefix) do
     raise ArgumentError,

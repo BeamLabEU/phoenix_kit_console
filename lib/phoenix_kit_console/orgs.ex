@@ -353,7 +353,7 @@ defmodule PhoenixKitConsole.Orgs do
   defp join(%{email: email} = user) do
     email = Invite.normalize(email)
 
-    from(i in Invite, where: i.email == ^email, select: i.uuid)
+    from(i in Invite, where: i.email == ^email, select: {i.org_uuid, i.uuid})
     |> repo().all()
     |> Enum.count(&join_one(&1, user))
   end
@@ -362,8 +362,16 @@ defmodule PhoenixKitConsole.Orgs do
   # level is the one stored at that moment (a downgrade a second earlier counts) and only one
   # tab takes it. The account is checked again inside the same transaction: an email changed
   # since the first read no longer joins.
-  defp join_one(invite_uuid, user) do
-    case repo().transaction(fn -> take_and_join(invite_uuid, user) end) do
+  defp join_one({org_uuid, invite_uuid}, user) do
+    # Lock the organisation before consuming its invitation, in the same order
+    # as a cancellation or the last owner's account deletion.
+    result =
+      repo().transaction(fn ->
+        lock_org(org_uuid)
+        take_and_join(invite_uuid, user)
+      end)
+
+    case result do
       {:ok, %{org_uuid: org_uuid} = invite} ->
         Events.broadcast(:members_changed, %{org_uuid: org_uuid})
 
@@ -516,14 +524,15 @@ defmodule PhoenixKitConsole.Orgs do
   def with_lock(org_uuid, fun) do
     {:ok, result} =
       repo().transaction(fn ->
-        repo().one!(
-          from(o in Org, where: o.uuid == ^org_uuid, lock: "FOR UPDATE", select: o.uuid)
-        )
-
+        lock_org(org_uuid)
         fun.()
       end)
 
     result
+  end
+
+  defp lock_org(org_uuid) do
+    repo().one!(from(o in Org, where: o.uuid == ^org_uuid, lock: "FOR UPDATE", select: o.uuid))
   end
 
   defp owner_count(org_uuid) do

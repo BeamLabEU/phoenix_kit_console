@@ -328,6 +328,28 @@ defmodule PhoenixKitConsole.LiveTest do
       |> get(path <> "?fence=#{fence}")
     end
 
+    test "disable pauses upgrades, open streams, leases and wakes", ctx do
+      declare(ctx, ["core.users"])
+      id = ctx.site.link_id
+      {:ok, socket} = LiveSocket.init(%{link_uuid: id, fence: 1})
+      PhoenixKitConsole.disable_system()
+
+      assert upgrade_conn(ctx, fence: "2").status == 503
+      assert {:stop, :normal, {1013, _}, _} = LiveSocket.init(%{link_uuid: id, fence: 2})
+      assert {:stop, :normal, {1013, _}, _} = LiveSocket.handle_info(:tick, socket)
+
+      frame =
+        Jason.encode!(%{"type" => "values", "values" => %{"core.users" => %{"kind" => "stat"}}})
+
+      assert {:stop, :normal, {1013, _}, _} =
+               LiveSocket.handle_in({frame, [opcode: :text]}, %{socket | streaming?: true})
+
+      refute Repo.exists?(Snapshot)
+      assert :unavailable = Live.want(site_row(ctx), ctx.site.user)
+      refute Live.wanted?(site_row(ctx))
+      refute_receive {:wake, _, _}
+    end
+
     test "refuses before any upgrade", ctx do
       other = key_pair()
 

@@ -54,7 +54,6 @@ defmodule PhoenixKitConsole.AuthzTest do
   end
 
   test "v4 renames the old roles" do
-    assert PhoenixKitConsole.Migrations.current_version() == 6
     [a, b] = PhoenixKitConsole.Migrations.up_v4_statements("public")
     assert a =~ "SET role = 'operator' WHERE role = 'admin'"
     assert b =~ "SET role = 'viewer' WHERE role = 'member'"

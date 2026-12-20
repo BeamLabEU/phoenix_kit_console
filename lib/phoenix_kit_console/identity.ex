@@ -17,54 +17,87 @@ defmodule PhoenixKitConsole.Identity do
   @lock_key 7_341_220_017
 
   @doc "The active key row, created on first use (once, across nodes)."
-  @spec active_key() :: Key.t()
+  @spec active_key() :: Key.t() | {:error, :encryption_unavailable}
   def active_key do
-    case repo().one(from(k in Key, where: k.status == "active")) do
-      %Key{} = key -> key
-      nil -> create_key()
+    case current_key() do
+      %Key{private_key: "enc:v1:" <> _} = key -> key
+      _ -> ensure_encrypted_key()
     end
   end
 
-  defp create_key do
-    {:ok, key} =
+  defp current_key, do: repo().one(from(k in Key, where: k.status == "active"))
+
+  defp ensure_encrypted_key do
+    {:ok, result} =
       repo().transaction(fn ->
         repo().query!("SELECT pg_advisory_xact_lock($1)", [@lock_key])
-
-        case repo().one(from(k in Key, where: k.status == "active")) do
-          %Key{} = key ->
-            key
-
-          nil ->
-            {public, private} = Crypto.generate_key_pair()
-
-            repo().insert!(%Key{
-              key_id: Crypto.key_id(public),
-              public_key: Crypto.encode(public),
-              private_key: Encryption.encrypt_value(Crypto.encode(private)),
-              status: "active"
-            })
-        end
+        protect(current_key())
       end)
 
-    key
+    result
+  end
+
+  defp protect(nil) do
+    {public, private} = Crypto.generate_key_pair()
+
+    protect(%Key{
+      key_id: Crypto.key_id(public),
+      public_key: Crypto.encode(public),
+      private_key: Crypto.encode(private),
+      status: "active"
+    })
+  end
+
+  # Core can return its input unchanged. Require ciphertext before writing,
+  # including when upgrading an existing plaintext key without changing its identity.
+  defp protect(%Key{private_key: "enc:v1:" <> _} = key), do: key
+
+  defp protect(%Key{} = key) do
+    case Encryption.encrypt_value(key.private_key) do
+      "enc:v1:" <> _ = encrypted ->
+        key |> Ecto.Changeset.change(private_key: encrypted) |> repo().insert_or_update!()
+
+      _ ->
+        {:error, :encryption_unavailable}
+    end
   end
 
   @doc "The console's public key, base64url."
-  @spec public_key() :: String.t()
-  def public_key, do: active_key().public_key
+  @spec public_key() :: String.t() | {:error, :encryption_unavailable}
+  def public_key do
+    with %Key{} = key <- active_key(), do: key.public_key
+  end
 
   @doc "The fingerprint people compare on both sides."
-  @spec fingerprint() :: String.t()
+  @spec fingerprint() :: String.t() | {:error, :encryption_unavailable}
   def fingerprint do
-    {:ok, key} = Crypto.decode_public_key(public_key())
-    Crypto.fingerprint(key)
+    with public when is_binary(public) <- public_key() do
+      {:ok, key} = Crypto.decode_public_key(public)
+      Crypto.fingerprint(key)
+    end
+  end
+
+  @doc "The public key for a new link, only when we can sign with its private half."
+  @spec linking_key() :: {:ok, String.t()} | {:error, :encryption_unavailable}
+  def linking_key do
+    with %Key{} = key <- active_key(), {:ok, _} <- read_private(key) do
+      {:ok, key.public_key}
+    else
+      _ -> {:error, :encryption_unavailable}
+    end
   end
 
   @doc "The console's private key, `{:ok, binary}` or `{:error, :key_unreadable}`."
   @spec private_key() :: {:ok, binary()} | {:error, :key_unreadable}
   def private_key do
-    with {:ok, encoded} when is_binary(encoded) <-
-           Encryption.decrypt_value(active_key().private_key),
+    case active_key() do
+      %Key{} = key -> read_private(key)
+      {:error, _} -> {:error, :key_unreadable}
+    end
+  end
+
+  defp read_private(row) do
+    with {:ok, encoded} when is_binary(encoded) <- Encryption.decrypt_value(row.private_key),
          {:ok, key} when byte_size(key) == 32 <- Crypto.decode(encoded) do
       {:ok, key}
     else

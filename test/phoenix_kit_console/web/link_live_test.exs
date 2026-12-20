@@ -70,6 +70,20 @@ defmodule PhoenixKitConsole.Web.LinkLiveTest do
     assert org.type == "team"
   end
 
+  test "a demotion while the approval page is open prevents approval", %{conn: conn} do
+    owner = user_fixture()
+    operator = user_fixture()
+    {:ok, team} = Orgs.create_org(owner, %{name: "Team"})
+    {:ok, membership} = Orgs.add_member(team, operator.email, "operator", owner)
+    {:ok, view, html} = live(sign_in(conn, operator), link_path(site_params(key_pair())))
+    assert html =~ team.uuid
+
+    :ok = Orgs.change_role(team, membership.uuid, "viewer", owner)
+    html = render_submit(view, "approve", %{"org_uuid" => team.uuid})
+    assert html =~ "You can&#39;t link sites into that organisation"
+    refute Repo.exists?(LinkRequest)
+  end
+
   test "deny sends the browser back with error=denied", %{conn: conn} do
     user = user_fixture()
     params = site_params(key_pair())
