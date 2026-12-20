@@ -385,7 +385,9 @@ defmodule PhoenixKitConsole.Migrations do
 
   # Core's before_user_delete hook runs outside the deletion transaction. The
   # membership cascade runs inside it, so a failed account deletion cannot revoke
-  # sites. Lock in the same order as approvals, exchanges and check-ins.
+  # sites. The trigger takes the organisation's row lock, as approvals, exchanges and team
+  # changes do, but after the membership row; a team change to that same membership at that
+  # moment can deadlock, and PostgreSQL then aborts one of the two (a retry succeeds).
   @doc false
   def up_v7_statements(prefix) do
     Helpers.validate_prefix!(prefix)

@@ -18,6 +18,17 @@ defmodule PhoenixKitConsole.Web.LinkLiveTest do
     assert redirected_to(conn) == "/admin/console/link?a=1&b=2"
   end
 
+  test "GET /console/link tells a person in plain text when the console is off", %{conn: conn} do
+    PhoenixKitConsole.disable_system()
+    off = get(conn, "/console/link?a=1")
+    PhoenixKitConsole.enable_system()
+
+    assert off.status == 503
+    assert [content_type] = get_resp_header(off, "content-type")
+    assert content_type =~ "text/plain"
+    assert off.resp_body =~ "Console is switched off"
+  end
+
   test "shows the site and its fingerprint, approves into the personal organisation", %{
     conn: conn
   } do
