@@ -437,7 +437,9 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   def handle_event("history", %{"key" => key} = params, socket) do
     period = if params["period"] in History.periods(), do: params["period"], else: "24h"
 
-    visible? = Enum.any?(socket.assigns.items, &(&1.key == key and &1.kind == "stat"))
+    # The settings tab and a report tab load no items: nothing opens there.
+    items = Map.get(socket.assigns, :items) || []
+    visible? = Enum.any?(items, &(&1.key == key and &1.kind == "stat"))
 
     cond do
       not visible? ->

@@ -457,6 +457,14 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       refute html =~ ~s(id="history-chart")
     end
 
+    test "the history event on a tab with no items does nothing", %{conn: conn} do
+      user = user_fixture()
+      s = linked_site(user)
+      {:ok, view, _html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}/settings")
+      assert render_hook(view, "history", %{"key" => "core.users"}) =~ "site-"
+      assert render_hook(view, "history", %{"key" => "core.users", "period" => "nope"})
+    end
+
     test "values the console deferred are said on the site page", %{conn: conn} do
       user = user_fixture()
       s = linked_site(user)

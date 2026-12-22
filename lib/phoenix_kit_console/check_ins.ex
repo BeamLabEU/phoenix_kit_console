@@ -200,14 +200,15 @@ defmodule PhoenixKitConsole.CheckIns do
     {note_failure(link, length(outcome.deferred)), outcome}
   end
 
+  # Nothing stored: every key goes back, tombstones too (the site keeps them queued).
   defp everything_deferred(body, refused) do
     keys =
       case body["items"] do
-        %{} = items -> for {k, v} <- items, is_binary(k), is_map(v), v["tombstone"] != true, do: k
+        %{} = items -> for {k, v} <- items, is_binary(k), is_map(v), do: k
         _ -> []
       end
 
-    %{deferred: Enum.take(keys, 200), refused: refused}
+    %{deferred: Enum.take(keys, 1_000), refused: refused}
   end
 
   # What the card shows about the last check-in's payload: nil when everything was stored.
@@ -492,8 +493,11 @@ defmodule PhoenixKitConsole.CheckIns do
        "services" => %{},
        "limits" => Limits.to_map()
      }
+     # A refused manifest is never acknowledged, not even under the hash stored before.
      |> then(fn reply ->
-       if link.manifest_hash, do: Map.put(reply, "manifest_ack", link.manifest_hash), else: reply
+       if link.manifest_hash && is_nil(outcome.refused),
+         do: Map.put(reply, "manifest_ack", link.manifest_hash),
+         else: reply
      end)
      |> then(fn reply ->
        if outcome.deferred == [], do: reply, else: Map.put(reply, "deferred", outcome.deferred)

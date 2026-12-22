@@ -167,6 +167,71 @@ defmodule PhoenixKitConsole.SnapshotsTest do
     assert [] = Snapshots.for_site(s.site_id)
   end
 
+  test "a manifest entry without a usable key refuses the manifest; nothing is deleted" do
+    s = linked_site()
+    n2 = token()
+    {200, _} = check_in(s.link_id, s.keys, s.token, n2, with_manifest(%{"core.users" => stat(2)}))
+
+    bad = [[%{"personal_data" => "yes"}], [%{"key" => "x\u0000"}], ["text"], [%{"key" => ""}]]
+
+    Enum.reduce(bad, n2, fn manifest, presented ->
+      next = token()
+
+      assert {200, %{"refused" => %{"manifest" => "invalid"}} = reply} =
+               check_in(s.link_id, s.keys, presented, next,
+                 extra: %{"manifest" => manifest, "manifest_hash" => "bad"}
+               )
+
+      refute Map.has_key?(reply, "manifest_ack")
+      next
+    end)
+
+    assert [%Snapshot{item_key: "core.users"}] = Snapshots.for_site(s.site_id)
+  end
+
+  test "a manifest hash that isn't a clean short string is refused, with or without a manifest" do
+    s = linked_site()
+    n2 = token()
+    {200, _} = check_in(s.link_id, s.keys, s.token, n2, with_manifest(%{"core.users" => stat(2)}))
+
+    Enum.reduce([42, "mh1\u0000", String.duplicate("h", 65)], n2, fn hash, presented ->
+      next = token()
+
+      assert {200, %{"refused" => %{"manifest" => "invalid"}, "deferred" => ["core.users"]}} =
+               check_in(s.link_id, s.keys, presented, next,
+                 extra: %{"manifest_hash" => hash, "items" => %{"core.users" => stat(3)}}
+               )
+
+      next
+    end)
+  end
+
+  test "a hash the console doesn't hold is answered as needed even with nothing to store" do
+    s = linked_site()
+
+    assert {200, %{"refused" => %{"manifest" => "needed"}} = reply} =
+             check_in(s.link_id, s.keys, s.token, token(), extra: %{"manifest_hash" => "unknown"})
+
+    refute Map.has_key?(reply, "manifest_ack")
+  end
+
+  test "every value not stored is deferred, past the classifying cap too" do
+    s = linked_site()
+    Application.put_env(:phoenix_kit_console, :items_per_check_in, 1)
+    on_exit(fn -> Application.delete_env(:phoenix_kit_console, :items_per_check_in) end)
+
+    values = %{"x.a" => stat(1), "x.b" => stat(2), "x.c" => stat(3)}
+    manifest = for k <- Map.keys(values), do: %{"key" => k, "kind" => "stat"}
+
+    assert {200, %{"deferred" => deferred}} =
+             check_in(s.link_id, s.keys, s.token, token(),
+               extra: %{"items" => values, "manifest" => manifest, "manifest_hash" => "abc"}
+             )
+
+    [%Snapshot{item_key: stored}] = Snapshots.for_site(s.site_id)
+    assert Enum.sort([stored | deferred]) == ["x.a", "x.b", "x.c"]
+  end
+
   test "values the manifest doesn't declare are not stored, and are deferred" do
     s = linked_site()
 
@@ -265,7 +330,19 @@ defmodule PhoenixKitConsole.SnapshotsTest do
                s.keys,
                s.token,
                token(),
-               items(%{"x.big" => big, long_key => stat(1), "x.notmap" => 5, "x.ok" => stat(1)})
+               extra: %{
+                 "items" => %{
+                   "x.big" => big,
+                   long_key => stat(1),
+                   "x.notmap" => 5,
+                   "x.ok" => stat(1)
+                 },
+                 "manifest" => [
+                   %{"key" => "x.big", "kind" => "table"},
+                   %{"key" => "x.ok", "kind" => "stat"}
+                 ],
+                 "manifest_hash" => "big"
+               }
              )
 
     assert [

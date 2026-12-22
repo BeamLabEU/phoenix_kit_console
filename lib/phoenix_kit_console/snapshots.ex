@@ -40,7 +40,7 @@ defmodule PhoenixKitConsole.Snapshots do
   alias PhoenixKitConsole.Schemas.{Site, SiteLink, Snapshot}
 
   @max_per_site 200
-  @max_deferred 200
+  @max_deferred 1_000
   @attention_rank %{"ok" => 0, "warning" => 1, "error" => 2}
 
   @typedoc """
@@ -58,15 +58,12 @@ defmodule PhoenixKitConsole.Snapshots do
   """
   @spec store(SiteLink.t(), map(), keyword()) :: {SiteLink.t(), outcome()}
   def store(%SiteLink{} = link, %{} = body, opts \\ []) do
-    {tombstones, values} = body |> Map.get("items") |> items()
+    {tombstones, values, over} = body |> Map.get("items") |> items()
 
     case store_manifest(link, body) do
       {:ok, link} ->
-        store_values(link, tombstones, values, opts)
-
-      # Nothing to classify: the reply's old `manifest_ack` makes the site resend it anyway.
-      {:refused, :needed} when values == [] ->
-        store_values(link, tombstones, [], opts)
+        {link, outcome} = store_values(link, tombstones, values, opts)
+        {link, %{outcome | deferred: Enum.take(outcome.deferred ++ over, @max_deferred)}}
 
       {:refused, reason} ->
         # Tombstones only delete: safe without a manifest, and the site stops resending them.
@@ -75,7 +72,7 @@ defmodule PhoenixKitConsole.Snapshots do
 
         {link,
          %{
-           deferred: values |> Enum.map(&elem(&1, 0)) |> Enum.take(@max_deferred),
+           deferred: (Enum.map(values, &elem(&1, 0)) ++ over) |> Enum.take(@max_deferred),
            refused: %{"manifest" => Atom.to_string(reason), "limit" => Limits.manifest()}
          }}
     end
@@ -133,8 +130,9 @@ defmodule PhoenixKitConsole.Snapshots do
   # `{:refused, reason}`. A partial manifest is never acknowledged: the site would stop
   # sending it and a personal item beyond a cut would be treated as an ordinary value.
   defp store_manifest(link, %{"manifest" => manifest, "manifest_hash" => hash})
-       when is_list(manifest) and is_binary(hash) and byte_size(hash) <= 64 do
-    with :ok <- manifest_size(manifest),
+       when is_list(manifest) and is_binary(hash) do
+    with :ok <- clean_hash(hash),
+         :ok <- manifest_size(manifest),
          {:ok, entries} <- manifest_entries(manifest) do
       {:ok, save_manifest(link, entries, hash)}
     end
@@ -144,25 +142,36 @@ defmodule PhoenixKitConsole.Snapshots do
 
   # No manifest sent: values are classified by the stored one, which must be the one the
   # site has (an older console state, a restore, a manifest refused earlier).
-  defp store_manifest(link, %{"manifest_hash" => hash}) when is_binary(hash) do
-    if link.manifest_hash == clean(hash, 64), do: {:ok, link}, else: {:refused, :needed}
+  defp store_manifest(link, %{"manifest_hash" => hash}) do
+    cond do
+      clean_hash(hash) != :ok -> {:refused, :invalid}
+      link.manifest_hash == hash -> {:ok, link}
+      true -> {:refused, :needed}
+    end
   end
 
   defp store_manifest(link, _body), do: {:ok, link}
+
+  # Stored as sent (so it can be compared exactly): a short string with nothing to clean.
+  defp clean_hash(hash) when is_binary(hash) and byte_size(hash) in 1..64 do
+    if String.valid?(hash) and not String.contains?(hash, <<0>>), do: :ok, else: {:refused, :invalid}
+  end
+
+  defp clean_hash(_hash), do: {:refused, :invalid}
 
   defp manifest_size(manifest) do
     if length(manifest) > Limits.manifest(), do: {:refused, :too_large}, else: :ok
   end
 
-  defp manifest_entries(manifest) do
-    entries =
-      manifest
-      # The same key rule as values: a key a snapshot can't hold isn't declared at all.
-      |> Enum.filter(&(is_map(&1) and is_binary(&1["key"]) and byte_size(&1["key"]) <= 120))
-
-    keys = Enum.map(entries, & &1["key"])
+  defp manifest_entries(entries) do
+    keys = Enum.map(entries, &(is_map(&1) && &1["key"]))
 
     cond do
+      # Every entry must name a key a snapshot can hold: one that can't is refused, never
+      # dropped (dropping it would read as "no longer declared" and delete its data).
+      not Enum.all?(keys, &valid_key?/1) ->
+        {:refused, :invalid}
+
       length(Enum.uniq(keys)) != length(keys) ->
         {:refused, :duplicate_keys}
 
@@ -204,7 +213,7 @@ defmodule PhoenixKitConsole.Snapshots do
     )
 
     link
-    |> Ecto.Changeset.change(manifest: entries, manifest_hash: clean(hash, 64))
+    |> Ecto.Changeset.change(manifest: entries, manifest_hash: hash)
     |> repo().update!()
   end
 
@@ -231,21 +240,27 @@ defmodule PhoenixKitConsole.Snapshots do
     for %{"key" => key, "sensitivity" => "ops"} <- manifest || [], do: key
   end
 
-  # `{tombstones, values}`, each bounded: tombstones to the manifest limit (a site sends
-  # them in batches), values to twice the item limit (the rest can't be stored this time
-  # anyway; the site resends what it didn't get acknowledged).
+  # `{tombstones, values, over}`: tombstones up to the manifest limit (a site sends them in
+  # batches), values up to twice the item limit (the rest can't be stored this time anyway),
+  # and the keys of everything past those caps, which the reply lists as deferred so the
+  # site sends them again rather than believing them delivered.
   defp items(%{} = items) do
     {tombstones, values} =
       items
-      |> Enum.filter(fn {k, v} ->
-        is_binary(k) and byte_size(k) <= 120 and not String.contains?(k, <<0>>) and is_map(v)
-      end)
+      |> Enum.filter(fn {k, v} -> valid_key?(k) and is_map(v) end)
       |> Enum.split_with(fn {_k, v} -> Map.get(v, "tombstone") == true end)
 
-    {Enum.take(tombstones, Limits.manifest()), Enum.take(values, 2 * Limits.items())}
+    {tombstones, late_tombstones} = Enum.split(tombstones, Limits.manifest())
+    {values, late_values} = Enum.split(values, 2 * Limits.items())
+    {tombstones, values, Enum.map(late_tombstones ++ late_values, &elem(&1, 0))}
   end
 
-  defp items(_), do: {[], []}
+  defp items(_), do: {[], [], []}
+
+  defp valid_key?(key),
+    do:
+      is_binary(key) and byte_size(key) in 1..120 and String.valid?(key) and
+        not String.contains?(key, <<0>>)
 
   defp delete_item(site_uuid, key) do
     repo().delete_all(
