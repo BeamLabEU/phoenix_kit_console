@@ -101,8 +101,9 @@ defmodule PhoenixKitConsole.History do
     do: last != v or DateTime.diff(now, at) >= @keep_alive
 
   # Checked before the float conversion: an integer past a float's range (JSON allows
-  # 10^320) raises in `/ 1`. No chart needs such numbers either.
-  defp finite?(v), do: abs(v) < 1.0e300
+  # 10^320) raises in `/ 1`. The cards show nothing larger than 10^15 either, and with
+  # that bound no sum of a bucket can overflow.
+  defp finite?(v), do: abs(v) <= 1.0e15
 
   # The latest raw point of each key within the last day and a bucket: `%{key => {last, bucket}}`.
   defp latest(site_uuid, keys, now) do

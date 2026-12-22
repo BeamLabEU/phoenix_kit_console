@@ -541,7 +541,9 @@ defmodule PhoenixKitConsole.CheckIns do
          {:ok, key} <- link_key(link),
          {:ok, env} <- verify_type(conn, raw, key, "unlink"),
          :ok <- claim(link, env.nonce) do
-      PhoenixKitConsole.Sites.unlink_site(link.site_uuid, :site)
+      # A revoked link's key (an old installation, a key since replaced) unlinks nothing:
+      # the site may have been linked again since, and that link isn't this key's to end.
+      if link.status != "revoked", do: PhoenixKitConsole.Sites.unlink_site(link.site_uuid, :site)
       {200, %{"status" => "ok"}}
     else
       {:error, reason} -> error(reason)

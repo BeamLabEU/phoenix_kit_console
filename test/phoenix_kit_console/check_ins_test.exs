@@ -404,6 +404,36 @@ defmodule PhoenixKitConsole.CheckInsTest do
       assert {429, %{"reason" => "rate_limited"}} = check_in(s.link_id, s.keys, s.token, token())
     end
 
+    test "a revoked link's key unlinks nothing" do
+      s = linked_site()
+      Repo.update_all(from(l in SiteLink, where: l.uuid == ^s.link_id), set: [status: "revoked"])
+      t = linked_site()
+
+      Repo.update_all(from(l in SiteLink, where: l.uuid == ^t.link_id),
+        set: [site_uuid: s.site_id]
+      )
+
+      Repo.update_all(from(x in Site, where: x.uuid == ^s.site_id), set: [status: "active"])
+
+      assert {200, %{"status" => "ok"}} =
+               signed_post("/console/api/v1/unlink", "unlink", %{}, s.keys, link_id: s.link_id)
+
+      assert Repo.get!(SiteLink, t.link_id).status == "active"
+      assert Repo.get!(Site, s.site_id).status == "active"
+    end
+
+    test "a wake path with anything but plain path characters is not used" do
+      link = fn path ->
+        %SiteLink{bound_url: "https://shop.example", capabilities: %{"wake_path" => path}}
+      end
+
+      assert {:ok, "https://shop.example/console/wake"} =
+               PhoenixKitConsole.Live.wake_url(link.("/console/wake"))
+
+      for bad <- ["/wake\r\nX-Foo: 1", "/wake?x=1", "/wake#f", "/a b", "//evil.example/x"],
+          do: assert({:error, :no_wake_url} = PhoenixKitConsole.Live.wake_url(link.(bad)))
+    end
+
     test "an acknowledged reply carries the console's limits" do
       s = linked_site()
 

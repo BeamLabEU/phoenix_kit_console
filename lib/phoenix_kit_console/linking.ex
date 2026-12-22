@@ -19,6 +19,7 @@ defmodule PhoenixKitConsole.Linking do
 
   import Ecto.Query
 
+  alias PhoenixKit.Users.RateLimiter.Backend
   alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
   alias PhoenixKitConsole.{Authz, Events, Identity, Nonces, Orgs, Snapshots}
   alias PhoenixKitConsole.Schemas.{LinkRequest, Org, Site, SiteLink}
@@ -209,11 +210,21 @@ defmodule PhoenixKitConsole.Linking do
          :ok <- same(body["public_key"], request.public_key, :key_mismatch),
          :ok <- same(body["site_url"], request.site_url, :site_url_mismatch),
          :ok <- same(body["callback"], request.callback, :callback_mismatch),
+         :ok <- allow_exchange(request),
          :ok <- claim(request, env.nonce),
          {:ok, public} <- Identity.linking_key() do
       finish_exchange(request, public)
     else
       {:error, reason} -> error(reason)
+    end
+  end
+
+  # An exchanged code may be exchanged again (a reply lost on the way) while its request
+  # lasts, but a site needs that a few times, not a stream of org-locking requests.
+  defp allow_exchange(request) do
+    case Backend.hit("console_exchange:#{request.uuid}", 60_000, 10) do
+      {:allow, _} -> :ok
+      {:deny, _} -> {:error, :rate_limited}
     end
   end
 
@@ -345,6 +356,7 @@ defmodule PhoenixKitConsole.Linking do
         :unknown_code -> 404
         :expired -> 410
         :encryption_unavailable -> 503
+        :rate_limited -> 429
         _ -> 422
       end
 

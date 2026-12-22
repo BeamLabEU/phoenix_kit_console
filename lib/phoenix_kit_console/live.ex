@@ -306,7 +306,8 @@ defmodule PhoenixKitConsole.Live do
     path = Map.get(caps || %{}, "wake_path")
     uri = URI.parse(bound || "")
 
-    if is_binary(path) and byte_size(path) <= 200 and String.starts_with?(path, "/") and
+    # A plain path only: no control characters, spaces, query or fragment (the site sends it).
+    if is_binary(path) and byte_size(path) <= 200 and path =~ ~r{\A/[A-Za-z0-9/_\-.~%]*\z} and
          not String.starts_with?(path, "//") and uri.scheme == "https" and is_binary(uri.host) do
       {:ok,
        URI.to_string(%{

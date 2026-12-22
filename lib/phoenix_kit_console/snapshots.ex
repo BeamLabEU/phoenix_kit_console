@@ -396,11 +396,23 @@ defmodule PhoenixKitConsole.Snapshots do
   # Counted in code points, as varchar(n) counts: a grapheme can hold several.
   def clean(v, max) when is_binary(v) do
     if String.valid?(v) do
-      v |> String.replace(<<0>>, "") |> String.codepoints() |> Enum.take(max) |> Enum.join()
+      v
+      # At most 4 bytes a code point: a long string isn't split whole into a list first.
+      |> binary_part(0, min(byte_size(v), max * 4 + 4))
+      |> trim_partial()
+      |> String.replace(<<0>>, "")
+      |> String.codepoints()
+      |> Enum.take(max)
+      |> Enum.join()
     end
   end
 
   def clean(_, _), do: nil
+
+  # A cut may end inside a code point: drop the incomplete tail.
+  defp trim_partial(bin) do
+    if String.valid?(bin), do: bin, else: trim_partial(binary_part(bin, 0, byte_size(bin) - 1))
+  end
 
   @doc "The item map stored in a snapshot (`{:error, :unreadable}` when it can't be read)."
   @spec decode(Snapshot.t()) :: {:ok, map()} | {:error, :unreadable}
