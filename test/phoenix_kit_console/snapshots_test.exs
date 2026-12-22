@@ -201,8 +201,50 @@ defmodule PhoenixKitConsole.SnapshotsTest do
     assert {200, %{"ack" => true, "deferred" => deferred} = reply} =
              check_in(s.link_id, s.keys, s.token, token(), extra: %{"items" => tombstones})
 
-    assert byte_size(Jason.encode!(reply)) < 32 * 1024
-    assert length(deferred) < 600
+    assert byte_size(Jason.encode!(reply)) < 60 * 1024
+    assert length(deferred) < 800
+    assert reply["deferred_truncated"] == true
+  end
+
+  test "keys that grow when escaped still fit the reply" do
+    s = linked_site()
+
+    # Values under a manifest hash the console doesn't hold: all of them come back.
+    values =
+      Map.new(1..100, fn i ->
+        {"m." <> String.duplicate(<<1>>, 115) <> String.pad_leading(to_string(i), 3, "0"),
+         stat(i)}
+      end)
+
+    assert {200, %{"ack" => true} = reply} =
+             check_in(s.link_id, s.keys, s.token, token(),
+               extra: %{"items" => values, "manifest_hash" => "unknown"}
+             )
+
+    assert byte_size(Jason.encode!(reply)) < 60 * 1024
+    assert reply["deferred_truncated"] == true
+  end
+
+  test "a manifest of nothing but over-long keys is refused, not taken as empty" do
+    s = linked_site()
+    next = token()
+
+    {200, _} =
+      check_in(s.link_id, s.keys, s.token, next, with_manifest(%{"core.users" => stat(2)}))
+
+    assert [_] = Snapshots.for_site(s.site_id)
+
+    long = "m." <> String.duplicate("x", 119)
+
+    assert {200, %{"refused" => %{"manifest" => "invalid"}}} =
+             check_in(s.link_id, s.keys, next, token(),
+               extra: %{
+                 "manifest" => [%{"key" => long, "kind" => "stat"}],
+                 "manifest_hash" => "B"
+               }
+             )
+
+    assert [_] = Snapshots.for_site(s.site_id)
   end
 
   test "a declaration with an over-long key is ignored; the rest of the manifest stands" do

@@ -201,20 +201,21 @@ defmodule PhoenixKitConsole.CheckIns do
   end
 
   # A site reads at most 64 KB of reply (core's `Client`): an over-long reply loses its chain
-  # acknowledgment too. The deferred keys get 16 KB of it; a site that sent so many that
-  # they don't fit (only a core older than its batching can) is told the first of them.
-  @deferred_bytes 16 * 1024
+  # acknowledgment too. The deferred keys get 40 KB of it, measured as JSON (escapes
+  # included). When they don't all fit the reply says `deferred_truncated`: a core that knows
+  # it keeps everything it sent due; an older one resends only the keys listed.
+  @deferred_bytes 40 * 1024
   defp within_reply(keys) do
-    keys
-    |> Enum.reduce_while({[], 0}, fn key, {acc, used} ->
-      size = byte_size(key) + 3
+    {kept, _used, whole?} =
+      Enum.reduce_while(keys, {[], 0, true}, fn key, {acc, used, _} ->
+        size = byte_size(Jason.encode!(key)) + 1
 
-      if used + size > @deferred_bytes,
-        do: {:halt, {acc, used}},
-        else: {:cont, {[key | acc], used + size}}
-    end)
-    |> elem(0)
-    |> Enum.reverse()
+        if used + size > @deferred_bytes,
+          do: {:halt, {acc, used, false}},
+          else: {:cont, {[key | acc], used + size, true}}
+      end)
+
+    {Enum.reverse(kept), whole?}
   end
 
   # Nothing stored: every key goes back, tombstones too (the site keeps them queued).
@@ -523,8 +524,14 @@ defmodule PhoenixKitConsole.CheckIns do
      end)
      |> then(fn reply ->
        case within_reply(outcome.deferred) do
-         [] -> reply
-         deferred -> Map.put(reply, "deferred", deferred)
+         {[], _} ->
+           reply
+
+         {deferred, true} ->
+           Map.put(reply, "deferred", deferred)
+
+         {deferred, false} ->
+           reply |> Map.put("deferred", deferred) |> Map.put("deferred_truncated", true)
        end
      end)
      |> then(fn reply ->

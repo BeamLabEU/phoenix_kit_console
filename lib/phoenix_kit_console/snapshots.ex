@@ -173,10 +173,15 @@ defmodule PhoenixKitConsole.Snapshots do
     # before: nothing can be stored under it, so ignoring it deletes nothing, and a site
     # whose core doesn't cap key length keeps its other items. Anything else unusable
     # refuses the manifest.
-    entries = Enum.reject(entries, &overlong_key?/1)
-    keys = Enum.map(entries, &(is_map(&1) && &1["key"]))
+    usable = Enum.reject(entries, &overlong_key?/1)
+    keys = Enum.map(usable, &(is_map(&1) && &1["key"]))
 
     cond do
+      # Nothing left but declarations that were ignored: taken as an empty manifest it would
+      # delete everything the site shared. A site meaning that sends an empty list.
+      usable == [] and entries != [] ->
+        {:refused, :invalid}
+
       # Every entry must name a key a snapshot can hold: one that can't is refused, never
       # dropped (dropping it would read as "no longer declared" and delete its data).
       not Enum.all?(keys, &valid_key?/1) ->
@@ -187,13 +192,13 @@ defmodule PhoenixKitConsole.Snapshots do
 
       # A privacy flag that isn't a boolean can't be trusted either way.
       Enum.any?(
-        entries,
+        usable,
         &(Map.has_key?(&1, "personal_data") and not is_boolean(&1["personal_data"]))
       ) ->
         {:refused, :invalid}
 
       true ->
-        {:ok, Enum.map(entries, &sanitize_entry/1)}
+        {:ok, Enum.map(usable, &sanitize_entry/1)}
     end
   end
 
