@@ -102,8 +102,11 @@ defmodule PhoenixKitConsole.Snapshots do
         end
       end)
 
+    # History only for what was stored: a key skipped over the cap has no snapshot.
     if Keyword.get(opts, :history, true) do
-      History.record(link.site_uuid, history_values(kept, personal))
+      skipped_set = MapSet.new(skipped)
+      stored = Enum.reject(kept, fn {key, _} -> MapSet.member?(skipped_set, key) end)
+      History.record(link.site_uuid, history_values(stored, personal))
     end
 
     refresh_attention(link.site_uuid)
@@ -154,7 +157,9 @@ defmodule PhoenixKitConsole.Snapshots do
 
   # Stored as sent (so it can be compared exactly): a short string with nothing to clean.
   defp clean_hash(hash) when is_binary(hash) and byte_size(hash) in 1..64 do
-    if String.valid?(hash) and not String.contains?(hash, <<0>>), do: :ok, else: {:refused, :invalid}
+    if String.valid?(hash) and not String.contains?(hash, <<0>>),
+      do: :ok,
+      else: {:refused, :invalid}
   end
 
   defp clean_hash(_hash), do: {:refused, :invalid}

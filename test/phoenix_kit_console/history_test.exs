@@ -103,6 +103,56 @@ defmodule PhoenixKitConsole.HistoryTest do
     assert History.series(site, "nothing", "24h") == []
   end
 
+  test "compaction keeps going past one batch in a run" do
+    site = linked_site().site_id
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+    start = DateTime.from_unix!(div(DateTime.to_unix(now) - 40 * 86_400, 86_400) * 86_400)
+
+    # 5,100 raw points in 5-minute buckets, all well past the raw window.
+    rows =
+      for i <- 0..5_099 do
+        %{
+          site_uuid: site,
+          item_key: "x",
+          resolution: 0,
+          bucket: DateTime.add(start, i * 300),
+          last: i * 1.0,
+          min: i * 1.0,
+          max: i * 1.0,
+          sum: i * 1.0,
+          count: 1,
+          updated_at: now
+        }
+      end
+
+    rows |> Enum.chunk_every(1_000) |> Enum.each(&Repo.insert_all(HistoryPoint, &1))
+
+    History.compact(now)
+
+    refute Repo.exists?(
+             from(h in HistoryPoint, where: h.site_uuid == ^site and h.resolution == 0)
+           )
+  end
+
+  test "the value from before the window never draws over the first point inside it" do
+    site = linked_site().site_id
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+    since = DateTime.add(now, -7 * 86_400)
+
+    # A raw point an hour before the window, and one 30 s into it: thinned to the hour,
+    # the second sits at or before the window's start.
+    History.record(site, [{"x", 1}], DateTime.add(since, -3_600))
+    History.record(site, [{"x", 9}], DateTime.add(since, 30))
+
+    points = History.series(site, "x", "7d")
+    assert points == Enum.sort_by(points, &elem(&1, 0))
+    assert {_, 9.0} = List.last(points)
+
+    # Oldest first, as the chart reads it; the new value already starts the window, so
+    # the old one isn't drawn after it.
+    assert [{_, 9.0} | _] = points
+  end
+
   describe "through check-ins" do
     test "numeric stats are recorded; personal ones and other kinds are not" do
       s = linked_site()

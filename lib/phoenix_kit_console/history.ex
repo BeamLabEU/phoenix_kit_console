@@ -188,7 +188,16 @@ defmodule PhoenixKitConsole.History do
       |> repo().all()
       |> thin(resolution)
 
-    points = if before, do: [{DateTime.to_unix(since), before} | points], else: points
+    # The opening value goes at the window's start, unless the first point (floored to its
+    # bucket) already sits there: placed after it, it would draw the old value over the new.
+    since_unix = DateTime.to_unix(since)
+
+    points =
+      case {before, points} do
+        {nil, _} -> points
+        {_, [{t, _} | _]} when t <= since_unix -> points
+        {value, _} -> [{since_unix, value} | points]
+      end
 
     now_unix = DateTime.to_unix(now)
 
@@ -254,10 +263,15 @@ defmodule PhoenixKitConsole.History do
     daily_days = days(:history_daily_days, 730)
 
     # Only buckets that are closed for good: older than the window, by whole target buckets.
-    hourly = roll_up(@raw, @hour, "hour", bucket_of(DateTime.add(now, -raw_days * 86_400), 3_600))
+    hourly =
+      drain(fn ->
+        roll_up(@raw, @hour, "hour", bucket_of(DateTime.add(now, -raw_days * 86_400), 3_600))
+      end)
 
     daily =
-      roll_up(@hour, @day, "day", bucket_of(DateTime.add(now, -hourly_days * 86_400), 86_400))
+      drain(fn ->
+        roll_up(@hour, @day, "day", bucket_of(DateTime.add(now, -hourly_days * 86_400), 86_400))
+      end)
 
     {deleted, _} =
       from(h in HistoryPoint,
@@ -266,6 +280,16 @@ defmodule PhoenixKitConsole.History do
       |> repo().delete_all()
 
     %{hourly: hourly, daily: daily, deleted: deleted}
+  end
+
+  # Batches until one comes back short, at most @max_batches a run: one batch a run (every
+  # five minutes) falls behind a console whose sites change many numbers every minute.
+  @max_batches 50
+  defp drain(fun, n \\ 0, total \\ 0) do
+    {written, moved} = fun.()
+    total = total + written
+
+    if moved >= @batch and n + 1 < @max_batches, do: drain(fun, n + 1, total), else: total
   end
 
   defp roll_up(from_res, to_res, unit, cutoff) do
@@ -281,6 +305,7 @@ defmodule PhoenixKitConsole.History do
       DELETE FROM #{table} h USING batch WHERE h.uuid = batch.uuid
       RETURNING h.site_uuid, h.item_key, h.bucket, h.last, h.min, h.max, h.sum, h.count
     )
+    , written AS (
     INSERT INTO #{table} (site_uuid, item_key, resolution, bucket, last, min, max, sum, count, updated_at)
     SELECT site_uuid, item_key, $3, date_trunc('#{unit}', bucket),
            (array_agg(last ORDER BY bucket DESC))[1], min(min), max(max), sum(sum), sum(count)::integer, now()
@@ -293,12 +318,18 @@ defmodule PhoenixKitConsole.History do
       sum = #{table}.sum + EXCLUDED.sum,
       count = #{table}.count + EXCLUDED.count,
       updated_at = now()
+    RETURNING 1
+    )
+    SELECT (SELECT count(*) FROM written), (SELECT count(*) FROM moved)
     """
 
+    # `{target buckets written, source rows moved}`.
     {:ok, result} =
       repo().transaction(fn ->
-        %{num_rows: n} = repo().query!(sql, [from_res, DateTime.to_naive(cutoff), to_res])
-        n
+        %{rows: [[written, moved]]} =
+          repo().query!(sql, [from_res, DateTime.to_naive(cutoff), to_res])
+
+        {written, moved}
       end)
 
     result
