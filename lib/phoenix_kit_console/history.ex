@@ -188,19 +188,19 @@ defmodule PhoenixKitConsole.History do
       |> repo().all()
       |> thin(resolution)
 
-    # The opening value goes at the window's start, unless the first point (floored to its
-    # bucket) already sits there: placed after it, it would draw the old value over the new.
-    since_unix = DateTime.to_unix(since)
+    points
+    |> with_opening(before, DateTime.to_unix(since))
+    |> reaching(DateTime.to_unix(now))
+  end
 
-    points =
-      case {before, points} do
-        {nil, _} -> points
-        {_, [{t, _} | _]} when t <= since_unix -> points
-        {value, _} -> [{since_unix, value} | points]
-      end
+  # The opening value goes at the window's start, unless the first point (floored to its
+  # bucket) already sits there: placed after it, it would draw the old value over the new.
+  defp with_opening(points, nil, _since_unix), do: points
+  defp with_opening([{t, _} | _] = points, _before, since_unix) when t <= since_unix, do: points
+  defp with_opening(points, before, since_unix), do: [{since_unix, before} | points]
 
-    now_unix = DateTime.to_unix(now)
-
+  # The last point repeated at `now` when it is older than a bucket, so the line reaches it.
+  defp reaching(points, now_unix) do
     case List.last(points) do
       nil -> []
       {t, v} when now_unix - t > @bucket_seconds -> points ++ [{now_unix, v}]
