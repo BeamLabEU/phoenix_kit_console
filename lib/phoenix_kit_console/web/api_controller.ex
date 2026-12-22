@@ -114,7 +114,9 @@ defmodule PhoenixKitConsole.Web.ApiController do
       {:more, chunk, conn} ->
         body = acc <> chunk
 
-        if byte_size(body) >= @max_body,
+        # Exactly the limit may still end here (a chunk that fills the read, then only
+        # the terminator), so only past it is too large.
+        if byte_size(body) > @max_body,
           do: {:error, :too_large, conn},
           else: read_all(conn, body)
 

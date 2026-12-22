@@ -22,7 +22,10 @@ defmodule PhoenixKitConsole.Limits do
 
   @doc "Item values stored from one check-in."
   @spec items() :: pos_integer()
-  def items, do: Application.get_env(:phoenix_kit_console, :items_per_check_in, @items)
+  # Never below 10: a site holds itself to at least that many whatever a console says, and
+  # a console storing fewer would keep skipping the same keys of what it sent.
+  def items,
+    do: :phoenix_kit_console |> Application.get_env(:items_per_check_in, @items) |> max(10)
 
   @doc "The largest item value kept, in bytes of JSON."
   @spec item() :: pos_integer()

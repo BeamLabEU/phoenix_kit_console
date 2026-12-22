@@ -307,7 +307,7 @@ defmodule PhoenixKitConsole.Live do
     uri = URI.parse(bound || "")
 
     # A plain path only: no control characters, spaces, query or fragment (the site sends it).
-    if is_binary(path) and byte_size(path) <= 200 and path =~ ~r{\A/[A-Za-z0-9/_\-.~%]*\z} and
+    if is_binary(path) and byte_size(path) <= 200 and path =~ ~r{\A/[A-Za-z0-9/_\-.~%+]*\z} and
          not String.starts_with?(path, "//") and uri.scheme == "https" and is_binary(uri.host) do
       {:ok,
        URI.to_string(%{

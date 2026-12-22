@@ -169,6 +169,11 @@ defmodule PhoenixKitConsole.Snapshots do
   end
 
   defp manifest_entries(entries) do
+    # A declaration whose key is text but longer than a snapshot key may be is ignored, as
+    # before: nothing can be stored under it, so ignoring it deletes nothing, and a site
+    # whose core doesn't cap key length keeps its other items. Anything else unusable
+    # refuses the manifest.
+    entries = Enum.reject(entries, &overlong_key?/1)
     keys = Enum.map(entries, &(is_map(&1) && &1["key"]))
 
     cond do
@@ -261,6 +266,11 @@ defmodule PhoenixKitConsole.Snapshots do
   end
 
   defp items(_), do: {[], [], []}
+
+  defp overlong_key?(%{"key" => key}) when is_binary(key),
+    do: byte_size(key) > 120 and String.valid?(key) and not String.contains?(key, <<0>>)
+
+  defp overlong_key?(_entry), do: false
 
   defp valid_key?(key),
     do:

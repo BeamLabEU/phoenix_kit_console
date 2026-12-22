@@ -117,7 +117,8 @@ defmodule PhoenixKitConsole.SnapshotsTest do
               "refused" => %{"manifest" => "too_large", "limit" => 200}
             } = reply} = check_in(s.link_id, s.keys, s.token, next, extra: extra)
 
-    refute Map.has_key?(reply, "manifest_ack")
+    # Never the site's own hash, so any core sends the manifest again.
+    assert reply["manifest_ack"] == ""
     assert [] = Snapshots.for_site(s.site_id)
 
     assert %SiteLink{
@@ -182,10 +183,43 @@ defmodule PhoenixKitConsole.SnapshotsTest do
                  extra: %{"manifest" => manifest, "manifest_hash" => "bad"}
                )
 
-      refute Map.has_key?(reply, "manifest_ack")
+      assert reply["manifest_ack"] == "mh1"
       next
     end)
 
+    assert [%Snapshot{item_key: "core.users"}] = Snapshots.for_site(s.site_id)
+  end
+
+  test "the deferred list stays small enough for a site to read the reply" do
+    s = linked_site()
+
+    tombstones =
+      Map.new(1..800, fn i ->
+        {"m." <> String.pad_leading(to_string(i), 118, "x"), %{"tombstone" => true}}
+      end)
+
+    assert {200, %{"ack" => true, "deferred" => deferred} = reply} =
+             check_in(s.link_id, s.keys, s.token, token(), extra: %{"items" => tombstones})
+
+    assert byte_size(Jason.encode!(reply)) < 32 * 1024
+    assert length(deferred) < 600
+  end
+
+  test "a declaration with an over-long key is ignored; the rest of the manifest stands" do
+    s = linked_site()
+    long = "m." <> String.duplicate("x", 119)
+    manifest = [%{"key" => "core.users", "kind" => "stat"}, %{"key" => long, "kind" => "stat"}]
+
+    assert {200, reply} =
+             check_in(s.link_id, s.keys, s.token, token(),
+               extra: %{
+                 "manifest" => manifest,
+                 "manifest_hash" => "long",
+                 "items" => %{"core.users" => stat(2)}
+               }
+             )
+
+    refute Map.has_key?(reply, "refused")
     assert [%Snapshot{item_key: "core.users"}] = Snapshots.for_site(s.site_id)
   end
 
@@ -212,7 +246,7 @@ defmodule PhoenixKitConsole.SnapshotsTest do
     assert {200, %{"refused" => %{"manifest" => "needed"}} = reply} =
              check_in(s.link_id, s.keys, s.token, token(), extra: %{"manifest_hash" => "unknown"})
 
-    refute Map.has_key?(reply, "manifest_ack")
+    assert reply["manifest_ack"] == ""
   end
 
   test "every value not stored is deferred, past the classifying cap too" do
@@ -220,7 +254,9 @@ defmodule PhoenixKitConsole.SnapshotsTest do
     Application.put_env(:phoenix_kit_console, :items_per_check_in, 1)
     on_exit(fn -> Application.delete_env(:phoenix_kit_console, :items_per_check_in) end)
 
-    values = %{"x.a" => stat(1), "x.b" => stat(2), "x.c" => stat(3)}
+    # 25 values: 10 stored (the floor), 10 more classified and deferred, 5 past the
+    # classifying cap (twice the limit) deferred too.
+    values = Map.new(1..25, &{"x.#{&1}", stat(&1)})
     manifest = for k <- Map.keys(values), do: %{"key" => k, "kind" => "stat"}
 
     assert {200, %{"deferred" => deferred}} =
@@ -228,8 +264,9 @@ defmodule PhoenixKitConsole.SnapshotsTest do
                extra: %{"items" => values, "manifest" => manifest, "manifest_hash" => "abc"}
              )
 
-    [%Snapshot{item_key: stored}] = Snapshots.for_site(s.site_id)
-    assert Enum.sort([stored | deferred]) == ["x.a", "x.b", "x.c"]
+    stored = s.site_id |> Snapshots.for_site() |> Enum.map(& &1.item_key)
+    assert length(stored) == 10
+    assert Enum.sort(stored ++ deferred) == Enum.sort(Map.keys(values))
   end
 
   test "values the manifest doesn't declare are not stored, and are deferred" do

@@ -200,6 +200,23 @@ defmodule PhoenixKitConsole.CheckIns do
     {note_failure(link, length(outcome.deferred)), outcome}
   end
 
+  # A site reads at most 64 KB of reply (core's `Client`): an over-long reply loses its chain
+  # acknowledgment too. The deferred keys get 16 KB of it; a site that sent so many that
+  # they don't fit (only a core older than its batching can) is told the first of them.
+  @deferred_bytes 16 * 1024
+  defp within_reply(keys) do
+    keys
+    |> Enum.reduce_while({[], 0}, fn key, {acc, used} ->
+      size = byte_size(key) + 3
+
+      if used + size > @deferred_bytes,
+        do: {:halt, {acc, used}},
+        else: {:cont, {[key | acc], used + size}}
+    end)
+    |> elem(0)
+    |> Enum.reverse()
+  end
+
   # Nothing stored: every key goes back, tombstones too (the site keeps them queued).
   defp everything_deferred(body, refused) do
     keys =
@@ -493,14 +510,22 @@ defmodule PhoenixKitConsole.CheckIns do
        "services" => %{},
        "limits" => Limits.to_map()
      }
-     # A refused manifest is never acknowledged, not even under the hash stored before.
+     # `manifest_ack` names the manifest the console holds. While the site's was refused it is
+     # never the site's own hash, so the site sends its manifest again: a core that reads
+     # `refused` forgets its ack anyway, and an older one (3.13.0) only resends when the ack
+     # differs from what it cached. With nothing stored it is "", which differs from any hash.
      |> then(fn reply ->
-       if link.manifest_hash && is_nil(outcome.refused),
-         do: Map.put(reply, "manifest_ack", link.manifest_hash),
-         else: reply
+       cond do
+         outcome.refused -> Map.put(reply, "manifest_ack", link.manifest_hash || "")
+         link.manifest_hash -> Map.put(reply, "manifest_ack", link.manifest_hash)
+         true -> reply
+       end
      end)
      |> then(fn reply ->
-       if outcome.deferred == [], do: reply, else: Map.put(reply, "deferred", outcome.deferred)
+       case within_reply(outcome.deferred) do
+         [] -> reply
+         deferred -> Map.put(reply, "deferred", deferred)
+       end
      end)
      |> then(fn reply ->
        if outcome.refused, do: Map.put(reply, "refused", outcome.refused), else: reply
