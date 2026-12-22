@@ -1,0 +1,360 @@
+defmodule PhoenixKitConsole.History do
+  @moduledoc """
+  What a site's numbers were over time: users, visitors, anything it shares as a `stat`.
+
+  **Stored on change.** A value is written only when it differs from the key's latest
+  point, or when the key has had no point for a day (a keep-alive, so a constant value is
+  about one row a day, not one per check-in). Values go into 5-minute buckets keyed by the
+  **console's** clock (one upsert each: `last`, `min`, `max`, `sum`, `count` of the
+  changes), so a busy number is at most one row per 5 minutes.
+
+  **Thinned with age** (`compact/1`, from the 5-minute prune job): 5-minute buckets older
+  than `history_raw_days` (7) become hourly ones, hourly ones older than
+  `history_hourly_days` (90) daily ones, and daily ones older than `history_daily_days`
+  (730) are deleted. Only closed buckets are touched, so compaction never races a write.
+  All three are `config :phoenix_kit_console, …` days.
+
+  **Bounded per site:** at most `history_max_keys` (50) keys have history; a key the
+  manifest no longer declares loses its history (`delete_undeclared/2`); unlinking and
+  purging a site delete it (`delete_for_site/1`), as does retiring its organisation (the
+  V8 trigger).
+
+  Read with `series/3`, one resolution per period.
+  """
+
+  import Ecto.Query
+
+  alias PhoenixKitConsole.Schemas.HistoryPoint
+
+  @raw 0
+  @hour 1
+  @day 2
+  @bucket_seconds 300
+  @keep_alive 86_400
+  @batch 5_000
+
+  @periods %{
+    "24h" => {86_400, @raw},
+    "7d" => {7 * 86_400, @hour},
+    "30d" => {30 * 86_400, @hour},
+    "1y" => {365 * 86_400, @day}
+  }
+
+  @doc "The chart periods `series/3` takes."
+  @spec periods() :: [String.t()]
+  def periods, do: ["24h", "7d", "30d", "1y"]
+
+  @doc """
+  Records `values` (`[{item_key, number}]`) for `site_uuid` at the console's time now.
+  Call it under the site's link lock (a check-in's payload step), which serialises it with
+  every other write for the site. Returns how many points were written.
+  """
+  @spec record(String.t(), [{String.t(), number()}], DateTime.t() | nil) :: non_neg_integer()
+  def record(site_uuid, values, now \\ nil)
+  def record(_site_uuid, [], _now), do: 0
+
+  def record(site_uuid, values, now) do
+    now = (now || DateTime.utc_now()) |> DateTime.truncate(:second)
+    bucket = bucket_of(now, @bucket_seconds)
+    latest = latest(site_uuid, Enum.map(values, &elem(&1, 0)), now)
+    allowed = allowed_keys(site_uuid, Map.keys(latest), values)
+
+    rows =
+      for {key, v} <- values,
+          MapSet.member?(allowed, key),
+          finite?(v),
+          v = v / 1,
+          write?(latest[key], v, now) do
+        %{
+          uuid: UUIDv7.generate(),
+          site_uuid: site_uuid,
+          item_key: key,
+          resolution: @raw,
+          bucket: bucket,
+          last: v,
+          min: v,
+          max: v,
+          sum: v,
+          count: 1,
+          updated_at: now
+        }
+      end
+
+    if rows == [] do
+      0
+    else
+      {n, _} =
+        repo().insert_all(HistoryPoint, rows,
+          on_conflict: merge_on_conflict(),
+          conflict_target: [:site_uuid, :item_key, :resolution, :bucket]
+        )
+
+      n
+    end
+  end
+
+  # A value the same as the latest point, which is less than a day old, adds nothing (so
+  # `count` is the number of changes recorded in a bucket, not of check-ins).
+  defp write?(nil, _v, _now), do: true
+
+  defp write?({last, at}, v, now),
+    do: last != v or DateTime.diff(now, at) >= @keep_alive
+
+  # Checked before the float conversion: an integer past a float's range (JSON allows
+  # 10^320) raises in `/ 1`. No chart needs such numbers either.
+  defp finite?(v), do: abs(v) < 1.0e300
+
+  # The latest raw point of each key within the last day and a bucket: `%{key => {last, bucket}}`.
+  defp latest(site_uuid, keys, now) do
+    since = DateTime.add(now, -(@keep_alive + @bucket_seconds))
+
+    from(h in HistoryPoint,
+      where: h.site_uuid == ^site_uuid and h.item_key in ^keys,
+      where: h.resolution == @raw and h.bucket >= ^since,
+      distinct: h.item_key,
+      order_by: [h.item_key, desc: h.bucket],
+      select: {h.item_key, h.last, h.bucket}
+    )
+    |> repo().all()
+    |> Map.new(fn {key, last, at} -> {key, {last, at}} end)
+  end
+
+  # Keys that may be written: those with history already, then new ones up to the cap.
+  defp allowed_keys(site_uuid, recent, values) do
+    max = Application.get_env(:phoenix_kit_console, :history_max_keys, 50)
+    wanted = values |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+
+    existing =
+      from(h in HistoryPoint,
+        where: h.site_uuid == ^site_uuid,
+        distinct: true,
+        select: h.item_key
+      )
+      |> repo().all()
+      |> MapSet.new()
+      |> MapSet.union(MapSet.new(recent))
+
+    room = max(max - MapSet.size(existing), 0)
+    new = wanted |> Enum.reject(&MapSet.member?(existing, &1)) |> Enum.take(room)
+    existing |> MapSet.intersection(MapSet.new(wanted)) |> MapSet.union(MapSet.new(new))
+  end
+
+  defp merge_on_conflict do
+    from(h in HistoryPoint,
+      update: [
+        set: [
+          last: fragment("EXCLUDED.last"),
+          min: fragment("LEAST(?, EXCLUDED.min)", h.min),
+          max: fragment("GREATEST(?, EXCLUDED.max)", h.max),
+          sum: fragment("? + EXCLUDED.sum", h.sum),
+          count: fragment("? + EXCLUDED.count", h.count),
+          updated_at: fragment("EXCLUDED.updated_at")
+        ]
+      ]
+    )
+  end
+
+  @doc """
+  The points of `item_key` for `period` (`"24h"`, `"7d"`, `"30d"`, `"1y"`) as
+  `[{unix_seconds, value}]`, oldest first: the bucket's latest value, at the bucket's start.
+  A constant value is stored about once a day, so a chart should draw steps; the last
+  point is repeated at `now` when it is older, so the line reaches the present.
+  """
+  @spec series(String.t(), String.t(), String.t()) :: [{integer(), float()}]
+  def series(site_uuid, item_key, period) do
+    {span, resolution} = Map.get(@periods, period, @periods["24h"])
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+    since = DateTime.add(now, -span)
+
+    # The value in force when the window opens: the latest point before it, at any
+    # resolution, so a number that hasn't changed for weeks still draws a line.
+    before =
+      from(h in HistoryPoint,
+        where: h.site_uuid == ^site_uuid and h.item_key == ^item_key and h.bucket < ^since,
+        order_by: [desc: h.bucket],
+        limit: 1,
+        select: h.last
+      )
+      |> repo().one()
+
+    points =
+      from(h in HistoryPoint,
+        where: h.site_uuid == ^site_uuid and h.item_key == ^item_key and h.bucket >= ^since,
+        where: h.resolution <= ^resolution,
+        order_by: h.bucket,
+        select: {h.bucket, h.resolution, h.last}
+      )
+      |> repo().all()
+      |> thin(resolution)
+
+    points = if before, do: [{DateTime.to_unix(since), before} | points], else: points
+
+    now_unix = DateTime.to_unix(now)
+
+    case List.last(points) do
+      nil -> []
+      {t, v} when now_unix - t > @bucket_seconds -> points ++ [{now_unix, v}]
+      _ -> points
+    end
+  end
+
+  @doc """
+  The last 24 hours of each of `keys` on `site_uuid`, for sparklines, in one query:
+  `%{key => [value]}`, oldest first, one value per hour (the latest), keys with fewer than
+  two values left out.
+  """
+  @spec recent(String.t(), [String.t()]) :: %{String.t() => [float()]}
+  def recent(_site_uuid, []), do: %{}
+
+  def recent(site_uuid, keys) do
+    since = DateTime.utc_now() |> DateTime.add(-86_400) |> DateTime.truncate(:second)
+
+    from(h in HistoryPoint,
+      where: h.site_uuid == ^site_uuid and h.item_key in ^keys and h.bucket >= ^since,
+      where: h.resolution == @raw,
+      order_by: [h.item_key, h.bucket],
+      select: {h.item_key, h.bucket, h.resolution, h.last}
+    )
+    |> repo().all()
+    |> Enum.group_by(&elem(&1, 0), fn {_k, at, res, v} -> {at, res, v} end)
+    |> Map.new(fn {key, rows} -> {key, rows |> thin(@hour) |> Enum.map(&elem(&1, 1))} end)
+    |> Map.filter(fn {_key, values} -> length(values) >= 2 end)
+  end
+
+  # Finer points inside the window are folded to the chart's resolution: the latest value
+  # of each coarser bucket.
+  defp thin(rows, resolution) do
+    seconds = %{@raw => @bucket_seconds, @hour => 3_600, @day => 86_400}[resolution]
+
+    rows
+    |> Enum.chunk_by(fn {at, _res, _v} -> div(DateTime.to_unix(at), seconds) end)
+    |> Enum.map(fn chunk ->
+      {at, _res, v} = List.last(chunk)
+      {div(DateTime.to_unix(at), seconds) * seconds, v}
+    end)
+  end
+
+  @doc """
+  Thins old history: 5-minute buckets past the raw window into hourly ones, hourly past the
+  hourly window into daily ones, and deletes daily ones past the daily window. Works in
+  batches of #{@batch} rows per step; call it again (the prune job runs every 5 minutes).
+  Returns `%{hourly: n, daily: n, deleted: n}`: coarser buckets written, and daily ones
+  deleted.
+  """
+  @spec compact(DateTime.t() | nil) :: %{
+          hourly: non_neg_integer(),
+          daily: non_neg_integer(),
+          deleted: non_neg_integer()
+        }
+  def compact(now \\ nil) do
+    now = (now || DateTime.utc_now()) |> DateTime.truncate(:second)
+    raw_days = days(:history_raw_days, 7)
+    hourly_days = days(:history_hourly_days, 90)
+    daily_days = days(:history_daily_days, 730)
+
+    # Only buckets that are closed for good: older than the window, by whole target buckets.
+    hourly = roll_up(@raw, @hour, "hour", bucket_of(DateTime.add(now, -raw_days * 86_400), 3_600))
+
+    daily =
+      roll_up(@hour, @day, "day", bucket_of(DateTime.add(now, -hourly_days * 86_400), 86_400))
+
+    {deleted, _} =
+      from(h in HistoryPoint,
+        where: h.resolution == @day and h.bucket < ^DateTime.add(now, -daily_days * 86_400)
+      )
+      |> repo().delete_all()
+
+    %{hourly: hourly, daily: daily, deleted: deleted}
+  end
+
+  defp roll_up(from_res, to_res, unit, cutoff) do
+    table = table()
+
+    sql = """
+    WITH batch AS (
+      SELECT uuid FROM #{table}
+      WHERE resolution = $1 AND bucket < $2
+      ORDER BY bucket
+      LIMIT #{@batch}
+    ), moved AS (
+      DELETE FROM #{table} h USING batch WHERE h.uuid = batch.uuid
+      RETURNING h.site_uuid, h.item_key, h.bucket, h.last, h.min, h.max, h.sum, h.count
+    )
+    INSERT INTO #{table} (site_uuid, item_key, resolution, bucket, last, min, max, sum, count, updated_at)
+    SELECT site_uuid, item_key, $3, date_trunc('#{unit}', bucket),
+           (array_agg(last ORDER BY bucket DESC))[1], min(min), max(max), sum(sum), sum(count)::integer, now()
+    FROM moved
+    GROUP BY site_uuid, item_key, date_trunc('#{unit}', bucket)
+    ON CONFLICT (site_uuid, item_key, resolution, bucket) DO UPDATE SET
+      last = EXCLUDED.last,
+      min = LEAST(#{table}.min, EXCLUDED.min),
+      max = GREATEST(#{table}.max, EXCLUDED.max),
+      sum = #{table}.sum + EXCLUDED.sum,
+      count = #{table}.count + EXCLUDED.count,
+      updated_at = now()
+    """
+
+    {:ok, result} =
+      repo().transaction(fn ->
+        %{num_rows: n} = repo().query!(sql, [from_res, DateTime.to_naive(cutoff), to_res])
+        n
+      end)
+
+    result
+  end
+
+  @doc "Deletes the history of `site_uuid`'s keys that `declared` no longer lists."
+  @spec delete_undeclared(String.t(), [String.t()]) :: non_neg_integer()
+  def delete_undeclared(site_uuid, declared) do
+    {n, _} =
+      from(h in HistoryPoint, where: h.site_uuid == ^site_uuid and h.item_key not in ^declared)
+      |> repo().delete_all()
+
+    n
+  end
+
+  @doc "Deletes the history of `item_key` (switched off) on `site_uuid`."
+  @spec delete_key(String.t(), String.t()) :: non_neg_integer()
+  def delete_key(site_uuid, item_key) do
+    {n, _} =
+      from(h in HistoryPoint, where: h.site_uuid == ^site_uuid and h.item_key == ^item_key)
+      |> repo().delete_all()
+
+    n
+  end
+
+  @doc "Deletes all of `site_uuid`'s history (unlink, purge)."
+  @spec delete_for_site(String.t()) :: non_neg_integer()
+  def delete_for_site(site_uuid) do
+    {n, _} = from(h in HistoryPoint, where: h.site_uuid == ^site_uuid) |> repo().delete_all()
+    n
+  end
+
+  @doc "The keys of `site_uuid` that have history."
+  @spec keys(String.t()) :: [String.t()]
+  def keys(site_uuid) do
+    from(h in HistoryPoint, where: h.site_uuid == ^site_uuid, distinct: true, select: h.item_key)
+    |> repo().all()
+  end
+
+  defp bucket_of(%DateTime{} = at, seconds) do
+    unix = DateTime.to_unix(at)
+    DateTime.from_unix!(unix - rem(unix, seconds))
+  end
+
+  defp days(key, default) do
+    case Application.get_env(:phoenix_kit_console, key, default) do
+      n when is_integer(n) and n > 0 -> n
+      _ -> default
+    end
+  end
+
+  defp table do
+    case HistoryPoint.__schema__(:prefix) do
+      nil -> "phoenix_kit_console_history"
+      prefix -> ~s("#{prefix}".phoenix_kit_console_history)
+    end
+  end
+
+  defp repo, do: PhoenixKit.RepoHelper.repo()
+end

@@ -404,11 +404,75 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       "x.huge" => %{"kind" => "stat", "data" => %{"value" => Integer.pow(10, 320)}}
     }
 
-    {200, _} = check_in(s.link_id, s.keys, s.token, token(), extra: %{"items" => items})
+    manifest = for {key, %{"kind" => kind}} <- items, do: %{"key" => key, "kind" => kind}
 
-    # An owner sees business (unlisted) items.
+    {200, _} =
+      check_in(s.link_id, s.keys, s.token, token(),
+        extra: %{"items" => items, "manifest" => manifest, "manifest_hash" => "big"}
+      )
+
+    # An owner sees business items.
     {:ok, _view, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
     assert html =~ "console-item-x-big"
     assert html =~ "…"
+  end
+
+  describe "history and the payload note (2026-12-22)" do
+    test "a number with history shows a sparkline that opens its chart", %{conn: conn} do
+      user = user_fixture()
+      s = linked_site(user)
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+      for {v, ago} <- [{3, 7200}, {5, 3600}],
+          do:
+            PhoenixKitConsole.History.record(
+              s.site_id,
+              [{"core.users", v}],
+              DateTime.add(now, -ago)
+            )
+
+      {200, _} =
+        check_in(s.link_id, s.keys, s.token, token(),
+          extra: %{
+            "items" => %{"core.users" => %{"kind" => "stat", "data" => %{"value" => 5}}},
+            "manifest" => [%{"key" => "core.users", "kind" => "stat"}],
+            "manifest_hash" => "u"
+          }
+        )
+
+      {:ok, view, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
+      assert html =~ "spark-core-users"
+      refute html =~ ~s(id="history-chart")
+
+      html = view |> element("#spark-core-users") |> render_click()
+      assert html =~ ~s(id="history-chart")
+      assert html =~ "history-core.users"
+
+      html = render_click(view, "history", %{"key" => "core.users", "period" => "1y"})
+      assert html =~ ~s(id="history-chart")
+
+      # Only keys among the page's items: nothing opens for any other name.
+      render_click(view, "history", %{"key" => "core.users"})
+      html = render_click(view, "history", %{"key" => "x.secret", "period" => "24h"})
+      refute html =~ ~s(id="history-chart")
+    end
+
+    test "values the console deferred are said on the site page", %{conn: conn} do
+      user = user_fixture()
+      s = linked_site(user)
+
+      {200, %{"deferred" => ["x.extra"]}} =
+        check_in(s.link_id, s.keys, s.token, token(),
+          extra: %{
+            "items" => %{"x.extra" => %{"kind" => "stat", "data" => %{"value" => 1}}},
+            "manifest" => [],
+            "manifest_hash" => "empty"
+          }
+        )
+
+      {:ok, _view, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
+      assert html =~ ~s(id="payload-note")
+      assert html =~ "1 item waits"
+    end
   end
 end

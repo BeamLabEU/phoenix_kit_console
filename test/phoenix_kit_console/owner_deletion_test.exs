@@ -15,7 +15,13 @@ defmodule PhoenixKitConsole.OwnerDeletionTest do
     keys = key_pair()
     {code, request, _} = approved_code(s.user, keys)
     next = token()
-    extra = %{"items" => %{"core.users" => %{"kind" => "stat", "attention" => "error"}}}
+
+    extra = %{
+      "items" => %{"core.users" => %{"kind" => "stat", "attention" => "error"}},
+      "manifest" => [%{"key" => "core.users", "kind" => "stat"}],
+      "manifest_hash" => "m"
+    }
+
     assert {200, _} = check_in(s.link_id, s.keys, s.token, next, extra: extra)
     assert [_] = Snapshots.for_site(s.site_id)
 
@@ -57,8 +63,8 @@ defmodule PhoenixKitConsole.OwnerDeletionTest do
   end
 
   test "the owner trigger installs and rolls back in the selected schema" do
-    assert Migrations.current_version() == 7
-    assert Migrations.migrated_version_runtime() == 7
+    assert Migrations.current_version() == 8
+    assert Migrations.migrated_version_runtime() == 8
     Repo.query!("CREATE SCHEMA console_prefix")
     Repo.query!("CREATE TABLE console_prefix.phoenix_kit_console_memberships (role text)")
 

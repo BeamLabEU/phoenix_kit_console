@@ -364,4 +364,51 @@ defmodule PhoenixKitConsole.CheckInsTest do
     Repo.update_all("phoenix_kit_console_nonces", set: [inserted_at: at])
     assert PhoenixKitConsole.Nonces.prune() == 0
   end
+
+  describe "open to any site (2026-12-22)" do
+    alias PhoenixKit.Users.RateLimiter.Backend
+
+    test "a link checks in at most check_ins_per_minute times; more is a 429 with a delay" do
+      s = linked_site()
+      # linked_site/0 has already checked in once.
+      Application.put_env(:phoenix_kit_console, :check_ins_per_minute, 3)
+      on_exit(fn -> Application.put_env(:phoenix_kit_console, :check_ins_per_minute, 10_000) end)
+
+      n2 = token()
+      n3 = token()
+      assert {200, %{"ack" => true}} = check_in(s.link_id, s.keys, s.token, n2)
+      assert {200, %{"ack" => true}} = check_in(s.link_id, s.keys, n2, n3)
+
+      assert {429, %{"reason" => "rate_limited", "next_delay" => d}} =
+               check_in(s.link_id, s.keys, n3, token())
+
+      assert is_integer(d)
+    end
+
+    test "an address whose requests keep failing is stopped before the next is read" do
+      s = linked_site()
+      Application.put_env(:phoenix_kit_console, :failed_requests_per_minute, 3)
+      Backend.set("console_api_fail:127.0.0.1", 60_000, 0)
+
+      on_exit(fn ->
+        Application.put_env(:phoenix_kit_console, :failed_requests_per_minute, 100_000)
+        Backend.set("console_api_fail:127.0.0.1", 60_000, 0)
+      end)
+
+      other = key_pair()
+
+      for _ <- 1..3,
+          do: assert({401, _} = check_in(s.link_id, other, s.token, token()))
+
+      # Even a valid check-in from that address waits now.
+      assert {429, %{"reason" => "rate_limited"}} = check_in(s.link_id, s.keys, s.token, token())
+    end
+
+    test "an acknowledged reply carries the console's limits" do
+      s = linked_site()
+
+      assert {200, %{"limits" => %{"items" => 200, "manifest" => 200, "body" => _, "item" => _}}} =
+               check_in(s.link_id, s.keys, s.token, token())
+    end
+  end
 end

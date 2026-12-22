@@ -7,6 +7,8 @@ defmodule PhoenixKitConsole.Web.ItemCards do
   use Phoenix.Component
   use Gettext, backend: PhoenixKitConsole.Gettext
 
+  import PhoenixKitWeb.Components.Core.Chart, only: [sparkline: 1]
+
   # Larger numbers (a site can send a 300-digit one) show as "…" and are left out of charts.
   @max_number 1.0e15
 
@@ -86,6 +88,7 @@ defmodule PhoenixKitConsole.Web.ItemCards do
         class="text-base font-normal text-base-content/60"
       > {@item.unit}</span>
     </p>
+    <.history_spark item={@item} />
     """
   end
 
@@ -267,4 +270,27 @@ defmodule PhoenixKitConsole.Web.ItemCards do
   defp updated_title(_at), do: nil
 
   defp slug(key), do: String.replace(key, ~r/[^a-zA-Z0-9_-]/, "-")
+
+  attr(:item, :map, required: true)
+
+  @doc """
+  A stat's last day as a sparkline (when the console has kept at least two values),
+  which opens its history chart.
+  """
+  def history_spark(%{item: %{history: [_, _ | _]}} = assigns) do
+    ~H"""
+    <button
+      type="button"
+      class="block w-full text-primary/70 hover:text-primary cursor-pointer"
+      phx-click="history"
+      phx-value-key={@item.key}
+      title={gettext("History")}
+      id={"spark-#{slug(@item.key)}"}
+    >
+      <.sparkline values={@item.history} height={32} aria_label={gettext("Last 24 hours")} />
+    </button>
+    """
+  end
+
+  def history_spark(assigns), do: ~H""
 end

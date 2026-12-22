@@ -24,17 +24,35 @@ defmodule PhoenixKitConsole.CheckIns do
 
   Each check-in runs under a row lock on the link, so two arriving at once are decided one
   after the other.
+
+  **The heartbeat comes first.** A check-in is stored in two steps: the chain verdict with
+  the heartbeat (last seen, status, version, name) is committed on its own; then what the
+  site shares (manifest, items, history) is stored in a second transaction that takes the
+  link's lock again and runs only if the link is still active at the head the first step
+  wrote (an unlink or a newer check-in in between wins). Nothing in the payload, too much
+  of it, a manifest refused, or an error while storing it, can cost a site its heartbeat:
+  the reply still acknowledges the chain and lists what wasn't stored (`deferred`, at most
+  200 keys) so the site sends it again, plus `refused` for a refused manifest. Each
+  acknowledged reply also carries the console's `limits` (`PhoenixKitConsole.Limits`).
+
+  A link may check in at most 6 times a minute (`config :phoenix_kit_console,
+  :check_ins_per_minute`) (counted after its signature verifies,
+  so nobody can spend another site's allowance); more answers `429` with a `next_delay`.
   """
 
   import Ecto.Query
 
   alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
-  alias PhoenixKitConsole.{Events, Nonces, Snapshots}
+  alias PhoenixKit.Users.RateLimiter.Backend
+  alias PhoenixKitConsole.{Events, Limits, Nonces, Snapshots}
   alias PhoenixKitConsole.Schemas.{Site, SiteLink}
+
+  require Logger
 
   @default_delay 60
   @penalty_delay 300
   @min_recent_seconds 900
+  @per_link_per_minute 6
 
   @doc "The delay the console asks for between check-ins, in seconds."
   @spec default_delay() :: pos_integer()
@@ -50,6 +68,7 @@ defmodule PhoenixKitConsole.CheckIns do
          {:ok, env} <- verify(conn, raw, key),
          {:ok, body} <- decode_body(raw),
          {:ok, presented, next} <- tokens(body),
+         :ok <- allow(link),
          :ok <- claim(link, env.nonce) do
       decide(link.uuid, presented, next, body, Keyword.get(opts, :ip))
     else
@@ -101,6 +120,16 @@ defmodule PhoenixKitConsole.CheckIns do
 
   defp tokens(_), do: {:error, :invalid_body}
 
+  # After verification: a valid key is needed to spend a link's allowance.
+  defp allow(link) do
+    limit = Application.get_env(:phoenix_kit_console, :check_ins_per_minute, @per_link_per_minute)
+
+    case Backend.hit("console_check_in:#{link.uuid}", 60_000, limit) do
+      {:allow, _} -> :ok
+      {:deny, _} -> {:error, :rate_limited}
+    end
+  end
+
   defp claim(link, nonce) do
     case Nonces.claim(link.uuid, nonce) do
       :ok -> :ok
@@ -117,6 +146,11 @@ defmodule PhoenixKitConsole.CheckIns do
       end)
 
     case result do
+      {:ok, {verdict, link}} when verdict in [:activate, :rotate, :retry, :adopt] ->
+        {link, outcome} = store_payload(link, body)
+        announce(verdict, link)
+        answer(verdict, link, outcome)
+
       {:ok, {verdict, link}} ->
         announce(verdict, link)
         answer(verdict, link)
@@ -124,6 +158,82 @@ defmodule PhoenixKitConsole.CheckIns do
       {:error, reason} ->
         error(reason)
     end
+  end
+
+  # The second step: what the site shares, under the link's lock again, and only while the
+  # link is still active at the head the first step wrote. Never raises.
+  defp store_payload(link, body) do
+    head = link.head_hash
+
+    result =
+      repo().transaction(fn ->
+        case lock_link(link.uuid) do
+          %SiteLink{status: "active", head_hash: ^head} = locked ->
+            {locked, outcome} = Snapshots.store(locked, body)
+            {note(locked, outcome), outcome}
+
+          _ ->
+            repo().rollback(:superseded)
+        end
+      end)
+
+    case result do
+      {:ok, {link, outcome}} ->
+        {link, outcome}
+
+      {:error, :superseded} ->
+        {link, everything_deferred(body, nil)}
+
+      {:error, reason} ->
+        payload_failed(link, body, reason)
+    end
+  rescue
+    e -> payload_failed(link, body, e.__struct__)
+  end
+
+  defp payload_failed(link, body, reason) do
+    Logger.warning(
+      "[PhoenixKitConsole] storing a check-in's items failed (link #{link.uuid}): #{inspect(reason)}"
+    )
+
+    outcome = everything_deferred(body, nil)
+    {note_failure(link, length(outcome.deferred)), outcome}
+  end
+
+  defp everything_deferred(body, refused) do
+    keys =
+      case body["items"] do
+        %{} = items -> for {k, v} <- items, is_binary(k), is_map(v), v["tombstone"] != true, do: k
+        _ -> []
+      end
+
+    %{deferred: Enum.take(keys, 200), refused: refused}
+  end
+
+  # What the card shows about the last check-in's payload: nil when everything was stored.
+  defp note(link, %{deferred: [], refused: nil}), do: set_note(link, nil)
+
+  defp note(link, %{refused: %{"manifest" => reason}}),
+    do: set_note(link, "manifest_refused:" <> reason)
+
+  defp note(link, %{deferred: deferred}), do: set_note(link, "deferred:#{length(deferred)}")
+
+  defp note_failure(link, n) do
+    repo().update_all(from(l in SiteLink, where: l.uuid == ^link.uuid),
+      set: [payload_note: "failed:#{n}", payload_note_at: now()]
+    )
+
+    link
+  rescue
+    _ -> link
+  end
+
+  defp set_note(%SiteLink{payload_note: same} = link, same) when is_nil(same), do: link
+
+  defp set_note(link, note) do
+    link
+    |> Ecto.Changeset.change(payload_note: note, payload_note_at: if(note, do: now()))
+    |> repo().update!()
   end
 
   defp lock_link(uuid),
@@ -223,17 +333,16 @@ defmodule PhoenixKitConsole.CheckIns do
     |> seen(body, ip)
     |> repo().update!()
     |> touch_site("active", body)
-    |> Snapshots.store(body)
   end
 
-  # A resent check-in: its items are stored again (an upsert, so idempotent).
+  # A resent check-in: its items are stored again in the payload step (upserts, so
+  # idempotent).
   defp apply_verdict(link, :retry, _hp, _hn, body, ip) do
     link
     |> Ecto.Changeset.change()
     |> seen(body, ip)
     |> repo().update!()
     |> touch_site("active", body)
-    |> Snapshots.store(body)
   end
 
   defp apply_verdict(link, :fork, _hp, _hn, _body, ip) do
@@ -372,7 +481,7 @@ defmodule PhoenixKitConsole.CheckIns do
     end
   end
 
-  defp answer(verdict, link) when verdict in [:activate, :rotate, :retry, :adopt] do
+  defp answer(verdict, link, outcome) when verdict in [:activate, :rotate, :retry, :adopt] do
     {200,
      %{
        "status" => "ok",
@@ -380,10 +489,17 @@ defmodule PhoenixKitConsole.CheckIns do
        "next_delay" => default_delay(),
        "capabilities" => %{"items" => 1},
        "directives" => %{},
-       "services" => %{}
+       "services" => %{},
+       "limits" => Limits.to_map()
      }
      |> then(fn reply ->
        if link.manifest_hash, do: Map.put(reply, "manifest_ack", link.manifest_hash), else: reply
+     end)
+     |> then(fn reply ->
+       if outcome.deferred == [], do: reply, else: Map.put(reply, "deferred", outcome.deferred)
+     end)
+     |> then(fn reply ->
+       if outcome.refused, do: Map.put(reply, "refused", outcome.refused), else: reply
      end)
      |> PhoenixKitConsole.Live.add_to_reply(link)}
   end
@@ -399,6 +515,9 @@ defmodule PhoenixKitConsole.CheckIns do
   defp answer(:not_active, _link), do: error(:not_active)
 
   @doc false
+  def error(:rate_limited),
+    do: {429, %{"status" => "error", "reason" => "rate_limited", "next_delay" => default_delay()}}
+
   def error(reason) do
     status =
       case reason do

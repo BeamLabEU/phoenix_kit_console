@@ -120,6 +120,21 @@ Strings: after adding or changing one,
   never from a site's id or a source name a site sends — those would mint a new atom
   for every site ever listed.
 
+- **The heartbeat is committed before the payload.** `CheckIns` writes the chain verdict
+  and last-seen in one transaction, then stores what the site shares in a second one that
+  re-locks the link and checks it is still `active` at the same `head_hash`. Never fold the
+  payload back into the first: a bad manifest or an oversized check-in would cost a site
+  its status. Whatever the payload step doesn't store goes back to the site as `deferred`
+  (and `refused` for a manifest), so the site resends it instead of believing it sent.
+- **Only declared keys are stored.** A value whose key the stored manifest doesn't list
+  is deferred, and a manifest drops the snapshots and history of keys it no longer lists.
+- **Rate limits** (core's `RateLimiter.Backend`): per address 600 protocol requests a
+  minute, and 60 *failed* ones (`failed_requests_per_minute`), after which even good
+  requests from it wait; per link 6 check-ins a minute (`check_ins_per_minute`, counted
+  after the signature verifies); the live route 120 upgrades a minute per address and 20
+  per link. The test config raises the first two because every test request comes from
+  one address.
+
 ### Landmines
 
 - **A site's live fence is its own counter, and a restore takes it back.** The console
@@ -161,14 +176,17 @@ lib/phoenix_kit_console/
 ├── nonces.ex                      single-use nonces across nodes (one conflicting insert)
 ├── identity.ex                    the console's own Ed25519 key, encrypted at rest
 ├── snapshots.ex / items.ex        what sites share: bounded storage, filtered reads
+├── history.ex                     numbers over time: on change, 5-min/hourly/daily buckets
+├── limits.ex                      what one check-in may carry (told to sites in replies)
 ├── orgs.ex / sites.ex             organisations, memberships, invites; sites and links
 ├── team_notices.ex                activity entries when a team changes around someone
 ├── events.ex                      PubSub lifecycle events (+ Services.dispatch)
 ├── services.ex / service.ex       the service plug: shape only, none installed
 ├── renderers.ex                   who draws a site's report on this console
-├── migrations.ex                  the versioned chain, current version 7
+├── migrations.ex                  the versioned chain, current version 8
 ├── routes.ex                      the protocol routes at the root
-├── prune_worker.ex                the 5-minute Oban cron (nonces, stale links, snapshots)
+├── prune_worker.ex                the 5-minute Oban cron (nonces, stale links, snapshots,
+│                                  history compaction)
 ├── schemas/                       org, membership, invite, site, site_link,
 │                                  link_request, snapshot, key, org_service
 └── web/                           context.ex (person, org in view, role, paths),
@@ -191,6 +209,7 @@ lib/phoenix_kit_console/
 | `link_requests` | an approved linking request: the single-use code (hashed, 2 minutes) bound to key, address and callback |
 | `nonces` | claimed nonces, unique on `(link_key, nonce)` |
 | `snapshots` | the latest value of each item a site shares; `encoding` is `json` or `enc:v1` (encrypted; always for personal data) |
+| `history` | numeric `stat` values over time per site and key: 5-minute buckets (`resolution` 0), hourly (1) and daily (2), each with last/min/max/sum/count; written on change only, never for personal data |
 | `keys` | the console's own signing key, one `active` row, private key encrypted |
 | `org_services` | a service an org's owner enabled; nothing writes it yet |
 
@@ -221,12 +240,14 @@ installed version in a `COMMENT ON TABLE` on `phoenix_kit_console_orgs`, and is
 returned from `migration_module/0`. `mix phoenix_kit.update` in the host generates
 the migration that calls it, honouring the host's `--prefix`.
 
-Current version **7**: v1 orgs, memberships, sites, links, link requests, nonces,
+Current version **8**: v1 orgs, memberships, sites, links, link requests, nonces,
 org services and the console's key; v2 snapshots and the manifest; v3 live view
 (lease, wake-up and socket state); v4 the three team levels; v5 invites; v6 the
 clean-up and approval-limit indexes. V7 retires organisations and revokes their
 links when account deletion removes the last owner. Keep this on the membership
-cascade so it rolls back if the account deletion fails. Adding a version means bumping
+cascade so it rolls back if the account deletion fails. V8 adds `history`, the link's
+`payload_note`, and makes that trigger delete history too (its function is built by
+`retire_function/2`, so V7 and V8 share one text). Adding a version means bumping
 `@current_version` and adding the step; every statement stays schema-qualified with
 the prefix, index names bare, existence checks anchored to the target schema, and
 each version records itself.

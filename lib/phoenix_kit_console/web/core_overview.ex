@@ -12,7 +12,8 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
 
   import PhoenixKitWeb.Components.Core.Icon, only: [icon: 1]
 
-  import PhoenixKitConsole.Web.ItemCards, only: [item_cards: 1, format: 1, text: 1]
+  import PhoenixKitConsole.Web.ItemCards,
+    only: [item_cards: 1, format: 1, history_spark: 1, text: 1]
 
   @tiles ~w(core.failed_jobs core.users core.job_queues core.migrations)
   @versions "core.versions"
@@ -83,6 +84,7 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
     <p class="text-3xl font-bold tabular-nums leading-tight">
       {format(@item.data["value"])}<span :if={@item.unit} class="ml-1 text-sm font-normal text-base-content/50">{@item.unit}</span>
     </p>
+    <.history_spark item={@item} />
     """
   end
 

@@ -29,6 +29,10 @@ defmodule PhoenixKitConsole.Migrations do
       `updated_at`, sites by `(status, inserted_at)`, link requests by
       `(approved_by_uuid, inserted_at)`
     * `7`: retire an organisation when deleting an account removes its last owner
+    * `8`: history (`phoenix_kit_console_history`: numeric values over time in 5-minute,
+      hourly and daily buckets, `PhoenixKitConsole.History`), what the last check-in's
+      payload came to on site links (`payload_note`, `payload_note_at`), and the
+      owner-deletion trigger deletes history too
 
   Every statement is schema-qualified with the prefix, index names are bare, and existence
   checks are anchored to the target schema.
@@ -39,7 +43,7 @@ defmodule PhoenixKitConsole.Migrations do
   alias PhoenixKit.Migrations.Postgres.Helpers
 
   @initial_version 1
-  @current_version 7
+  @current_version 8
   @default_prefix "public"
   @version_table "phoenix_kit_console_orgs"
 
@@ -394,34 +398,7 @@ defmodule PhoenixKitConsole.Migrations do
     p = prefix <> ".phoenix_kit_console_"
 
     [
-      """
-      CREATE OR REPLACE FUNCTION #{p}retire_ownerless_org() RETURNS trigger
-      LANGUAGE plpgsql AS $$
-      BEGIN
-        PERFORM 1 FROM #{p}orgs WHERE uuid = OLD.org_uuid AND deleted_at IS NULL FOR UPDATE;
-        IF NOT FOUND OR EXISTS (
-          SELECT 1 FROM #{p}memberships WHERE org_uuid = OLD.org_uuid AND role = 'owner'
-        ) THEN
-          RETURN NULL;
-        END IF;
-
-        UPDATE #{p}orgs SET deleted_at = now(), updated_at = now() WHERE uuid = OLD.org_uuid;
-        DELETE FROM #{p}invites WHERE org_uuid = OLD.org_uuid;
-        DELETE FROM #{p}link_requests WHERE org_uuid = OLD.org_uuid;
-
-        UPDATE #{p}site_links SET status = 'revoked', revoked_at = now(),
-          live_seen_at = NULL, updated_at = now()
-          WHERE site_uuid IN (SELECT uuid FROM #{p}sites WHERE org_uuid = OLD.org_uuid)
-            AND status <> 'revoked';
-        UPDATE #{p}sites SET status = 'unlinked', unlinked_at = now(), updated_at = now(),
-          attention = NULL, ops_attention = NULL, live_wanted_until = NULL
-          WHERE org_uuid = OLD.org_uuid AND status <> 'unlinked';
-        DELETE FROM #{p}snapshots
-          WHERE site_uuid IN (SELECT uuid FROM #{p}sites WHERE org_uuid = OLD.org_uuid);
-        RETURN NULL;
-      END;
-      $$
-      """,
+      retire_function(prefix, false),
       drop_owner_trigger(prefix),
       """
       CREATE TRIGGER phoenix_kit_console_owner_deleted
@@ -433,6 +410,51 @@ defmodule PhoenixKitConsole.Migrations do
   end
 
   @doc false
+  # V8: history and the payload note. The trigger function of V7 is replaced so retiring an
+  # organisation also deletes its sites' history; down restores V7's.
+  def up_v8_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+    id = Helpers.uuid_v7_call(prefix)
+
+    [
+      """
+      CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_console_history (
+        uuid uuid PRIMARY KEY DEFAULT #{id},
+        site_uuid uuid NOT NULL REFERENCES #{p}phoenix_kit_console_sites(uuid) ON DELETE CASCADE,
+        item_key varchar(120) NOT NULL,
+        resolution smallint NOT NULL,
+        bucket timestamp(0) without time zone NOT NULL,
+        last double precision NOT NULL,
+        min double precision NOT NULL,
+        max double precision NOT NULL,
+        sum double precision NOT NULL,
+        count integer NOT NULL,
+        updated_at timestamp(0) without time zone NOT NULL DEFAULT now()
+      )
+      """,
+      "CREATE UNIQUE INDEX IF NOT EXISTS phoenix_kit_console_history_point_index ON #{p}phoenix_kit_console_history (site_uuid, item_key, resolution, bucket)",
+      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_history_age_index ON #{p}phoenix_kit_console_history (resolution, bucket)",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS payload_note varchar(200)",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS payload_note_at timestamp(0) without time zone",
+      retire_function(prefix, true)
+    ]
+  end
+
+  @doc false
+  def down_v8_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+
+    [
+      retire_function(prefix, false),
+      "ALTER TABLE #{p}phoenix_kit_console_site_links DROP COLUMN IF EXISTS payload_note_at",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links DROP COLUMN IF EXISTS payload_note",
+      "DROP TABLE IF EXISTS #{p}phoenix_kit_console_history"
+    ]
+  end
+
+  @doc false
   def down_v7_statements(prefix) do
     Helpers.validate_prefix!(prefix)
 
@@ -440,6 +462,47 @@ defmodule PhoenixKitConsole.Migrations do
       drop_owner_trigger(prefix),
       "DROP FUNCTION IF EXISTS #{prefix}.phoenix_kit_console_retire_ownerless_org()"
     ]
+  end
+
+  # The function behind the owner-deletion trigger (V7); with `history?` (V8) it also
+  # deletes the retired sites' history.
+  defp retire_function(prefix, history?) do
+    p = prefix <> ".phoenix_kit_console_"
+
+    history =
+      if history?,
+        do:
+          "\n        DELETE FROM #{p}history\n          WHERE site_uuid IN (SELECT uuid FROM #{p}sites WHERE org_uuid = OLD.org_uuid);",
+        else: ""
+
+    """
+    CREATE OR REPLACE FUNCTION #{p}retire_ownerless_org() RETURNS trigger
+    LANGUAGE plpgsql AS $$
+    BEGIN
+      PERFORM 1 FROM #{p}orgs WHERE uuid = OLD.org_uuid AND deleted_at IS NULL FOR UPDATE;
+      IF NOT FOUND OR EXISTS (
+        SELECT 1 FROM #{p}memberships WHERE org_uuid = OLD.org_uuid AND role = 'owner'
+      ) THEN
+        RETURN NULL;
+      END IF;
+
+      UPDATE #{p}orgs SET deleted_at = now(), updated_at = now() WHERE uuid = OLD.org_uuid;
+      DELETE FROM #{p}invites WHERE org_uuid = OLD.org_uuid;
+      DELETE FROM #{p}link_requests WHERE org_uuid = OLD.org_uuid;
+
+      UPDATE #{p}site_links SET status = 'revoked', revoked_at = now(),
+        live_seen_at = NULL, updated_at = now()
+        WHERE site_uuid IN (SELECT uuid FROM #{p}sites WHERE org_uuid = OLD.org_uuid)
+          AND status <> 'revoked';
+      UPDATE #{p}sites SET status = 'unlinked', unlinked_at = now(), updated_at = now(),
+        attention = NULL, ops_attention = NULL, live_wanted_until = NULL
+        WHERE org_uuid = OLD.org_uuid AND status <> 'unlinked';
+      DELETE FROM #{p}snapshots
+        WHERE site_uuid IN (SELECT uuid FROM #{p}sites WHERE org_uuid = OLD.org_uuid);#{history}
+      RETURN NULL;
+    END;
+    $$
+    """
   end
 
   defp drop_owner_trigger(prefix),
@@ -486,6 +549,8 @@ defmodule PhoenixKitConsole.Migrations do
 
   defp apply_step(:up, 7, prefix), do: Enum.each(up_v7_statements(prefix), &execute/1)
   defp apply_step(:down, 7, prefix), do: Enum.each(down_v7_statements(prefix), &execute/1)
+  defp apply_step(:up, 8, prefix), do: Enum.each(up_v8_statements(prefix), &execute/1)
+  defp apply_step(:down, 8, prefix), do: Enum.each(down_v8_statements(prefix), &execute/1)
 
   defp apply_step(direction, version, _prefix) do
     raise ArgumentError,

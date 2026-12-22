@@ -25,7 +25,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   import PhoenixKitConsole.Web.CoreOverview
 
   alias PhoenixKit.ConsoleAgent.Crypto
-  alias PhoenixKitConsole.{CheckIns, Items, Live, Renderers, Sites, Snapshots}
+  alias PhoenixKitConsole.{CheckIns, History, Items, Live, Renderers, Sites, Snapshots}
   alias PhoenixKitConsole.Web.{Context, GenericReport}
 
   @tick_ms 30_000
@@ -61,7 +61,11 @@ defmodule PhoenixKitConsole.Web.SiteLive do
        report_fence: nil,
        report_error: nil,
        report_timer: nil,
-       report_quiet: false
+       report_quiet: false,
+       payload_note: nil,
+       history_key: nil,
+       history_period: "24h",
+       history_series: []
      )}
   end
 
@@ -111,14 +115,28 @@ defmodule PhoenixKitConsole.Web.SiteLive do
         open_report(socket, report)
       else
         items = Items.for_site(site, link, business: business)
-        socket |> reset_report() |> assign(:items, Enum.filter(items, &(&1.source == source)))
+
+        socket
+        |> reset_report()
+        |> assign(:items, items |> Enum.filter(&(&1.source == source)) |> with_history(site))
       end
     end
   end
 
   defp load_tab(socket, site, link, business) do
     items = Items.for_site(site, link, business: business)
-    socket |> reset_report() |> assign(:items, Enum.filter(items, &(&1.source in [nil, "core"])))
+
+    socket
+    |> reset_report()
+    |> assign(:items, items |> Enum.filter(&(&1.source in [nil, "core"])) |> with_history(site))
+    |> assign(:payload_note, link && link.payload_note)
+  end
+
+  # The last day of each number shown, for its sparkline (`item.history`).
+  defp with_history(items, site) do
+    keys = for %{kind: "stat", key: key} <- items, do: key
+    recent = History.recent(site.uuid, keys)
+    Enum.map(items, &Map.put(&1, :history, Map.get(recent, &1.key, [])))
   end
 
   defp put_trail(socket, site) do
@@ -414,6 +432,31 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   def handle_event("retry_report", _params, %{assigns: %{report: %{}}} = socket),
     do: {:noreply, ask(socket)}
 
+  # A number's history: only a key among the items this person sees (so a viewer can't ask
+  # for a business number's history by name).
+  def handle_event("history", %{"key" => key} = params, socket) do
+    period = if params["period"] in History.periods(), do: params["period"], else: "24h"
+
+    visible? = Enum.any?(socket.assigns.items, &(&1.key == key and &1.kind == "stat"))
+
+    cond do
+      not visible? ->
+        {:noreply, socket}
+
+      # The card's sparkline or the chart's ✕ again: close it.
+      is_nil(params["period"]) and socket.assigns.history_key == key ->
+        {:noreply, assign(socket, history_key: nil, history_series: [])}
+
+      true ->
+        {:noreply,
+         assign(socket,
+           history_key: key,
+           history_period: period,
+           history_series: History.series(socket.assigns.site.uuid, key, period)
+         )}
+    end
+  end
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   @impl true
@@ -507,10 +550,113 @@ defmodule PhoenixKitConsole.Web.SiteLive do
           )
         }
       />
+      <.payload_note note={@payload_note} />
+      <.history_chart
+        :if={@history_key}
+        key={@history_key}
+        period={@history_period}
+        series={@history_series}
+        items={@items}
+      />
       <.core_overview :if={@items != []} items={@items} now={@now} site={@site} />
     </div>
     """
   end
+
+  attr(:note, :string, default: nil)
+
+  # What the last check-in's payload came to, when not everything was stored.
+  defp payload_note(%{note: nil} = assigns), do: ~H""
+
+  defp payload_note(assigns) do
+    assigns = assign(assigns, :text, payload_note_text(assigns.note))
+
+    ~H"""
+    <div class="alert alert-warning text-sm" id="payload-note" role="status">
+      <span class="hero-exclamation-triangle w-5 h-5"></span>
+      <span>{@text}</span>
+    </div>
+    """
+  end
+
+  defp payload_note_text("deferred:" <> n) do
+    count = String.to_integer(n)
+
+    ngettext(
+      "The site's last check-in sent more than this console stores at once: %{count} item waits for its next check-in.",
+      "The site's last check-in sent more than this console stores at once: %{count} items wait for its next check-in.",
+      count
+    )
+  end
+
+  defp payload_note_text("manifest_refused:" <> _),
+    do:
+      gettext(
+        "The console refused the site's list of shared items (too many, or not well formed), so nothing it shares is updated. Its admin can switch some items off in the site's Settings → Console."
+      )
+
+  defp payload_note_text("failed:" <> _),
+    do:
+      gettext(
+        "The console couldn't store what the site's last check-in shared; the site sends it again."
+      )
+
+  defp payload_note_text(_), do: nil
+
+  attr(:key, :string, required: true)
+  attr(:period, :string, required: true)
+  attr(:series, :list, required: true)
+  attr(:items, :list, required: true)
+
+  defp history_chart(assigns) do
+    item = Enum.find(assigns.items, &(&1.key == assigns.key))
+    assigns = assign(assigns, title: item && item.title, unit: item && item.unit)
+
+    ~H"""
+    <div class="rounded-xl border border-base-300 bg-base-100 p-4 flex flex-col gap-3" id="history-chart">
+      <div class="flex items-center gap-2 flex-wrap">
+        <h3 class="font-semibold">{@title}</h3>
+        <div class="join ml-auto">
+          <button
+            :for={period <- PhoenixKitConsole.History.periods()}
+            type="button"
+            class={["join-item btn btn-xs", period == @period && "btn-active"]}
+            phx-click="history"
+            phx-value-key={@key}
+            phx-value-period={period}
+          >
+            {period_label(period)}
+          </button>
+        </div>
+        <button type="button" class="btn btn-ghost btn-xs btn-square" phx-click="history" phx-value-key={@key} aria-label={gettext("Close")}>
+          <span class="hero-x-mark w-4 h-4"></span>
+        </button>
+      </div>
+      <p :if={length(@series) < 2} class="text-sm text-base-content/60">
+        {gettext("No history for this period yet: the console keeps a number from the site's check-ins once it changes.")}
+      </p>
+      <div :if={length(@series) >= 2} class="flex gap-2">
+        <div class="flex flex-col justify-between text-xs text-base-content/60 tabular-nums text-right">
+          <span>{format(Enum.max(Enum.map(@series, &elem(&1, 1))))}</span>
+          <span>{format(Enum.min(Enum.map(@series, &elem(&1, 1))))}</span>
+        </div>
+        <.line_chart
+          id={"history-#{@key}"}
+          data={@series}
+          step={true}
+          height={160}
+          class="text-primary flex-1"
+          aria_label={@title}
+        />
+      </div>
+    </div>
+    """
+  end
+
+  defp period_label("24h"), do: gettext("24 h")
+  defp period_label("7d"), do: gettext("7 days")
+  defp period_label("30d"), do: gettext("30 days")
+  defp period_label("1y"), do: gettext("Year")
 
   attr(:site, :map, required: true)
   attr(:state, :atom, required: true)

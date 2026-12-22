@@ -47,3 +47,8 @@ config :phoenix_kit_console, PhoenixKitConsole.Test.Endpoint,
 config :phoenix, :json_library, Jason
 
 config :logger, level: :warning
+
+# The suite checks in many times a minute on one link; the limit has its own test.
+config :phoenix_kit_console, check_ins_per_minute: 10_000
+# Every test request comes from one address; the failure limit has its own test.
+config :phoenix_kit_console, failed_requests_per_minute: 100_000

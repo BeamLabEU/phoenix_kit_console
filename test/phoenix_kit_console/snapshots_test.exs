@@ -25,7 +25,23 @@ defmodule PhoenixKitConsole.SnapshotsTest do
     }
   ]
 
-  defp items(map), do: [extra: %{"items" => map}]
+  # Items with a manifest declaring exactly their keys (a site always declares what it sends).
+  defp items(map) do
+    manifest =
+      for {key, v} <- map,
+          is_binary(key),
+          is_map(v),
+          v["tombstone"] != true,
+          do: %{"key" => key, "kind" => v["kind"]}
+
+    [
+      extra: %{
+        "items" => map,
+        "manifest" => manifest,
+        "manifest_hash" => PhoenixKit.ConsoleAgent.Items.manifest_hash(manifest)
+      }
+    ]
+  end
 
   defp with_manifest(map),
     do: [extra: %{"items" => map, "manifest" => @manifest, "manifest_hash" => "mh1"}]
@@ -71,13 +87,16 @@ defmodule PhoenixKitConsole.SnapshotsTest do
                s.keys,
                n2,
                token(),
-               items(%{"core.failed_jobs" => stat(0, "ok")})
+               extra: %{
+                 "items" => %{"core.failed_jobs" => stat(0, "ok")},
+                 "manifest_hash" => "mh1"
+               }
              )
 
     assert Repo.get!(Site, s.site_id).attention == "ok"
   end
 
-  test "an oversized manifest cannot lose the privacy flag or advance the chain" do
+  test "an oversized manifest is refused, but the heartbeat and the chain go on" do
     s = linked_site()
     manifest = for i <- 1..200, do: %{"key" => "x.#{i}", "kind" => "stat"}
     personal = %{"key" => "x.personal", "kind" => "stat", "personal_data" => true}
@@ -90,19 +109,94 @@ defmodule PhoenixKitConsole.SnapshotsTest do
       "items" => %{"x.personal" => stat(42)}
     }
 
-    assert {422, %{"reason" => "manifest_too_large"}} =
-             check_in(s.link_id, s.keys, s.token, next, extra: extra)
+    assert {200,
+            %{
+              "status" => "ok",
+              "ack" => true,
+              "deferred" => ["x.personal"],
+              "refused" => %{"manifest" => "too_large", "limit" => 200}
+            } = reply} = check_in(s.link_id, s.keys, s.token, next, extra: extra)
 
+    refute Map.has_key?(reply, "manifest_ack")
     assert [] = Snapshots.for_site(s.site_id)
-    assert %SiteLink{manifest_hash: nil, manifest: []} = Repo.get!(SiteLink, s.link_id)
 
-    # The same token pair still works once the site reduces its selection.
+    assert %SiteLink{
+             manifest_hash: nil,
+             manifest: [],
+             payload_note: "manifest_refused:too_large",
+             last_check_in_at: %DateTime{}
+           } = Repo.get!(SiteLink, s.link_id)
+
+    # The chain moved on: the next check-in presents `next`, with a smaller selection.
     smaller = %{extra | "manifest" => tl(oversized), "manifest_hash" => "smaller"}
 
-    assert {200, %{"manifest_ack" => "smaller"}} =
-             check_in(s.link_id, s.keys, s.token, next, extra: smaller)
+    assert {200, %{"manifest_ack" => "smaller"} = reply} =
+             check_in(s.link_id, s.keys, next, token(), extra: smaller)
 
+    refute Map.has_key?(reply, "deferred")
     assert [%Snapshot{encoding: "enc:v1"}] = Snapshots.for_site(s.site_id)
+    assert %SiteLink{payload_note: nil} = Repo.get!(SiteLink, s.link_id)
+  end
+
+  test "a manifest with a key twice or a privacy flag that isn't a boolean is refused" do
+    s = linked_site()
+    n2 = token()
+
+    twice = [%{"key" => "x.a", "kind" => "stat"}, %{"key" => "x.a", "kind" => "stat"}]
+
+    assert {200, %{"refused" => %{"manifest" => "duplicate_keys"}, "deferred" => ["x.a"]}} =
+             check_in(s.link_id, s.keys, s.token, n2,
+               extra: %{
+                 "manifest" => twice,
+                 "manifest_hash" => "h1",
+                 "items" => %{"x.a" => stat(1)}
+               }
+             )
+
+    vague = [%{"key" => "x.a", "kind" => "stat", "personal_data" => "true"}]
+
+    assert {200, %{"refused" => %{"manifest" => "invalid"}}} =
+             check_in(s.link_id, s.keys, n2, token(),
+               extra: %{
+                 "manifest" => vague,
+                 "manifest_hash" => "h2",
+                 "items" => %{"x.a" => stat(1)}
+               }
+             )
+
+    assert [] = Snapshots.for_site(s.site_id)
+  end
+
+  test "values the manifest doesn't declare are not stored, and are deferred" do
+    s = linked_site()
+
+    assert {200, %{"deferred" => ["x.unknown"]}} =
+             check_in(s.link_id, s.keys, s.token, token(),
+               extra: %{
+                 "manifest" => @manifest,
+                 "manifest_hash" => "mh1",
+                 "items" => %{"core.users" => stat(2), "x.unknown" => stat(3)}
+               }
+             )
+
+    assert [%Snapshot{item_key: "core.users"}] = Snapshots.for_site(s.site_id)
+  end
+
+  test "values sent against a manifest the console doesn't have are deferred until it comes" do
+    s = linked_site()
+    n2 = token()
+
+    assert {200, %{"deferred" => ["core.users"], "refused" => %{"manifest" => "needed"}}} =
+             check_in(s.link_id, s.keys, s.token, n2,
+               extra: %{"manifest_hash" => "mh1", "items" => %{"core.users" => stat(2)}}
+             )
+
+    assert [] = Snapshots.for_site(s.site_id)
+
+    assert {200, %{"manifest_ack" => "mh1"}} =
+             check_in(s.link_id, s.keys, n2, token(), with_manifest(%{"core.users" => stat(2)}))
+
+    assert [%Snapshot{item_key: "core.users"}] = Snapshots.for_site(s.site_id)
   end
 
   test "a tombstone deletes the item" do
@@ -180,7 +274,7 @@ defmodule PhoenixKitConsole.SnapshotsTest do
            ] = Snapshots.for_site(s.site_id)
   end
 
-  test "members see operational items only; unknown items count as business" do
+  test "members see operational items only; undeclared items are not kept" do
     s = linked_site()
 
     {200, _} =
@@ -191,21 +285,20 @@ defmodule PhoenixKitConsole.SnapshotsTest do
         token(),
         with_manifest(%{
           "core.failed_jobs" => stat(1),
-          "core.users" => stat(2),
-          "x.unknown" => stat(3)
+          "core.users" => stat(2)
         })
       )
 
     %{site: site} = Sites.get_for_user(s.user, s.site_id)
     link = Sites.current_link(site)
 
-    assert ["core.failed_jobs", "core.users", "x.unknown"] =
+    assert ["core.failed_jobs", "core.users"] =
              site |> Items.for_site(link, business: true) |> Enum.map(& &1.key)
 
     assert ["core.failed_jobs"] = site |> Items.for_site(link) |> Enum.map(& &1.key)
   end
 
-  test "an item no longer declared operational is hidden from members at once" do
+  test "an item withdrawn from the manifest is deleted with it" do
     s = linked_site()
     n2 = token()
 
@@ -215,13 +308,12 @@ defmodule PhoenixKitConsole.SnapshotsTest do
         s.keys,
         s.token,
         n2,
-        with_manifest(%{"core.failed_jobs" => stat(1, "error")})
+        with_manifest(%{"core.failed_jobs" => stat(1, "error"), "core.users" => stat(2)})
       )
 
     assert Repo.get!(Site, s.site_id).ops_attention == "error"
 
-    # The site withdraws the item from its manifest and sends no tombstone: the kept value
-    # stays until it expires, but only as business.
+    # The site withdraws the item from its manifest and sends no tombstone.
     rest = Enum.reject(@manifest, &(&1["key"] == "core.failed_jobs"))
 
     {200, _} =
@@ -233,16 +325,33 @@ defmodule PhoenixKitConsole.SnapshotsTest do
     link = Sites.current_link(site)
 
     assert Items.for_site(site, link) == []
+    assert [%{key: "core.users"}] = Items.for_site(site, link, business: true)
+    assert [%Snapshot{item_key: "core.users"}] = Snapshots.for_site(s.site_id)
+    assert %{attention: nil, ops_attention: nil} = Repo.get!(Site, s.site_id)
+  end
 
-    assert [%{key: "core.failed_jobs", sensitivity: "business"}] =
-             Items.for_site(site, link, business: true)
+  test "an item no longer marked operational is hidden from members at once" do
+    s = linked_site()
+    n2 = token()
 
-    assert [%Snapshot{sensitivity: "business"}] = Snapshots.for_site(s.site_id)
-    assert %{attention: "error", ops_attention: nil} = Repo.get!(Site, s.site_id)
+    {200, _} =
+      check_in(s.link_id, s.keys, s.token, n2, with_manifest(%{"core.failed_jobs" => stat(1)}))
 
-    # Even a value still stamped operational shows as business without its manifest entry.
-    Repo.update_all(Snapshot, set: [sensitivity: "ops"])
+    business =
+      Enum.map(@manifest, fn
+        %{"key" => "core.failed_jobs"} = e -> Map.put(e, "sensitivity", "business")
+        e -> e
+      end)
+
+    {200, _} =
+      check_in(s.link_id, s.keys, n2, token(),
+        extra: %{"manifest" => business, "manifest_hash" => "mh2"}
+      )
+
+    %{site: site} = Sites.get_for_user(s.user, s.site_id)
+    link = Sites.current_link(site)
     assert Items.for_site(site, link) == []
+    assert [%Snapshot{sensitivity: "business"}] = Snapshots.for_site(s.site_id)
   end
 
   test "a site's lists load only its newest link" do
@@ -291,6 +400,8 @@ defmodule PhoenixKitConsole.SnapshotsTest do
                check_in(s.link_id, s.keys, s.token, token(),
                  extra: %{
                    "site" => 123,
+                   "manifest" => [%{"key" => "x.nul", "kind" => "stat"}],
+                   "manifest_hash" => "nul",
                    "items" => %{
                      "x.nul" => %{
                        "kind" => kind,
@@ -306,42 +417,50 @@ defmodule PhoenixKitConsole.SnapshotsTest do
       assert String.length(snap.kind) <= 20
     end
 
-    test "tombstones are applied beyond the per-check-in cap; a site keeps at most 200 items" do
+    test "a full manifest's values all fit; tombstones land beside 200 values" do
       s = linked_site()
-      many = Map.new(1..100, &{"x.k#{&1}", stat(&1)})
+      many = Map.new(1..200, &{"x.k#{&1}", stat(&1)})
       n2 = token()
-      {200, _} = check_in(s.link_id, s.keys, s.token, n2, items(many))
-      more = Map.new(101..250, &{"x.k#{&1}", stat(&1)})
-      n3 = token()
-      {200, _} = check_in(s.link_id, s.keys, n2, n3, items(Map.new(Enum.take(more, 100))))
-
-      {200, _} =
-        check_in(s.link_id, s.keys, n3, n4 = token(), items(Map.new(Enum.drop(more, 100))))
-
+      assert {200, reply} = check_in(s.link_id, s.keys, s.token, n2, items(many))
+      refute Map.has_key?(reply, "deferred")
       assert length(Snapshots.for_site(s.site_id)) == 200
 
-      # Report answers share the cap. Updating an existing key still works.
-      reports = for key <- ["x.report", "x.k1"], do: %{"key" => key, "kind" => "report"}
+      # 120 tombstones and 80 new values (the 120 are withdrawn from the manifest too).
+      tombs = Map.new(1..120, &{"x.k#{&1}", %{"tombstone" => true}})
+      kept = Map.new(121..200, &{"x.k#{&1}", stat(&1)})
+      vals = Map.new(1..80, &{"y.v#{&1}", stat(&1)})
 
       {200, _} =
-        check_in(s.link_id, s.keys, n4, n5 = token(),
-          extra: %{"manifest" => reports, "manifest_hash" => "reports"}
+        check_in(
+          s.link_id,
+          s.keys,
+          n2,
+          token(),
+          items(tombs |> Map.merge(kept) |> Map.merge(vals))
         )
 
-      link = Repo.get!(SiteLink, s.link_id)
-      Snapshots.store_report(link, "x.report", %{"views" => 1})
-      Snapshots.store_report(link, "x.k1", %{"views" => 2})
-      refute Snapshots.report(s.site_id, "x.report")
-      assert {%{"views" => 2}, _} = Snapshots.report(s.site_id, "x.k1")
-
-      # 120 tombstones and 80 values in one check-in: every tombstone lands.
-      tombs = Map.new(1..120, &{"x.k#{&1}", %{"tombstone" => true}})
-      vals = Map.new(1..80, &{"y.v#{&1}", stat(&1)})
-      {200, _} = check_in(s.link_id, s.keys, n5, token(), items(Map.merge(tombs, vals)))
       keys = s.site_id |> Snapshots.for_site() |> Enum.map(& &1.item_key)
       refute Enum.any?(keys, &(&1 in Map.keys(tombs)))
       assert Enum.count(keys, &String.starts_with?(&1, "y.")) == 80
-      assert length(keys) <= 200
+      assert length(keys) == 160
+    end
+
+    test "values past the per-check-in limit are deferred, not dropped silently" do
+      s = linked_site()
+      manifest = for i <- 1..200, do: %{"key" => "x.k#{i}", "kind" => "stat"}
+      values = Map.new(1..200, &{"x.k#{&1}", stat(&1)})
+
+      Application.put_env(:phoenix_kit_console, :items_per_check_in, 150)
+      on_exit(fn -> Application.delete_env(:phoenix_kit_console, :items_per_check_in) end)
+
+      assert {200, %{"deferred" => deferred}} =
+               check_in(s.link_id, s.keys, s.token, token(),
+                 extra: %{"manifest" => manifest, "manifest_hash" => "m", "items" => values}
+               )
+
+      assert length(deferred) == 50
+      assert length(Snapshots.for_site(s.site_id)) == 150
+      assert %SiteLink{payload_note: "deferred:50"} = Repo.get!(SiteLink, s.link_id)
     end
 
     test "a personal-data item is not stored when the console can't encrypt" do

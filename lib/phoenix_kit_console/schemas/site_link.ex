@@ -45,6 +45,8 @@ defmodule PhoenixKitConsole.Schemas.SiteLink do
     field(:site_info, :map, default: %{})
     field(:manifest, {:array, :map}, default: [])
     field(:manifest_hash, :string)
+    field(:payload_note, :string)
+    field(:payload_note_at, :utc_datetime)
     field(:activated_at, :utc_datetime)
     field(:revoked_at, :utc_datetime)
     field(:wake_sent_at, :utc_datetime)
