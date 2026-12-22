@@ -21,6 +21,7 @@ defmodule PhoenixKitConsole.Routes do
         post("/check-in", PhoenixKitConsole.Web.ApiController, :check_in)
         post("/unlink", PhoenixKitConsole.Web.ApiController, :unlink)
         get("/live", PhoenixKitConsole.Web.LiveSocketController, :connect)
+        get("/hello", PhoenixKitConsole.Web.ApiController, :hello)
       end
 
       scope "/console" do
