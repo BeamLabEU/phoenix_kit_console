@@ -298,7 +298,7 @@ defmodule PhoenixKitConsole.CheckInsTest do
     s = linked_site()
 
     raw =
-      Jason.encode!(%{"presented" => s.token, "next" => token(), "protocol_version" => 1})
+      JSON.encode!(%{"presented" => s.token, "next" => token(), "protocol_version" => 1})
 
     headers =
       Envelope.sign_headers(

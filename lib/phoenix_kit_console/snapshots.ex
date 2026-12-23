@@ -168,7 +168,7 @@ defmodule PhoenixKitConsole.Snapshots do
   end
 
   defp store_item(site_uuid, key, item, %{personal?: personal?, sensitivity: sensitivity}) do
-    json = Jason.encode!(item)
+    json = JSON.encode!(item)
 
     # Too large to keep: the card says so instead of silently showing nothing.
     {encoding, body, error} =
@@ -226,7 +226,7 @@ defmodule PhoenixKitConsole.Snapshots do
   """
   @spec store_report(SiteLink.t(), String.t(), map()) :: :ok
   def store_report(%SiteLink{uuid: uuid}, key, %{} = data) when is_binary(key) do
-    json = Jason.encode!(%{"kind" => "report", "data" => data})
+    json = JSON.encode!(%{"kind" => "report", "data" => data})
 
     if byte_size(json) <= @max_report and PhoenixKitConsole.enabled?() do
       repo().transaction(fn -> store_report_locked(uuid, key, json) end)
@@ -318,7 +318,7 @@ defmodule PhoenixKitConsole.Snapshots do
   @spec decode(Snapshot.t()) :: {:ok, map()} | {:error, :unreadable}
   def decode(%Snapshot{encoding: "enc:v1", body: body}) do
     with {:ok, json} when is_binary(json) <- Encryption.decrypt_value(body),
-         {:ok, %{} = map} <- Jason.decode(json) do
+         {:ok, %{} = map} <- JSON.decode(json) do
       {:ok, map}
     else
       _ -> {:error, :unreadable}
@@ -326,7 +326,7 @@ defmodule PhoenixKitConsole.Snapshots do
   end
 
   def decode(%Snapshot{body: body}) do
-    case Jason.decode(body || "") do
+    case JSON.decode(body || "") do
       {:ok, %{} = map} -> {:ok, map}
       _ -> {:error, :unreadable}
     end

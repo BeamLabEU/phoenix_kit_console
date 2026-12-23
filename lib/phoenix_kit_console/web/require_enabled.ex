@@ -28,6 +28,6 @@ defmodule PhoenixKitConsole.Web.RequireEnabled do
   defp refuse(conn, :json) do
     conn
     |> put_resp_content_type("application/json")
-    |> send_resp(503, Jason.encode!(%{"status" => "error", "reason" => "console_disabled"}))
+    |> send_resp(503, JSON.encode!(%{"status" => "error", "reason" => "console_disabled"}))
   end
 end

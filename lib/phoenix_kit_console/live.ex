@@ -230,7 +230,7 @@ defmodule PhoenixKitConsole.Live do
          {:ok, private} <- Identity.private_key(),
          {:ok, public} <- Crypto.decode_public_key(Identity.public_key()),
          {:ok, target} <- Egress.check(url) do
-      body = Jason.encode!(%{"ttl" => @lease_seconds})
+      body = JSON.encode!(%{"ttl" => @lease_seconds})
 
       headers =
         Envelope.sign_headers(

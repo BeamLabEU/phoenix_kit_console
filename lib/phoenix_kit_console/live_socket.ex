@@ -79,7 +79,7 @@ defmodule PhoenixKitConsole.LiveSocket do
     # through the one-frame-a-second limit as usual.
     {decoded, state} =
       if :binary.match(raw, ~s("answer")) != :nomatch,
-        do: {Jason.decode(raw), %{state | answer_budget: budget - 1}},
+        do: {JSON.decode(raw), %{state | answer_budget: budget - 1}},
         else: {nil, state}
 
     case decoded do
@@ -123,7 +123,7 @@ defmodule PhoenixKitConsole.LiveSocket do
 
     with true <- on_time?,
          true <- state.streaming?,
-         {:ok, %{"type" => "values", "values" => %{} = values}} <- Jason.decode(raw) do
+         {:ok, %{"type" => "values", "values" => %{} = values}} <- JSON.decode(raw) do
       store_values(state, values)
     else
       _ -> {:ok, state}
@@ -212,7 +212,7 @@ defmodule PhoenixKitConsole.LiveSocket do
         send(pid, {:phoenix_kit_console_answer, id, {:error, "busy"}})
         {:ok, %{state | pending: pending}}
       else
-        frame = Jason.encode!(%{"type" => "query", "id" => id, "key" => key, "params" => params})
+        frame = JSON.encode!(%{"type" => "query", "id" => id, "key" => key, "params" => params})
         {:push, {:text, frame}, %{state | pending: Map.put(pending, id, {pid, now})}}
       end
     end
@@ -242,7 +242,7 @@ defmodule PhoenixKitConsole.LiveSocket do
   # deadline keeps moving while someone looks.
   defp tell(state, true) do
     message = %{"type" => "stream", "ttl" => Live.lease_seconds()}
-    {:push, {:text, Jason.encode!(message)}, %{state | streaming?: true}}
+    {:push, {:text, JSON.encode!(message)}, %{state | streaming?: true}}
   end
 
   defp tell(%{streaming?: true} = state, false),
