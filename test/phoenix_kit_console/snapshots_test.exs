@@ -201,7 +201,7 @@ defmodule PhoenixKitConsole.SnapshotsTest do
     assert {200, %{"ack" => true, "deferred" => deferred} = reply} =
              check_in(s.link_id, s.keys, s.token, token(), extra: %{"items" => tombstones})
 
-    assert byte_size(Jason.encode!(reply)) < 60 * 1024
+    assert byte_size(JSON.encode!(reply)) < 60 * 1024
     assert length(deferred) < 800
     assert reply["deferred_truncated"] == true
   end
@@ -221,7 +221,7 @@ defmodule PhoenixKitConsole.SnapshotsTest do
                extra: %{"items" => values, "manifest_hash" => "unknown"}
              )
 
-    assert byte_size(Jason.encode!(reply)) < 60 * 1024
+    assert byte_size(JSON.encode!(reply)) < 60 * 1024
     assert reply["deferred_truncated"] == true
   end
 

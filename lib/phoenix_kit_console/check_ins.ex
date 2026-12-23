@@ -208,7 +208,7 @@ defmodule PhoenixKitConsole.CheckIns do
   defp within_reply(keys) do
     {kept, _used, whole?} =
       Enum.reduce_while(keys, {[], 0, true}, fn key, {acc, used, _} ->
-        size = byte_size(Jason.encode!(key)) + 1
+        size = byte_size(JSON.encode!(key)) + 1
 
         if used + size > @deferred_bytes,
           do: {:halt, {acc, used, false}},

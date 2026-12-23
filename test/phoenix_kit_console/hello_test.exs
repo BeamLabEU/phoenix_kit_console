@@ -17,7 +17,7 @@ defmodule PhoenixKitConsole.HelloTest do
              "console" => "phoenix_kit_console",
              "protocols" => [1],
              "limits" => %{"body" => _, "items" => _, "item" => _, "manifest" => _}
-           } = Jason.decode!(conn.resp_body)
+           } = JSON.decode!(conn.resp_body)
   end
 
   test "says the console is switched off while it is" do
@@ -26,7 +26,7 @@ defmodule PhoenixKitConsole.HelloTest do
 
     conn = get(build_conn(), "/console/api/v1/hello")
     assert conn.status == 503
-    assert %{"reason" => "console_disabled"} = Jason.decode!(conn.resp_body)
+    assert %{"reason" => "console_disabled"} = JSON.decode!(conn.resp_body)
   end
 
   # Core's probe before Connect ships after 3.13.0; see test/test_helper.exs.
