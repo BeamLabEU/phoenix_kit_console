@@ -21,8 +21,9 @@ what each site chooses to share and can't change anything on a site.
   shows a note, not an error.
 - **Admin surface:** parent tab `/admin/console` (priority 660, `:admin_modules`
   group, behind the `console` permission) with one dynamic sidebar child per site the
-  person sees; hidden subtabs for Add a site, Link a site, and each site's Overview,
-  Team, Settings and per-module Shared pages.
+  person sees; hidden subtabs for Add a site, Link a site, New organisation, an
+  organisation's Team (`console/orgs/:id/team`, the same `TeamLive` as a site's), and each
+  site's Overview, Team, Settings and per-module Shared pages.
 - **Module key** `"console"`; settings prefix `console_` (one key today:
   `console_enabled`).
 
@@ -191,7 +192,7 @@ lib/phoenix_kit_console/
 │                                  link_request, snapshot, key, org_service
 └── web/                           context.ex (person, org in view, role, paths),
                                    sites_live / site_live / team_live / link_live /
-                                   add_site_live, api_controller.ex,
+                                   add_site_live / new_org_live, api_controller.ex,
                                    live_socket_controller.ex, link_redirect_controller.ex,
                                    components.ex, item_cards.ex, core_overview.ex,
                                    generic_report.ex

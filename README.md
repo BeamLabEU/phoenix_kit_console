@@ -12,8 +12,14 @@ anything on a site.
 All pages are in the admin area, behind the `console` permission:
 
 - **Console** (`/admin/console`): a card per site with its state (online, live, needs
-  attention, not checking in, copy detected, back from a restore, revoked) and an
-  "Add site" card. Each site is also a subtab in the sidebar.
+  attention, not checking in, copy detected, back from a restore) and an "Add site"
+  card. Each site is also a subtab in the sidebar. Someone in several organisations sees
+  the cards under each organisation's name, with a link to its Team page (a team
+  organisation shows even before its first site). Unlinked sites (revoked, or forgotten
+  by the site) are listed under their organisation, collapsed and read-only.
+- **New organisation** (`/admin/console/orgs/new`): starts a team organisation (at most
+  10 an hour per person), so a team can be set up before any site joins it. Its Team page
+  is `/admin/console/orgs/:id/team`.
 - **A site** (`/admin/console/sites/:id`):
   - **Overview:** a status line (Live, or the last check-in), the site's details (name,
     logo, address, time zone, sign-up), and what it shares from core (versions,
@@ -31,8 +37,8 @@ Sites belong to an organisation; everyone gets a personal one. Three levels:
 
 | Level | Can |
 |---|---|
-| **Owner** | everything: the team, linking and removing sites |
-| **Operator** | sees everything and can approve site links. Can send commands once those exist |
+| **Owner** | everything: the team, and linking and revoking sites |
+| **Operator** | sees everything and can approve new sites into the organisation |
 | **Viewer** | sees everything, changes nothing |
 
 People are invited by email and join when they next open the console with that
