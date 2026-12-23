@@ -275,7 +275,9 @@ defmodule PhoenixKitConsole.Web.ReportPageTest do
 
     data = %{"v" => 1, "views" => 91}
     send(pid, {:phoenix_kit_console_answer, id, {:ok, data}})
-    assert_redirect(view, "/admin/console/sites/#{s.site_id}")
+    # The page reloads from the database before it leaves: more than the default 100 ms on
+    # a busy machine.
+    assert_redirect(view, "/admin/console/sites/#{s.site_id}", 1_000)
     Snapshots.store_report(link, key, data)
     assert Snapshots.for_site(s.site_id) == []
   end
@@ -310,7 +312,7 @@ defmodule PhoenixKitConsole.Web.ReportPageTest do
     assert_receive {:query, id, pid, _key, %{}}, 1_000
     :ok = Orgs.remove_member(s.org, member.uuid, s.user)
     send(pid, {:phoenix_kit_console_answer, id, {:ok, %{"v" => 1, "views" => 9}}})
-    assert_redirect(view, "/admin/console")
+    assert_redirect(view, "/admin/console", 1_000)
   end
 
   test "a pending question is retried on the first live tick without a values frame", %{
