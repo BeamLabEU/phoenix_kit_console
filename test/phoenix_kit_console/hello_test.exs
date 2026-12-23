@@ -29,6 +29,8 @@ defmodule PhoenixKitConsole.HelloTest do
     assert %{"reason" => "console_disabled"} = Jason.decode!(conn.resp_body)
   end
 
+  # Core's probe before Connect ships after 3.13.0; see test/test_helper.exs.
+  @tag :needs_unreleased_core
   test "the site's probe recognises it" do
     plug = fn conn -> Endpoint.call(conn, []) end
 
