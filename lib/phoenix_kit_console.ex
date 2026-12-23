@@ -8,7 +8,8 @@ defmodule PhoenixKitConsole do
 
   * Pages in the admin area, behind the `console` permission, as subtabs of Console:
     Sites (`/admin/console`), Add a site (`/admin/console/add`), approving a link
-    (`/admin/console/link`), and each site's Overview (`/admin/console/sites/:id`),
+    (`/admin/console/link`), New organisation (`/admin/console/orgs/new`), an
+    organisation's Team (`/admin/console/orgs/:id/team`), and each site's Overview (`/admin/console/sites/:id`),
     Team (`…/team`), Settings (`…/settings`) and module reports (`…/m/:source`). On a
     public console (phoenixkit.eu) the role new accounts get holds `console`, so a customer
     sees this and nothing else of the admin area.
@@ -139,6 +140,32 @@ defmodule PhoenixKitConsole do
         live_view: {PhoenixKitConsole.Web.LinkLive, :index}
       },
       %Tab{
+        id: :admin_console_org_new,
+        label: "New organisation",
+        gettext_backend: PhoenixKitConsole.Gettext,
+        gettext_domain: "default",
+        path: "console/orgs/new",
+        priority: 667,
+        level: :admin,
+        permission: module_key(),
+        parent: :admin_console,
+        visible: false,
+        live_view: {PhoenixKitConsole.Web.NewOrgLive, :index}
+      },
+      %Tab{
+        id: :admin_console_org_team,
+        label: "Team",
+        gettext_backend: PhoenixKitConsole.Gettext,
+        gettext_domain: "default",
+        path: "console/orgs/:id/team",
+        priority: 668,
+        level: :admin,
+        permission: module_key(),
+        parent: :admin_console,
+        visible: false,
+        live_view: {PhoenixKitConsole.Web.TeamLive, :org}
+      },
+      %Tab{
         id: :admin_console_site,
         label: "Overview",
         gettext_backend: PhoenixKitConsole.Gettext,
@@ -213,7 +240,8 @@ defmodule PhoenixKitConsole do
       dgettext_noop("default", "Overview"),
       dgettext_noop("default", "Team"),
       dgettext_noop("default", "Settings"),
-      dgettext_noop("default", "Shared")
+      dgettext_noop("default", "Shared"),
+      dgettext_noop("default", "New organisation")
     ]
   end
 

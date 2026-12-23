@@ -77,6 +77,26 @@ defmodule PhoenixKitConsole.Sites do
 
   def list_for_user(_user, _opts), do: []
 
+  @doc """
+  An organisation's unlinked sites (revoked here, or forgotten by the site), the most
+  recently unlinked first, at most `limit`, and how many there are in all: `{sites, total}`.
+  Read-only history; nothing prunes these tombstones, so the list is bounded. Checks no
+  right, like `list_sites/1`: reach it with an organisation from the person's memberships.
+  """
+  @spec list_unlinked(String.t(), pos_integer()) :: {[Site.t()], non_neg_integer()}
+  def list_unlinked(org_uuid, limit \\ 20) do
+    query = from(s in Site, where: s.org_uuid == ^org_uuid and s.status == "unlinked")
+
+    sites =
+      query
+      |> order_by([s], desc_nulls_last: s.unlinked_at, desc: s.uuid)
+      |> limit(^limit)
+      |> repo().all()
+
+    total = if length(sites) < limit, do: length(sites), else: repo().aggregate(query, :count)
+    {sites, total}
+  end
+
   @doc "A site and the user's current membership, or nil if it is outside their console."
   @spec get_for_user(map() | nil, String.t()) :: map() | nil
   def get_for_user(%{uuid: user_uuid}, site_uuid) do
@@ -158,15 +178,21 @@ defmodule PhoenixKitConsole.Sites do
     # owner demoted a moment ago can't finish a revoke they had started.
     result =
       Orgs.with_lock(site.org_uuid, fn ->
-        if Authz.can?(actor, :manage_sites, site),
-          do: {:ok, revoke_links(site.uuid)},
-          else: {:error, :forbidden}
+        cond do
+          not Authz.can?(actor, :manage_sites, site) -> {:error, :forbidden}
+          # Already unlinked (a second click, another tab): its date and events stay as they are.
+          unlinked?(site.uuid) -> {:ok, nil}
+          true -> {:ok, revoke_links(site.uuid)}
+        end
       end)
 
     with {:ok, unlinked} <- result do
       announce_unlinked(unlinked, :owner)
     end
   end
+
+  defp unlinked?(site_uuid),
+    do: repo().exists?(from(s in Site, where: s.uuid == ^site_uuid and s.status == "unlinked"))
 
   @doc """
   Accepts the installation that came back to a quarantined link (owner): its next check-in,

@@ -32,6 +32,34 @@ defmodule PhoenixKitConsole.Linking do
   @doc "How long an approved code may be exchanged, in seconds."
   def code_ttl, do: @code_ttl
 
+  @doc "How many links one person may approve in an hour."
+  def approvals_per_hour, do: @approvals_per_hour
+
+  @doc """
+  Seconds until `user_uuid` may approve another link: 0 when they may now, else until the
+  oldest approval of the last hour leaves the window.
+  """
+  @spec next_approval_in(String.t()) :: non_neg_integer()
+  def next_approval_in(user_uuid) do
+    since = DateTime.add(now(), -3600)
+
+    recent =
+      from(r in LinkRequest,
+        where: r.approved_by_uuid == ^user_uuid and r.inserted_at > ^since,
+        order_by: [desc: r.inserted_at],
+        limit: @approvals_per_hour,
+        select: r.inserted_at
+      )
+      |> repo().all()
+
+    # The approval that has to leave the window is the one @approvals_per_hour back from
+    # the newest: once it is an hour old, the count drops below the limit.
+    case Enum.at(recent, @approvals_per_hour - 1) do
+      nil -> 0
+      at -> max(DateTime.diff(DateTime.add(at, 3600), now()), 0)
+    end
+  end
+
   @doc """
   Checks the parameters the site sent the admin with. Returns the request, with the decoded
   key and its fingerprint, or `{:error, reason}`.

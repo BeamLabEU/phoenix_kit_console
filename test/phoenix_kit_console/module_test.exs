@@ -18,6 +18,8 @@ defmodule PhoenixKitConsole.ModuleTest do
              "console",
              "console/add",
              "console/link",
+             "console/orgs/new",
+             "console/orgs/:id/team",
              "console/sites/:id",
              "console/sites/:id/team",
              "console/sites/:id/settings",

@@ -46,6 +46,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
      |> assign_clock()
      |> assign(
        user: Context.current_user(socket),
+       zone: Context.time_zone(socket),
        site: nil,
        live_state: nil,
        live_timer: false,
@@ -148,6 +149,9 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   end
 
   # Opening the overview asks for live values; the page renews it while open.
+  # An unlinked site has no link to wake: nothing is asked of it (or written for it).
+  defp want_live(%{assigns: %{site: %{status: "unlinked"}}} = socket), do: socket
+
   defp want_live(%{assigns: %{live_action: action, site: %{} = site}} = socket)
        when action in [:show, :source] do
     if connected?(socket) do
@@ -468,11 +472,12 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     ~H"""
     <div class="container flex flex-col mx-auto px-4 py-6" id={"site-#{@site.uuid}"}>
       <div class="w-full max-w-2xl mx-auto space-y-6">
-        <.state_alerts state={@state} />
+        <.state_alerts state={@state} site={@site} zone={@zone} />
         <.settings_tab
           site={@site}
           link={@link}
           state={@state}
+          zone={@zone}
           can_manage={Context.can?(assigns, :manage_sites)}
         />
       </div>
@@ -483,8 +488,8 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   def render(%{live_action: :source} = assigns) do
     ~H"""
     <div class="container flex flex-col mx-auto px-4 py-6 gap-4" id={"site-#{@site.uuid}"}>
-      <.summary site={@site} state={@state} live_state={@live_state} now={@now} />
-      <.state_alerts state={@state} />
+      <.summary site={@site} state={@state} live_state={@live_state} now={@now} zone={@zone} />
+      <.state_alerts state={@state} site={@site} zone={@zone} />
 
       <%= cond do %>
         <% @report && @report_view -> %>
@@ -506,7 +511,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
             asking={not is_nil(@report_query) and is_nil(@report_error) and not @report_quiet}
             error={@report_error}
             live_state={@live_state}
-            now={@now}
+            now={@now} zone={@zone}
           />
           <.render_report
             :if={@report_data}
@@ -523,7 +528,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
             <p>{waiting_text(@live_state, @report_error)}</p>
           </div>
         <% true -> %>
-          <.item_cards items={@items} now={@now} headings={false} />
+          <.item_cards items={@items} now={@now} zone={@zone} headings={false} />
       <% end %>
     </div>
     """
@@ -532,9 +537,9 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   def render(assigns) do
     ~H"""
     <div class="container flex flex-col mx-auto px-4 py-6 gap-4" id={"site-#{@site.uuid}"}>
-      <.summary site={@site} state={@state} live_state={@live_state} now={@now} />
+      <.summary site={@site} state={@state} live_state={@live_state} now={@now} zone={@zone} />
 
-      <.state_alerts state={@state} />
+      <.state_alerts state={@state} site={@site} zone={@zone} />
 
       <p :if={@live_state == :unreachable} class="text-sm text-base-content/70" id="live-unreachable">
         {gettext(
@@ -543,7 +548,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
       </p>
 
       <.empty_state
-        :if={@items == []}
+        :if={@items == [] and @state != :unlinked}
         icon="hero-squares-2x2"
         title={gettext("Nothing shared yet")}
         description={
@@ -552,7 +557,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
           )
         }
       />
-      <.payload_note note={@payload_note} />
+      <.payload_note :if={@state != :unlinked} note={@payload_note} />
       <.history_chart
         :if={@history_key}
         key={@history_key}
@@ -560,7 +565,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
         series={@history_series}
         items={@items}
       />
-      <.core_overview :if={@items != []} items={@items} now={@now} site={@site} />
+      <.core_overview :if={@items != []} items={@items} now={@now} zone={@zone} site={@site} />
     </div>
     """
   end
@@ -664,6 +669,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   attr(:state, :atom, required: true)
   attr(:live_state, :atom, default: nil)
   attr(:now, :any, required: true)
+  attr(:zone, :string, default: nil)
 
   defp summary(assigns) do
     assigns =
@@ -689,7 +695,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
         </span>
         <span class="font-semibold">{mode_title(@mode, @state)}</span>
         <span class="text-sm text-base-content/70 [&_time]:pointer-events-none">
-          <.mode_detail mode={@mode} site={@site} delay={@delay} now={@now} />
+          <.mode_detail mode={@mode} site={@site} delay={@delay} now={@now} zone={@zone} />
         </span>
       </div>
 
@@ -757,6 +763,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   attr(:site, :map, required: true)
   attr(:delay, :integer, required: true)
   attr(:now, :any, required: true)
+  attr(:zone, :string, default: nil)
 
   defp mode_detail(%{mode: :live} = assigns) do
     ~H"""
@@ -766,20 +773,20 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   defp mode_detail(%{mode: :connecting} = assigns) do
     ~H"""
-    {gettext("showing the last check-in,")} <.ago datetime={@site.last_seen_at} now={@now} />
+    {gettext("showing the last check-in,")} <.ago datetime={@site.last_seen_at} now={@now} zone={@zone} />
     """
   end
 
   defp mode_detail(%{mode: :checking_in} = assigns) do
     ~H"""
     {gettext("updates about every %{n} s", n: @delay)} ·
-    {gettext("last check-in")} <.ago datetime={@site.last_seen_at} now={@now} />
+    {gettext("last check-in")} <.ago datetime={@site.last_seen_at} now={@now} zone={@zone} />
     """
   end
 
   defp mode_detail(%{mode: :silent} = assigns) do
     ~H"""
-    {gettext("last check-in")} <.ago datetime={@site.last_seen_at} now={@now} /> ·
+    {gettext("last check-in")} <.ago datetime={@site.last_seen_at} now={@now} zone={@zone} /> ·
     {gettext("the site may be down, or unable to reach the console")}
     """
   end
@@ -789,7 +796,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   defp mode_detail(assigns) do
     ~H"""
-    {gettext("last check-in")} <.ago datetime={@site.last_seen_at} now={@now} />
+    {gettext("last check-in")} <.ago datetime={@site.last_seen_at} now={@now} zone={@zone} />
     """
   end
 
@@ -804,12 +811,13 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   attr(:error, :any, default: nil)
   attr(:live_state, :atom, default: nil)
   attr(:now, :any, required: true)
+  attr(:zone, :string, default: nil)
 
   defp report_status(assigns) do
     ~H"""
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/60" id="report-status">
       <span :if={@at && @live_state != :live} class="[&_time]:pointer-events-none">
-        {gettext("Report from")} <.ago datetime={@at} now={@now} />
+        {gettext("Report from")} <.ago datetime={@at} now={@now} zone={@zone} />
       </span>
       <span :if={@asking and @at} class="flex items-center gap-1">
         <span class="loading loading-spinner loading-xs"></span> {gettext("Asking the site…")}
@@ -848,9 +856,20 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   defp error_text(_), do: gettext("The site couldn't make the report.")
 
   attr(:state, :atom, required: true)
+  attr(:site, :map, required: true)
+  attr(:zone, :string, default: nil)
 
   defp state_alerts(assigns) do
     ~H"""
+    <div :if={@state == :unlinked} class="alert text-sm" id="site-unlinked">
+      <.icon name="hero-no-symbol" class="w-5 h-5" />
+      <span>
+        {gettext(
+          "Unlinked since %{date}: its link was revoked here, or the site removed it. It no longer reports, and what it shared is gone. Its admin can link it again from the site's Settings → Console.",
+          date: exact_time(@site.unlinked_at, @zone, seconds: false)
+        )}
+      </span>
+    </div>
     <div :if={@state == :forked} class="alert alert-error text-sm" id="site-forked">
       <.icon name="hero-exclamation-triangle" class="w-5 h-5" />
       <span>
@@ -873,6 +892,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   attr(:site, :map, required: true)
   attr(:link, :map, default: nil)
   attr(:state, :atom, required: true)
+  attr(:zone, :string, default: nil)
   attr(:can_manage, :boolean, required: true)
 
   defp settings_tab(assigns) do
@@ -889,7 +909,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
           <dt class="text-base-content/60">PhoenixKit</dt>
           <dd>{@site.phoenix_kit_version || "—"}</dd>
           <dt class="text-base-content/60">{gettext("Linked")}</dt>
-          <dd>{Context.when_text(@link && @link.activated_at)}</dd>
+          <dd>{exact_time(@link && @link.activated_at, @zone, seconds: false)}</dd>
           <dt class="text-base-content/60">{gettext("Site key")}</dt>
           <dd class="font-mono text-xs break-all">{fingerprint(@link && @link.public_key)}</dd>
         </dl>
@@ -932,9 +952,14 @@ defmodule PhoenixKitConsole.Web.SiteLive do
           <button
             type="button"
             phx-click="revoke"
-            data-confirm={gettext("Revoke this site's link? It stops reporting until linked again.")}
             class="btn btn-sm btn-error btn-outline"
             id="site-revoke"
+            {confirm_attrs(
+              gettext("It stops reporting until its admin links it again."),
+              title: gettext("Revoke this site's link?"),
+              label: gettext("Revoke link"),
+              danger: true
+            )}
           >
             {gettext("Revoke link")}
           </button>

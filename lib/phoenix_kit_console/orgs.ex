@@ -12,7 +12,8 @@ defmodule PhoenixKitConsole.Orgs do
   import Ecto.Query
 
   alias PhoenixKit.Users.Auth
-  alias PhoenixKitConsole.Events
+  alias PhoenixKit.Users.Auth.User
+  alias PhoenixKitConsole.{Events, Snapshots}
   alias PhoenixKitConsole.Schemas.{Invite, Membership, Org}
   alias PhoenixKitConsole.TeamNotices
 
@@ -35,7 +36,7 @@ defmodule PhoenixKitConsole.Orgs do
 
     case repo().one(query) do
       %Org{} = org ->
-        org
+        refresh_personal_name(org, user)
 
       nil ->
         {:ok, org} = repo().transaction(fn -> create_personal_org(user, query) end)
@@ -54,8 +55,109 @@ defmodule PhoenixKitConsole.Orgs do
     end
   end
 
-  defp personal_name(%{email: email}) when is_binary(email), do: String.slice(email, 0, 200)
-  defp personal_name(_), do: "Personal"
+  @doc """
+  The name a personal organisation gets: the person's name (first and last, else the
+  organisation name of an organisation account), else the address mail reaches them at (`User.delivery_email/1`, so never the
+  placeholder login of an account its organisation manages), else "Personal". Not the
+  username: registration makes one up from the email, which says less than the email.
+  """
+  @spec personal_name(map()) :: String.t()
+  def personal_name(user) when is_map(user) do
+    full =
+      [Map.get(user, :first_name), Map.get(user, :last_name)]
+      |> Enum.map(&trimmed/1)
+      |> Enum.reject(&(&1 == ""))
+      |> Enum.join(" ")
+
+    name =
+      cond do
+        full != "" -> full
+        trimmed(Map.get(user, :organization_name)) != "" -> trimmed(user.organization_name)
+        trimmed(User.delivery_email(user)) != "" -> trimmed(User.delivery_email(user))
+        true -> "Personal"
+      end
+
+    Snapshots.clean(name, 200)
+  end
+
+  defp trimmed(v) when is_binary(v), do: String.trim(v)
+  defp trimmed(_), do: ""
+
+  # Personal organisations used to be named after the login email. One still carrying it
+  # takes the person's name once there is a better one; a name that is anything else is left.
+  defp refresh_personal_name(%Org{name: name} = org, %{email: email} = user)
+       when is_binary(email) and name == email do
+    case personal_name(user) do
+      ^name ->
+        org
+
+      better ->
+        repo().update_all(
+          from(o in Org,
+            where: o.uuid == ^org.uuid and o.name == ^name and is_nil(o.deleted_at)
+          ),
+          set: [name: better, updated_at: now()]
+        )
+
+        %{org | name: better}
+    end
+  end
+
+  defp refresh_personal_name(org, _user), do: org
+
+  @team_orgs_per_hour 10
+
+  @doc "How many team organisations one person may start in an hour."
+  def team_orgs_per_hour, do: @team_orgs_per_hour
+
+  @doc """
+  Starts a team organisation named `name`, owned by `user`: from the console's New
+  organisation page, or while approving a link into it. The name is trimmed and cut to what
+  the column holds; a blank one is `{:error, :org_name}`. At most `team_orgs_per_hour/0` a
+  person (`{:error, :too_many_orgs}`), counted under a per-person lock so two tabs at once
+  can't both pass. Safe inside an outer transaction: an error rolls it back.
+  """
+  @spec create_team_org(%{uuid: String.t()}, term()) :: {:ok, Org.t()} | {:error, atom()}
+  def create_team_org(%{uuid: _} = user, name) do
+    case Snapshots.clean(trimmed(name), 200) do
+      blank when blank in [nil, ""] ->
+        {:error, :org_name}
+
+      name ->
+        repo().transaction(fn -> start_team_org(user, name) end)
+    end
+  end
+
+  # Inside the transaction, under the person's lock: the count and the insert can't
+  # interleave with another tab's.
+  defp start_team_org(%{uuid: user_uuid} = user, name) do
+    repo().query!("SELECT pg_advisory_xact_lock(hashtext($1))", [
+      "phoenix_kit_console_team:" <> user_uuid
+    ])
+
+    if team_orgs_started_since(user_uuid, DateTime.add(now(), -3600)) >= @team_orgs_per_hour,
+      do: repo().rollback(:too_many_orgs)
+
+    case create_org(user, %{name: name, type: "team"}) do
+      {:ok, org} -> org
+      {:error, _} -> repo().rollback(:org_name)
+    end
+  end
+
+  # Organisations this person started: they own it through the membership made with it,
+  # which nobody invited them to (joining or being added always records who did).
+  defp team_orgs_started_since(user_uuid, since) do
+    repo().aggregate(
+      from(o in Org,
+        join: m in Membership,
+        on: m.org_uuid == o.uuid,
+        where:
+          m.user_uuid == ^user_uuid and m.role == "owner" and is_nil(m.invited_by_uuid) and
+            o.type == "team" and o.inserted_at > ^since
+      ),
+      :count
+    )
+  end
 
   @doc "Creates an organisation owned by `user`."
   @spec create_org(%{uuid: String.t()}, map()) :: {:ok, Org.t()} | {:error, Ecto.Changeset.t()}
@@ -96,7 +198,7 @@ defmodule PhoenixKitConsole.Orgs do
       join: m in Membership,
       on: m.org_uuid == o.uuid,
       where: m.user_uuid == ^user_uuid and is_nil(o.deleted_at),
-      order_by: [desc: o.type == "personal", asc: o.name],
+      order_by: [desc: o.type == "personal", asc: o.name, asc: o.uuid],
       select: {o, m.role}
     )
     |> repo().all()

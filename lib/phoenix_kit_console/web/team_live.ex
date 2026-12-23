@@ -1,16 +1,20 @@
 defmodule PhoenixKitConsole.Web.TeamLive do
   @moduledoc """
-  A site's Team (`/admin/console/sites/:id/team`): the accounts of this console that see
-  the site, and at which of three levels (`PhoenixKitConsole.Authz`):
+  A site's Team (`/admin/console/sites/:id/team`, `:index`) or an organisation's
+  (`/admin/console/orgs/:id/team`, `:org`, opened from the console's organisation headings,
+  so a team organisation with no site yet, or only revoked ones, can still manage its people):
+  the accounts of this console that see its sites, and at which of three levels
+  (`PhoenixKitConsole.Authz`):
 
-    * **Owner**: everything, including the team and the sites themselves
-    * **Operator**: sees everything and can send commands to the sites
+    * **Owner**: everything: the team, and linking and revoking sites
+    * **Operator**: sees everything and can approve new sites into the organisation
     * **Viewer**: sees everything, changes nothing
 
   The team belongs to the organisation that owns the site, so it is the same on each of
   that organisation's sites; the page says so when there is more than one. Changes are
-  checked again by `PhoenixKitConsole.Orgs`. A site outside the person's organisations
-  doesn't open (back to the console).
+  checked again by `PhoenixKitConsole.Orgs`. A site or organisation outside the person's
+  organisations doesn't open (back to the console), and membership is read again on every
+  reload, so someone removed meanwhile is sent back too.
 
   Adding someone is an invitation (`PhoenixKitConsole.Orgs.invite/4`): it shows as the email
   alone and becomes a membership, with name and picture, when that account opens the console.
@@ -34,6 +38,8 @@ defmodule PhoenixKitConsole.Web.TeamLive do
      assign(socket,
        user: Context.current_user(socket),
        site: nil,
+       org: nil,
+       site_count: 0,
        members: [],
        invites: [],
        add_user: nil,
@@ -47,11 +53,18 @@ defmodule PhoenixKitConsole.Web.TeamLive do
 
   @impl true
   def handle_params(%{"id" => id}, _uri, socket) do
-    {:noreply, socket |> assign(:site_id, id) |> load()}
+    {:noreply, socket |> assign(:target_id, id) |> load()}
   end
 
+  # The site's page, or the organisation's: either way the organisation comes from the
+  # person's own memberships, read again on every reload.
+  defp resolve(%{assigns: %{live_action: :org, target_id: id}} = socket),
+    do: Context.assign_org(socket, id)
+
+  defp resolve(socket), do: Context.assign_site(socket, socket.assigns.target_id)
+
   defp load(socket) do
-    socket = Context.assign_site(socket, socket.assigns.site_id)
+    socket = resolve(socket)
 
     case socket.assigns.org do
       nil ->
@@ -59,7 +72,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
 
       org ->
         socket
-        |> Context.site_trail(socket.assigns.site, gettext("Team"))
+        |> put_trail()
         |> assign(
           members: Orgs.members(org.uuid),
           invites: Orgs.invites(org.uuid),
@@ -67,6 +80,11 @@ defmodule PhoenixKitConsole.Web.TeamLive do
         )
     end
   end
+
+  defp put_trail(%{assigns: %{site: nil, org: org}} = socket),
+    do: Context.trail(socket, gettext("Team"), [%{label: org.name, path: Context.sites_path()}])
+
+  defp put_trail(socket), do: Context.site_trail(socket, socket.assigns.site, gettext("Team"))
 
   # A check-in or a live value changes nothing shown here, and a site that streams sends one
   # a second to every open page of its organisation: only the other events re-read the team.
@@ -201,7 +219,8 @@ defmodule PhoenixKitConsole.Web.TeamLive do
     q
     |> Auth.search_users()
     |> Enum.reject(
-      &(MapSet.member?(in_team, &1.uuid) or MapSet.member?(invited, String.downcase(&1.email)))
+      &(MapSet.member?(in_team, &1.uuid) or
+          MapSet.member?(invited, String.downcase(&1[:email] || "")))
     )
     |> Enum.map(fn u ->
       name = person_name(u)
@@ -210,7 +229,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
         kind: "user",
         uuid: u.uuid,
         label: name,
-        sublabel: if(name != u.email, do: u.email),
+        sublabel: if(name != u[:email], do: u[:email]),
         icon: "hero-user"
       }
     end)
@@ -222,7 +241,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
     cond do
       full != "" -> full
       u[:username] not in [nil, ""] -> u.username
-      true -> u.email
+      true -> u[:email] || ""
     end
   end
 
@@ -255,10 +274,11 @@ defmodule PhoenixKitConsole.Web.TeamLive do
   def role_label("viewer"), do: gettext("Viewer")
   def role_label(other), do: other
 
-  defp role_text("owner"),
-    do: gettext("Everything, including the team and linking or removing sites.")
+  defp role_text("owner"), do: gettext("Everything: the team, and linking and revoking sites.")
 
-  defp role_text("operator"), do: gettext("Sees everything and can send commands to the sites.")
+  defp role_text("operator"),
+    do: gettext("Sees everything and can approve new sites into the organisation.")
+
   defp role_text("viewer"), do: gettext("Sees everything, changes nothing.")
   defp role_text(_), do: ""
 
@@ -269,8 +289,12 @@ defmodule PhoenixKitConsole.Web.TeamLive do
   defp member_name(%{user: %User{} = user}), do: User.display_name(user)
   defp member_name(%{email: email}), do: email
 
+  # The address mail reaches them at, never the placeholder login of an organisation account.
+  defp member_email(%{user: %User{} = user}), do: User.delivery_email(user)
+  defp member_email(%{email: email}), do: email
+
   @impl true
-  def render(%{site: nil} = assigns), do: ~H""
+  def render(%{org: nil} = assigns), do: ~H""
 
   def render(assigns) do
     assigns =
@@ -292,6 +316,17 @@ defmodule PhoenixKitConsole.Web.TeamLive do
       <div class="w-full max-w-3xl mx-auto space-y-6">
         <p class="text-sm text-base-content/70" id="team-scope">
           <%= cond do %>
+            <% is_nil(@site) and @site_count == 0 -> %>
+              {gettext(
+                "%{org} has no sites yet. The people here will see every site linked into it, and what each of them may do is set below.",
+                org: @org.name
+              )}
+            <% is_nil(@site) and @org.type == "personal" -> %>
+              {gettext("The people who see your sites, and what each of them may do.")}
+            <% is_nil(@site) -> %>
+              {gettext("The people who see the sites of %{org}, and what each of them may do.",
+                org: @org.name
+              )}
             <% @site_count > 1 and @org.type == "personal" -> %>
               {gettext(
                 "The people who see your %{count} sites. The same team sees all of them.",
@@ -322,7 +357,9 @@ defmodule PhoenixKitConsole.Web.TeamLive do
                     ({gettext("you")})
                   </span>
                 </p>
-                <p class="text-xs text-base-content/60 truncate">{member.email}</p>
+                <p :if={member_email(member)} class="text-xs text-base-content/60 truncate">
+                  {member_email(member)}
+                </p>
               </div>
               <% sole_owner = m.role == "owner" and @owners == 1 %>
               <span

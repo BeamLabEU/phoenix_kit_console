@@ -4,7 +4,11 @@ defmodule PhoenixKitConsole.Web.SitesLive do
   way Publishing shows its groups, and a card to add another. Each card opens the site; the
   sidebar lists the same sites, each with its Overview, Team and Settings.
 
-  Someone in more than one organisation sees the cards under each organisation's name.
+  Someone in more than one organisation sees the cards under each organisation's name, with
+  a link to its Team page; a team organisation with no site yet still shows, so its people
+  can be managed before the first site joins. Unlinked sites (revoked, or forgotten by the
+  site) are listed under their organisation, collapsed and read-only. A New organisation
+  button starts a team organisation without linking a site first.
   The page follows the organisations' events (a check-in, a new site) and re-reads every
   30 seconds, so "online" turns into "not checking in" on its own.
   """
@@ -39,6 +43,7 @@ defmodule PhoenixKitConsole.Web.SitesLive do
      socket
      |> assign(
        user: join(socket, Context.current_user(socket)),
+       zone: Context.time_zone(socket),
        groups: [],
        orgs: [],
        reload_pending: false
@@ -68,10 +73,22 @@ defmodule PhoenixKitConsole.Web.SitesLive do
         }
       end)
 
+    by_org = Enum.group_by(cards, & &1.org.uuid)
+
+    # One group per organisation, in the order of `Orgs.list_for_user/1` (personal first). A
+    # team organisation shows even with no site yet, so its Team page can be reached; an
+    # empty personal one only when it has unlinked sites to show.
     groups =
-      cards
-      |> Enum.chunk_by(& &1.org.uuid)
-      |> Enum.map(fn [first | _] = cards -> %{org: first.org, cards: cards} end)
+      Enum.flat_map(orgs, fn {org, role} ->
+        cards = Map.get(by_org, org.uuid, [])
+        {gone, gone_total} = Sites.list_unlinked(org.uuid)
+
+        if cards != [] or gone != [] or org.type == "team",
+          do: [
+            %{org: org, role: role, cards: cards, unlinked: gone, unlinked_total: gone_total}
+          ],
+          else: []
+      end)
 
     assign(socket, groups: groups, orgs: orgs)
   end
@@ -135,6 +152,9 @@ defmodule PhoenixKitConsole.Web.SitesLive do
             <.link navigate={Context.add_path()} class="btn btn-primary" id="console-add-first">
               <.icon name="hero-plus" class="w-4 h-4" /> {gettext("Add your first site")}
             </.link>
+            <.link navigate={Context.new_org_path()} class="btn btn-ghost" id="console-new-org-first">
+              <.icon name="hero-building-office" class="w-4 h-4" /> {gettext("New organisation")}
+            </.link>
           </:cta>
         </.empty_state>
       <% else %>
@@ -144,14 +164,40 @@ defmodule PhoenixKitConsole.Web.SitesLive do
             id={"org-#{group.org.uuid}"}
             class="space-y-3"
           >
-            <h2 :if={@headed} class="text-sm font-semibold text-base-content/70">{group.org.name}</h2>
-            <div class="@container">
+            <div :if={@headed} class="flex items-center gap-3">
+              <h2 class="text-sm font-semibold text-base-content/70 min-w-0 truncate">
+                {group.org.name}
+              </h2>
+              <.link
+                navigate={Context.org_team_path(group.org)}
+                class="btn btn-ghost btn-xs"
+                id={"org-team-#{group.org.uuid}"}
+              >
+                <.icon name="hero-user-group" class="w-4 h-4" /> {gettext("Team")}
+              </.link>
+            </div>
+            <p :if={group.cards == [] and group.unlinked == []} class="text-sm text-base-content/60">
+              {gettext("No sites in this organisation yet. Choose it when you approve a site.")}
+            </p>
+            <div :if={group.cards != [] or i == length(@groups) - 1} class="@container">
               <div class="grid gap-3 sm:gap-4 @4xl:grid-cols-2 @[84rem]:grid-cols-3 @4xl:auto-rows-fr">
-                <.site_card :for={card <- group.cards} card={card} now={@now} />
+                <.site_card :for={card <- group.cards} card={card} now={@now} zone={@zone} />
                 <.add_card :if={i == length(@groups) - 1} />
               </div>
             </div>
+            <.unlinked_list
+              :if={group.unlinked != []}
+              org={group.org}
+              rows={group.unlinked}
+              total={group.unlinked_total}
+              zone={@zone}
+            />
           </section>
+          <div>
+            <.link navigate={Context.new_org_path()} class="btn btn-ghost btn-sm" id="console-new-org">
+              <.icon name="hero-building-office" class="w-4 h-4" /> {gettext("New organisation")}
+            </.link>
+          </div>
         </div>
       <% end %>
     </div>
@@ -160,6 +206,7 @@ defmodule PhoenixKitConsole.Web.SitesLive do
 
   attr(:card, :map, required: true)
   attr(:now, :any, required: true)
+  attr(:zone, :string, default: nil)
 
   defp site_card(assigns) do
     ~H"""
@@ -182,7 +229,7 @@ defmodule PhoenixKitConsole.Web.SitesLive do
           </p>
           <p class="hidden sm:block text-xs text-base-content/60 truncate [&_time]:pointer-events-none">
             <%= if @card.site.last_seen_at do %>
-              {gettext("Checked in")} <.ago datetime={@card.site.last_seen_at} now={@now} />
+              {gettext("Checked in")} <.ago datetime={@card.site.last_seen_at} now={@now} zone={@zone} />
             <% else %>
               {gettext("No check-in yet")}
             <% end %>
@@ -247,6 +294,41 @@ defmodule PhoenixKitConsole.Web.SitesLive do
         </div>
       </div>
     </div>
+    """
+  end
+
+  attr(:org, :map, required: true)
+  attr(:rows, :list, required: true)
+  attr(:total, :integer, required: true)
+  attr(:zone, :string, default: nil)
+
+  # Sites that were unlinked (revoked here, or forgotten by the site): read-only, collapsed,
+  # each opening its page, which says when and why it stopped.
+  defp unlinked_list(assigns) do
+    ~H"""
+    <details class="rounded-lg border border-base-200 bg-base-100" id={"unlinked-#{@org.uuid}"}>
+      <summary class="cursor-pointer px-4 py-2 text-sm text-base-content/70">
+        {gettext("Unlinked sites (%{count})", count: @total)}
+      </summary>
+      <ul class="divide-y divide-base-200 border-t border-base-200">
+        <li
+          :for={site <- @rows}
+          class="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2 text-sm"
+          id={"unlinked-site-#{site.uuid}"}
+        >
+          <.link navigate={Context.site_path(site)} class="font-medium hover:text-primary wrap-anywhere">
+            {Sites.display_name(site)}
+          </.link>
+          <span class="text-xs font-mono text-base-content/50 truncate">{site.url}</span>
+          <span class="ml-auto text-xs text-base-content/60">
+            {gettext("Unlinked %{date}", date: exact_time(site.unlinked_at, @zone, seconds: false))}
+          </span>
+        </li>
+      </ul>
+      <p :if={@total > length(@rows)} class="border-t border-base-200 px-4 py-2 text-xs text-base-content/60">
+        {gettext("The %{shown} most recent are shown.", shown: length(@rows))}
+      </p>
+    </details>
     """
   end
 

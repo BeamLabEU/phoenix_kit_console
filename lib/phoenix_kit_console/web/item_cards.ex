@@ -9,11 +9,14 @@ defmodule PhoenixKitConsole.Web.ItemCards do
 
   import PhoenixKitWeb.Components.Core.Chart, only: [sparkline: 1]
 
+  alias PhoenixKitConsole.Web.Components
+
   # Larger numbers (a site can send a 300-digit one) show as "…" and are left out of charts.
   @max_number 1.0e15
 
   attr(:items, :list, required: true)
   attr(:now, :any, required: true)
+  attr(:zone, :string, default: nil)
 
   attr(:headings, :boolean,
     default: true,
@@ -38,7 +41,7 @@ defmodule PhoenixKitConsole.Web.ItemCards do
           {PhoenixKitConsole.Items.source_label(source)}
         </h4>
         <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          <.item_card :for={item <- items} item={item} now={@now} />
+          <.item_card :for={item <- items} item={item} now={@now} zone={@zone} />
         </div>
       </section>
     </div>
@@ -47,6 +50,7 @@ defmodule PhoenixKitConsole.Web.ItemCards do
 
   attr(:item, :map, required: true)
   attr(:now, :any, required: true)
+  attr(:zone, :string, default: nil)
 
   defp item_card(assigns) do
     ~H"""
@@ -54,7 +58,7 @@ defmodule PhoenixKitConsole.Web.ItemCards do
       class={["card bg-base-100 border", border(@item.attention)]}
       id={"console-item-#{slug(@item.key)}"}
       data-kind={@item.kind}
-      title={updated_title(@item.collected_at)}
+      title={updated_title(@item.collected_at, @zone)}
     >
       <div class="card-body p-4 gap-2">
         <div class="flex items-start justify-between gap-2">
@@ -264,10 +268,10 @@ defmodule PhoenixKitConsole.Web.ItemCards do
   defp state_label(_), do: gettext("Unknown")
 
   # When it was collected, on hover: the status line at the top says how fresh the page is.
-  defp updated_title(%DateTime{} = at),
-    do: gettext("Updated %{at}", at: Calendar.strftime(at, "%Y-%m-%d %H:%M:%S UTC"))
+  defp updated_title(%DateTime{} = at, zone),
+    do: gettext("Updated %{at}", at: Components.exact_time(at, zone))
 
-  defp updated_title(_at), do: nil
+  defp updated_title(_at, _zone), do: nil
 
   defp slug(key), do: String.replace(key, ~r/[^a-zA-Z0-9_-]/, "-")
 

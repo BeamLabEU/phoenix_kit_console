@@ -28,7 +28,7 @@ defmodule PhoenixKitConsole.Web.LinkLive do
       |> assign(:new_org?, false)
 
     socket =
-      case user && Linking.validate_request(params) do
+      case user && request(params) do
         nil ->
           assign(socket, request: nil, error: :not_signed_in, orgs: [])
 
@@ -49,6 +49,15 @@ defmodule PhoenixKitConsole.Web.LinkLive do
       _ -> socket.assigns[:phoenix_kit_current_user]
     end
   end
+
+  # Opened without any of a site's parameters (typed in, or a bookmark): nothing to check.
+  defp request(params) when is_map(params) do
+    if Enum.any?(~w(public_key site_url callback state), &Map.has_key?(params, &1)),
+      do: Linking.validate_request(params),
+      else: {:error, :no_request}
+  end
+
+  defp request(_params), do: {:error, :no_request}
 
   defp approvable_orgs(user) do
     user
@@ -93,10 +102,20 @@ defmodule PhoenixKitConsole.Web.LinkLive do
          )}
 
       {:error, :rate_limited} ->
-        {:noreply, put_flash(socket, :error, gettext("Too many links approved this hour."))}
+        {:noreply, put_flash(socket, :error, rate_limited_text(user))}
 
       {:error, :org_name} ->
         {:noreply, put_flash(socket, :error, gettext("Give the new organisation a name."))}
+
+      {:error, :too_many_orgs} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           gettext("You can start up to %{limit} organisations an hour. Try again later.",
+             limit: Orgs.team_orgs_per_hour()
+           )
+         )}
 
       {:error, _} ->
         {:noreply,
@@ -111,18 +130,7 @@ defmodule PhoenixKitConsole.Web.LinkLive do
 
   # The organisation the site joins: one the person may approve into, or a new one they
   # start here (and own).
-  defp target_org("new", name, user) do
-    case String.trim(name || "") do
-      "" ->
-        {:error, :org_name}
-
-      name ->
-        case Orgs.create_org(user, %{name: name, type: "team"}) do
-          {:ok, org} -> {:ok, org}
-          {:error, _} -> {:error, :org_name}
-        end
-    end
-  end
+  defp target_org("new", name, user), do: Orgs.create_team_org(user, name)
 
   defp target_org(org_uuid, _name, _user) do
     case Orgs.get_org(org_uuid) do
@@ -131,7 +139,18 @@ defmodule PhoenixKitConsole.Web.LinkLive do
     end
   end
 
+  defp rate_limited_text(user) do
+    minutes = max(div(Linking.next_approval_in(user.uuid) + 59, 60), 1)
+
+    gettext(
+      "You can approve up to %{limit} links an hour. You can approve the next one in %{minutes} min.",
+      limit: Linking.approvals_per_hour(),
+      minutes: minutes
+    )
+  end
+
   defp error_text(:not_signed_in), do: gettext("Sign in to link a site.")
+  defp error_text(:no_request), do: gettext("There is no linking request here.")
   defp error_text(:invalid_key), do: gettext("The site sent an invalid key.")
 
   defp error_text(:insecure_site_url),
@@ -149,6 +168,16 @@ defmodule PhoenixKitConsole.Web.LinkLive do
       <div class="w-full max-w-2xl mx-auto space-y-6">
         <div :if={@error} class="alert alert-error" id="link-error">
           {error_text(@error)}
+        </div>
+        <div :if={@error && @error != :not_signed_in} class="space-y-4" id="link-error-help">
+          <p class="text-sm text-base-content/70">
+            {gettext(
+              "To link a site, start on that site: in its admin, open Settings → Console, enter this console's address and press Connect. It brings you back here with everything filled in."
+            )}
+          </p>
+          <.link navigate={Routes.path("/admin/console")} class="btn btn-ghost btn-sm" id="link-back">
+            <.icon name="hero-arrow-left" class="w-4 h-4" /> {gettext("Back to the console")}
+          </.link>
         </div>
 
         <.form_section :if={@request} title={@request.name} icon="hero-link" id="link-request" body_class="space-y-4">

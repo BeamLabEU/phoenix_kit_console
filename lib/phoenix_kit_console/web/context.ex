@@ -13,8 +13,8 @@ defmodule PhoenixKitConsole.Web.Context do
 
   import Phoenix.Component, only: [assign: 2, assign: 3]
 
-  alias PhoenixKit.Utils.Routes
-  alias PhoenixKitConsole.{Authz, Events, Sites}
+  alias PhoenixKit.Utils.{Routes, TimeZone}
+  alias PhoenixKitConsole.{Authz, Events, Orgs, Sites}
 
   @doc "The signed-in person, or nil."
   def current_user(socket) do
@@ -42,6 +42,31 @@ defmodule PhoenixKitConsole.Web.Context do
         |> assign(user: user, site: nil, org: nil, role: nil)
         |> subscribe(nil)
         |> Phoenix.LiveView.put_flash(:error, gettext("That site isn't in your console."))
+        |> Phoenix.LiveView.push_navigate(to: sites_path())
+    end
+  end
+
+  @doc """
+  Finds `org_uuid` among the person's own organisations: assigns `org` and `role` (and no
+  `site`), or redirects to the console when they aren't in it, including on a later refresh.
+  """
+  def assign_org(socket, org_uuid) do
+    user = socket.assigns[:user] || current_user(socket)
+
+    found =
+      user && Enum.find(Orgs.list_for_user(user), fn {org, _role} -> org.uuid == org_uuid end)
+
+    case found do
+      {org, role} ->
+        socket
+        |> assign(user: user, site: nil, org: org, role: role)
+        |> subscribe(org)
+
+      nil ->
+        socket
+        |> assign(user: user, site: nil, org: nil, role: nil)
+        |> subscribe(nil)
+        |> Phoenix.LiveView.put_flash(:error, gettext("That organisation isn't in your console."))
         |> Phoenix.LiveView.push_navigate(to: sites_path())
     end
   end
@@ -94,7 +119,14 @@ defmodule PhoenixKitConsole.Web.Context do
 
   def site_path(%{uuid: uuid}, :team), do: Routes.path("/admin/console/sites/#{uuid}/team")
 
-  @doc "A date and time, or a dash."
-  def when_text(nil), do: "—"
-  def when_text(%DateTime{} = dt), do: Calendar.strftime(dt, "%Y-%m-%d %H:%M UTC")
+  def new_org_path, do: Routes.path("/admin/console/orgs/new")
+
+  def org_team_path(%{uuid: uuid}), do: Routes.path("/admin/console/orgs/#{uuid}/team")
+
+  @doc """
+  The time zone the signed-in person reads times in: their own, else the site's
+  (`PhoenixKit.Utils.TimeZone.for_viewer/1`). Read once when a page mounts.
+  """
+  @spec time_zone(Phoenix.LiveView.Socket.t()) :: String.t()
+  def time_zone(socket), do: TimeZone.for_viewer(current_user(socket))
 end

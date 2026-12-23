@@ -6,6 +6,9 @@ defmodule PhoenixKitConsole.Web.Components do
   use Phoenix.Component
   use Gettext, backend: PhoenixKitConsole.Gettext
 
+  alias PhoenixKit.Utils.Date, as: UtilsDate
+  alias PhoenixKit.Utils.TimeZone
+
   attr(:state, :atom, required: true)
 
   def state_badge(assigns) do
@@ -35,12 +38,13 @@ defmodule PhoenixKitConsole.Web.Components do
 
   attr(:datetime, :any, required: true, doc: "a DateTime, or nil")
   attr(:now, :any, required: true, doc: "the page's clock (`assign_clock/1`)")
+  attr(:zone, :string, default: nil, doc: "the viewer's time zone (`Context.time_zone/1`)")
   attr(:class, :string, default: nil)
 
   @doc """
   How long ago `datetime` was ("37s ago"), worked out against the page's `now`. The page
   moves `now` on every second (`tick_clock/1`), so the text counts up in the browser; the
-  exact time is the hover title.
+  exact time, in the viewer's time zone, is the hover title.
   """
   def ago(assigns) do
     ~H"""
@@ -49,7 +53,7 @@ defmodule PhoenixKitConsole.Web.Components do
       :if={@datetime}
       class={@class}
       datetime={DateTime.to_iso8601(@datetime)}
-      title={Calendar.strftime(@datetime, "%Y-%m-%d %H:%M:%S UTC")}
+      title={exact_time(@datetime, @zone)}
     >
       {ago_text(@datetime, @now)}
     </time>
@@ -66,6 +70,37 @@ defmodule PhoenixKitConsole.Web.Components do
       seconds < 3600 -> gettext("%{n}m ago", n: div(seconds, 60))
       seconds < 86_400 -> gettext("%{n}h ago", n: div(seconds, 3600))
       true -> gettext("%{n}d ago", n: div(seconds, 86_400))
+    end
+  end
+
+  @doc """
+  A moment as the viewer reads it: `"2026-12-22 16:05:09 Europe/Tallinn"`, in `zone` (an
+  IANA id or a legacy offset such as `"2"`, as `PhoenixKit.Utils.TimeZone` takes them; nil
+  is the site's zone). Digits only, so it reads the same in every language. `seconds: false`
+  leaves the seconds out. A dash for nil.
+  """
+  @spec exact_time(DateTime.t() | nil, String.t() | nil, keyword()) :: String.t()
+  def exact_time(datetime, zone, opts \\ [])
+
+  def exact_time(nil, _zone, _opts), do: "—"
+
+  def exact_time(%DateTime{} = datetime, zone, opts) do
+    zone = zone || UtilsDate.site_time_zone()
+    format = if Keyword.get(opts, :seconds, true), do: "%Y-%m-%d %H:%M:%S", else: "%Y-%m-%d %H:%M"
+
+    Calendar.strftime(TimeZone.shift(datetime, zone), format) <> " " <> zone_note(zone)
+  end
+
+  # Which zone the digits are in: the IANA id, or UTC with the legacy offset.
+  defp zone_note(zone) when zone in [nil, "", "0"], do: "UTC"
+
+  # A value `TimeZone.shift/2` can't use leaves the digits in UTC, and says so.
+  defp zone_note(zone) do
+    cond do
+      TimeZone.identifier?(zone) -> zone
+      not TimeZone.legacy_offset?(zone) -> "UTC"
+      String.starts_with?(zone, ["+", "-"]) -> "UTC" <> zone
+      true -> "UTC+" <> zone
     end
   end
 

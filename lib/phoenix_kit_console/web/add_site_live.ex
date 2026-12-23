@@ -62,7 +62,7 @@ defmodule PhoenixKitConsole.Web.AddSiteLive do
 
           <.step n="3" title={gettext("Press Connect, then approve here")}>
             {gettext(
-              "The site sends you back to this console to approve it (you choose which organisation it joins), then back to the site to confirm. It appears in your list at its first check-in."
+              "The site sends you back to this console to approve it (you choose which organisation it joins), then back to the site to confirm. It appears in your list as soon as you are back on the site, as \"Waiting for first check-in\", and shows online once you confirm there and it checks in."
             )}
           </.step>
         </div>

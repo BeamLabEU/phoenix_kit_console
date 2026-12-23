@@ -236,7 +236,8 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       {:ok, _} = Orgs.add_member(org, member.email, "operator", owner)
 
       {:ok, _view, html} = live(sign_in(conn, owner), "/admin/console/sites/#{s.site_id}/team")
-      assert html =~ "can send commands"
+      assert html =~ "can approve new sites"
+      refute html =~ "commands"
       assert html =~ "Sees everything, changes nothing."
       assert html =~ "Remove from the team?"
 
