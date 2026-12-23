@@ -44,7 +44,7 @@ config :phoenix_kit_console, PhoenixKitConsole.Test.Endpoint,
   url: [host: "console.test"],
   render_errors: [formats: [html: PhoenixKitConsole.Test.Layouts]]
 
-config :phoenix, :json_library, Jason
+config :phoenix, :json_library, JSON
 
 config :logger, level: :warning
 

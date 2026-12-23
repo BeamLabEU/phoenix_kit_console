@@ -107,7 +107,7 @@ defmodule PhoenixKitConsole.CheckIns do
   end
 
   defp decode_body(raw) do
-    case Jason.decode(raw) do
+    case JSON.decode(raw) do
       {:ok, %{} = body} -> {:ok, body}
       _ -> {:error, :invalid_body}
     end

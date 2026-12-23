@@ -128,7 +128,7 @@ defmodule PhoenixKitConsole.Web.ApiController do
   defp send_json(conn, status, reply) do
     conn
     |> Plug.Conn.put_resp_content_type("application/json")
-    |> Plug.Conn.send_resp(status, Jason.encode!(reply))
+    |> Plug.Conn.send_resp(status, JSON.encode!(reply))
   end
 
   defp client_ip(conn) do

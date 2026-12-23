@@ -55,7 +55,7 @@ defmodule PhoenixKitConsole.ProtocolHelpers do
 
   @doc "POSTs `body` (a map, or raw bytes) to `path`, signed as message `type`."
   def signed_post(path, type, body, keys, opts \\ []) do
-    raw = if is_binary(body), do: body, else: Jason.encode!(body)
+    raw = if is_binary(body), do: body, else: JSON.encode!(body)
     signed_raw = Keyword.get(opts, :sign_body, raw)
 
     headers =
@@ -75,7 +75,7 @@ defmodule PhoenixKitConsole.ProtocolHelpers do
       Enum.reduce(headers, build_conn(), fn {k, v}, conn -> put_req_header(conn, k, v) end)
 
     conn = post(conn, path, raw)
-    {conn.status, Jason.decode!(conn.resp_body)}
+    {conn.status, JSON.decode!(conn.resp_body)}
   end
 
   def exchange(code, keys, request, opts \\ []) do

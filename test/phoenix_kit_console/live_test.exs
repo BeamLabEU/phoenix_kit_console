@@ -74,7 +74,7 @@ defmodule PhoenixKitConsole.LiveTest do
 
       assert_receive {:wake, conn, body}
       assert conn.request_path == "/phoenix_kit/console/wake"
-      assert Jason.decode!(body) == %{"ttl" => 120}
+      assert JSON.decode!(body) == %{"ttl" => 120}
 
       {:ok, console_key} = Crypto.decode_public_key(Identity.public_key())
 
@@ -339,7 +339,7 @@ defmodule PhoenixKitConsole.LiveTest do
       assert {:stop, :normal, {1013, _}, _} = LiveSocket.handle_info(:tick, socket)
 
       frame =
-        Jason.encode!(%{"type" => "values", "values" => %{"core.users" => %{"kind" => "stat"}}})
+        JSON.encode!(%{"type" => "values", "values" => %{"core.users" => %{"kind" => "stat"}}})
 
       assert {:stop, :normal, {1013, _}, _} =
                LiveSocket.handle_in({frame, [opcode: :text]}, %{socket | streaming?: true})
@@ -387,12 +387,12 @@ defmodule PhoenixKitConsole.LiveTest do
       assert {:stop, :normal, {4001, _}, _} =
                LiveSocket.handle_info({:query, "new", self(), "report", %{}}, old)
 
-      answer = Jason.encode!(%{"type" => "answer", "id" => "id", "data" => %{}})
+      answer = JSON.encode!(%{"type" => "answer", "id" => "id", "data" => %{}})
       assert {:stop, :normal, {4001, _}, _} = LiveSocket.handle_in({answer, [opcode: :text]}, old)
       refute_receive {:phoenix_kit_console_answer, _, _}
 
       values =
-        Jason.encode!(%{"type" => "values", "values" => %{"core.users" => %{"kind" => "stat"}}})
+        JSON.encode!(%{"type" => "values", "values" => %{"core.users" => %{"kind" => "stat"}}})
 
       assert {:stop, :normal, {4001, _}, _} = LiveSocket.handle_in({values, [opcode: :text]}, old)
       assert PhoenixKitConsole.Snapshots.for_site(ctx.site.site_id) == []
@@ -404,7 +404,7 @@ defmodule PhoenixKitConsole.LiveTest do
 
       Live.want(site_row(ctx), ctx.site.user)
       assert {:push, {:text, json}, state} = LiveSocket.handle_info(:tick, state)
-      assert %{"type" => "stream", "ttl" => 120} = Jason.decode!(json)
+      assert %{"type" => "stream", "ttl" => 120} = JSON.decode!(json)
 
       repo().update_all(from(s in Site, where: s.uuid == ^ctx.site.site_id),
         set: [live_wanted_until: nil]
@@ -422,13 +422,13 @@ defmodule PhoenixKitConsole.LiveTest do
         "core.users" => %{"tombstone" => true}
       }
 
-      frame = Jason.encode!(%{"type" => "values", "values" => values})
+      frame = JSON.encode!(%{"type" => "values", "values" => values})
       assert {:ok, state} = LiveSocket.handle_in({frame, [opcode: :text]}, state)
 
       [snapshot] = repo().all(from(s in Snapshot, where: s.site_uuid == ^ctx.site.site_id))
       assert snapshot.item_key == "core.failed_jobs"
 
-      again = Jason.encode!(%{"type" => "values", "values" => %{"core.x" => %{"kind" => "stat"}}})
+      again = JSON.encode!(%{"type" => "values", "values" => %{"core.x" => %{"kind" => "stat"}}})
       assert {:ok, _} = LiveSocket.handle_in({again, [opcode: :text]}, state)
 
       assert repo().aggregate(
@@ -440,12 +440,12 @@ defmodule PhoenixKitConsole.LiveTest do
     test "values are dropped while idle, and keys the site never declared", ctx do
       declare(ctx, ["core.failed_jobs"])
       stat = %{"kind" => "stat", "v" => 1, "data" => %{"value" => 7}}
-      frame = Jason.encode!(%{"type" => "values", "values" => %{"core.failed_jobs" => stat}})
+      frame = JSON.encode!(%{"type" => "values", "values" => %{"core.failed_jobs" => stat}})
 
       assert {:ok, _} = LiveSocket.handle_in({frame, [opcode: :text]}, open(ctx, 1))
       assert repo().all(from(s in Snapshot, where: s.site_uuid == ^ctx.site.site_id)) == []
 
-      other = Jason.encode!(%{"type" => "values", "values" => %{"core.secret" => stat}})
+      other = JSON.encode!(%{"type" => "values", "values" => %{"core.secret" => stat}})
       state = %{open(ctx, 2) | streaming?: true}
       assert {:ok, _} = LiveSocket.handle_in({other, [opcode: :text]}, state)
       assert repo().all(from(s in Snapshot, where: s.site_uuid == ^ctx.site.site_id)) == []
