@@ -120,6 +120,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
         socket
         |> reset_report()
         |> assign(:items, items |> Enum.filter(&(&1.source == source)) |> with_history(site))
+        |> drop_stale_chart()
       end
     end
   end
@@ -131,7 +132,19 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     |> reset_report()
     |> assign(:items, items |> Enum.filter(&(&1.source in [nil, "core"])) |> with_history(site))
     |> assign(:payload_note, link && link.payload_note)
+    |> drop_stale_chart()
   end
+
+  # An open chart of a number the page no longer shows (the site was unlinked, the item
+  # switched off, the viewer lost business access) closes: its ✕ would not reach it.
+  defp drop_stale_chart(%{assigns: %{history_key: key, items: items}} = socket)
+       when is_binary(key) do
+    if Enum.any?(items, &(&1.key == key and &1.kind == "stat")),
+      do: socket,
+      else: assign(socket, history_key: nil, history_series: [])
+  end
+
+  defp drop_stale_chart(socket), do: socket
 
   # The last day of each number shown, for its sparkline (`item.history`).
   defp with_history(items, site) do
@@ -528,6 +541,13 @@ defmodule PhoenixKitConsole.Web.SiteLive do
             <p>{waiting_text(@live_state, @report_error)}</p>
           </div>
         <% true -> %>
+          <.history_chart
+            :if={@history_key}
+            key={@history_key}
+            period={@history_period}
+            series={@history_series}
+            items={@items}
+          />
           <.item_cards items={@items} now={@now} zone={@zone} headings={false} />
       <% end %>
     </div>

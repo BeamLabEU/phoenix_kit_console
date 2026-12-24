@@ -458,6 +458,28 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       refute html =~ ~s(id="history-chart")
     end
 
+    test "an open chart closes when the site is revoked", %{conn: conn} do
+      user = user_fixture()
+      s = linked_site(user)
+
+      {200, _} =
+        check_in(s.link_id, s.keys, s.token, token(),
+          extra: %{
+            "items" => %{"core.users" => %{"kind" => "stat", "data" => %{"value" => 5}}},
+            "manifest" => [%{"key" => "core.users", "kind" => "stat"}],
+            "manifest_hash" => "u"
+          }
+        )
+
+      {:ok, view, _html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
+
+      assert render_click(view, "history", %{"key" => "core.users", "period" => "24h"}) =~
+               ~s(id="history-chart")
+
+      html = render_click(view, "revoke", %{})
+      refute html =~ ~s(id="history-chart")
+    end
+
     test "the history event on a tab with no items does nothing", %{conn: conn} do
       user = user_fixture()
       s = linked_site(user)
