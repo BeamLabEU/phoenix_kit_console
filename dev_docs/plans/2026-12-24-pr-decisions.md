@@ -26,7 +26,9 @@ person.**
 - New organisations were counted through the starter's current owner membership, so a
   person could hand ten to a second account, step down or be removed, and start ten more.
   V9 adds `orgs.created_by_uuid` (set by `create_org/2`, no foreign key, never cast) and
-  the limit counts by it, deleted organisations included.
+  the limit counts by it, deleted organisations included. V9 credits each existing team
+  organisation to its uninvited owner (what the count used before), so an upgrade does
+  not reopen the hour (found in kimi's diff review).
 - An approval that was never exchanged was pruned two to seven minutes after it was
   made, which took it out of the 30-per-hour count. `Linking.expire_pending/0` now keeps
   an approved request an hour after it was made.
