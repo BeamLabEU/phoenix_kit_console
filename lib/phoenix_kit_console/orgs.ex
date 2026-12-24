@@ -609,9 +609,13 @@ defmodule PhoenixKitConsole.Orgs do
   def delete_org(%Org{} = org, actor) do
     locked(org, fn ->
       with :ok <- authorize(actor, :manage_members, org),
-           :ok <- empty(org) do
-        {count, _} = repo().delete_all(from(m in Membership, where: m.org_uuid == ^org.uuid))
-        if count > 0, do: {:done, nil}, else: {:error, :not_found}
+           :ok <- empty(org),
+           {count, _} when count > 0 <-
+             repo().delete_all(from(m in Membership, where: m.org_uuid == ^org.uuid)) do
+        {:done, nil}
+      else
+        {0, _} -> {:error, :not_found}
+        error -> error
       end
     end)
     |> notify(org, fn _ -> :ok end)
