@@ -453,7 +453,15 @@ defmodule PhoenixKitConsole.Migrations do
 
     [
       "ALTER TABLE #{p}phoenix_kit_console_orgs ADD COLUMN IF NOT EXISTS created_by_uuid uuid",
-      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_orgs_created_by_index ON #{p}phoenix_kit_console_orgs (created_by_uuid, inserted_at)"
+      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_orgs_created_by_index ON #{p}phoenix_kit_console_orgs (created_by_uuid, inserted_at)",
+      # Organisations made before V9: their starter is the owner nobody invited (the
+      # count before V9), so the hour around an upgrade is no fresh start.
+      """
+      UPDATE #{p}phoenix_kit_console_orgs o SET created_by_uuid = m.user_uuid
+      FROM #{p}phoenix_kit_console_memberships m
+      WHERE o.created_by_uuid IS NULL AND o.type = 'team' AND m.org_uuid = o.uuid
+        AND m.role = 'owner' AND m.invited_by_uuid IS NULL
+      """
     ]
   end
 

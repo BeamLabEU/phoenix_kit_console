@@ -35,6 +35,16 @@ defmodule PhoenixKitConsole.Web.OrgLeaveDeleteTest do
       assert {:error, :too_many_orgs} = Orgs.create_team_org(a, "One more")
     end
 
+    test "the upgrade to V9 credits an organisation made before it to its starter" do
+      a = user_fixture()
+      {:ok, org} = Orgs.create_team_org(a, "Before V9")
+      Repo.update_all(from(o in Org, where: o.uuid == ^org.uuid), set: [created_by_uuid: nil])
+
+      for sql <- PhoenixKitConsole.Migrations.up_v9_statements("public"), do: Repo.query!(sql)
+
+      assert Repo.get(Org, org.uuid).created_by_uuid == a.uuid
+    end
+
     test "a deleted organisation still counts" do
       a = user_fixture()
 
