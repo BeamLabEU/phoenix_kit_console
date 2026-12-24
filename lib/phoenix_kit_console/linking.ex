@@ -176,6 +176,13 @@ defmodule PhoenixKitConsole.Linking do
   end
 
   defp approve_locked(request, org, %{uuid: user_uuid} = user) do
+    # The organisation's lock only orders approvals into one organisation: the person's
+    # lock makes the hourly count and the insert one step across all of theirs, so two
+    # approvals at once into two organisations can't both pass at 29.
+    repo().query!("SELECT pg_advisory_xact_lock(hashtext($1))", [
+      "phoenix_kit_console_approve:" <> user_uuid
+    ])
+
     cond do
       not PhoenixKitConsole.enabled?() or not Authz.can?(user, :approve_link, org) ->
         {:error, :forbidden}
@@ -415,11 +422,15 @@ defmodule PhoenixKitConsole.Linking do
         )
       )
 
+    # An approval stays an hour after it was made, used or not: the
+    # `approvals_per_hour/0` limit counts these rows, so deleting a code once it
+    # expired (two minutes) would let a person approve 30 more every few minutes.
     {requests, _} =
       repo().delete_all(
         from(r in LinkRequest,
           where:
-            (r.status == "approved" and r.expires_at < ^now()) or
+            (r.status == "approved" and r.expires_at < ^now() and
+               r.inserted_at < ^DateTime.add(now(), -3600)) or
               (r.status == "exchanged" and r.inserted_at < ^DateTime.add(now(), -86_400))
         )
       )

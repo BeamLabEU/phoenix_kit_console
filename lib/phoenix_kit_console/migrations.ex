@@ -33,6 +33,9 @@ defmodule PhoenixKitConsole.Migrations do
       hourly and daily buckets, `PhoenixKitConsole.History`), what the last check-in's
       payload came to on site links (`payload_note`, `payload_note_at`), and the
       owner-deletion trigger deletes history too
+    * `9`: who started an organisation (`created_by_uuid` on orgs, no foreign key: it
+      outlives the account), so the per-person limit on new organisations counts what a
+      person started whatever became of their membership since
 
   Every statement is schema-qualified with the prefix, index names are bare, and existence
   checks are anchored to the target schema.
@@ -43,7 +46,7 @@ defmodule PhoenixKitConsole.Migrations do
   alias PhoenixKit.Migrations.Postgres.Helpers
 
   @initial_version 1
-  @current_version 8
+  @current_version 9
   @default_prefix "public"
   @version_table "phoenix_kit_console_orgs"
 
@@ -442,6 +445,29 @@ defmodule PhoenixKitConsole.Migrations do
   end
 
   @doc false
+  # V9: who started an organisation. No foreign key: the count of what a person started
+  # must not lose rows when an account goes, and nothing joins on it.
+  def up_v9_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+
+    [
+      "ALTER TABLE #{p}phoenix_kit_console_orgs ADD COLUMN IF NOT EXISTS created_by_uuid uuid",
+      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_orgs_created_by_index ON #{p}phoenix_kit_console_orgs (created_by_uuid, inserted_at)"
+    ]
+  end
+
+  @doc false
+  def down_v9_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+
+    [
+      "DROP INDEX IF EXISTS #{prefix}.phoenix_kit_console_orgs_created_by_index",
+      "ALTER TABLE #{prefix}.phoenix_kit_console_orgs DROP COLUMN IF EXISTS created_by_uuid"
+    ]
+  end
+
+  @doc false
   def down_v8_statements(prefix) do
     Helpers.validate_prefix!(prefix)
     p = prefix <> "."
@@ -551,6 +577,8 @@ defmodule PhoenixKitConsole.Migrations do
   defp apply_step(:down, 7, prefix), do: Enum.each(down_v7_statements(prefix), &execute/1)
   defp apply_step(:up, 8, prefix), do: Enum.each(up_v8_statements(prefix), &execute/1)
   defp apply_step(:down, 8, prefix), do: Enum.each(down_v8_statements(prefix), &execute/1)
+  defp apply_step(:up, 9, prefix), do: Enum.each(up_v9_statements(prefix), &execute/1)
+  defp apply_step(:down, 9, prefix), do: Enum.each(down_v9_statements(prefix), &execute/1)
 
   defp apply_step(direction, version, _prefix) do
     raise ArgumentError,

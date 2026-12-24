@@ -184,7 +184,7 @@ lib/phoenix_kit_console/
 ├── events.ex                      PubSub lifecycle events (+ Services.dispatch)
 ├── services.ex / service.ex       the service plug: shape only, none installed
 ├── renderers.ex                   who draws a site's report on this console
-├── migrations.ex                  the versioned chain, current version 8
+├── migrations.ex                  the versioned chain, current version 9
 ├── routes.ex                      the protocol routes at the root
 ├── prune_worker.ex                the 5-minute Oban cron (nonces, stale links, snapshots,
 │                                  history compaction)
@@ -241,14 +241,15 @@ installed version in a `COMMENT ON TABLE` on `phoenix_kit_console_orgs`, and is
 returned from `migration_module/0`. `mix phoenix_kit.update` in the host generates
 the migration that calls it, honouring the host's `--prefix`.
 
-Current version **8**: v1 orgs, memberships, sites, links, link requests, nonces,
+Current version **9**: v1 orgs, memberships, sites, links, link requests, nonces,
 org services and the console's key; v2 snapshots and the manifest; v3 live view
 (lease, wake-up and socket state); v4 the three team levels; v5 invites; v6 the
 clean-up and approval-limit indexes. V7 retires organisations and revokes their
 links when account deletion removes the last owner. Keep this on the membership
 cascade so it rolls back if the account deletion fails. V8 adds `history`, the link's
 `payload_note`, and makes that trigger delete history too (its function is built by
-`retire_function/2`, so V7 and V8 share one text). Adding a version means bumping
+`retire_function/2`, so V7 and V8 share one text). V9 adds `orgs.created_by_uuid` (no
+foreign key), which the hourly limit on new organisations counts. Adding a version means bumping
 `@current_version` and adding the step; every statement stays schema-qualified with
 the prefix, index names bare, existence checks anchored to the target schema, and
 each version records itself.

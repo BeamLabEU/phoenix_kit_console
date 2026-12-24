@@ -14,7 +14,7 @@ defmodule PhoenixKitConsole.Orgs do
   alias PhoenixKit.Users.Auth
   alias PhoenixKit.Users.Auth.User
   alias PhoenixKitConsole.{Events, Snapshots}
-  alias PhoenixKitConsole.Schemas.{Invite, Membership, Org}
+  alias PhoenixKitConsole.Schemas.{Invite, LinkRequest, Membership, Org, Site}
   alias PhoenixKitConsole.TeamNotices
 
   @doc """
@@ -144,16 +144,13 @@ defmodule PhoenixKitConsole.Orgs do
     end
   end
 
-  # Organisations this person started: they own it through the membership made with it,
-  # which nobody invited them to (joining or being added always records who did).
+  # Organisations this person started (`created_by_uuid`, V9), whatever became of their
+  # membership since (made someone else owner and stepped down, left, was removed) and
+  # deleted ones too: counting memberships let a person hand ten off and start ten more.
   defp team_orgs_started_since(user_uuid, since) do
     repo().aggregate(
       from(o in Org,
-        join: m in Membership,
-        on: m.org_uuid == o.uuid,
-        where:
-          m.user_uuid == ^user_uuid and m.role == "owner" and is_nil(m.invited_by_uuid) and
-            o.type == "team" and o.inserted_at > ^since
+        where: o.created_by_uuid == ^user_uuid and o.type == "team" and o.inserted_at > ^since
       ),
       :count
     )
@@ -167,7 +164,9 @@ defmodule PhoenixKitConsole.Orgs do
 
     repo().transaction(fn ->
       with {:ok, org} <-
-             %Org{} |> Org.changeset(Map.put(attrs, "slug", slug)) |> repo().insert(),
+             %Org{created_by_uuid: user_uuid}
+             |> Org.changeset(Map.put(attrs, "slug", slug))
+             |> repo().insert(),
            {:ok, _} <-
              %Membership{}
              |> Membership.changeset(%{org_uuid: org.uuid, user_uuid: user_uuid, role: "owner"})
@@ -575,6 +574,64 @@ defmodule PhoenixKitConsole.Orgs do
       end
     end)
     |> notify(org, &TeamNotices.removed(org, &1.user_uuid, actor))
+  end
+
+  @doc """
+  `user` leaves the team organisation `org`: their own membership goes. Anyone may leave
+  but its last owner (`{:error, :last_owner}`: make someone else owner, or delete it).
+  A personal organisation can't be left (`{:error, :personal_org}`).
+  """
+  @spec leave(Org.t(), %{uuid: String.t()}) :: :ok | {:error, term()}
+  def leave(%Org{type: "personal"}, _user), do: {:error, :personal_org}
+
+  def leave(%Org{} = org, %{uuid: user_uuid}) do
+    locked(org, fn ->
+      case repo().get_by(Membership, org_uuid: org.uuid, user_uuid: user_uuid) do
+        %Membership{} = m -> drop(org, m)
+        nil -> {:error, :not_found}
+      end
+    end)
+    |> notify(org, fn _m -> :ok end)
+  end
+
+  @doc """
+  Deletes the team organisation `org`, for one of its owners. Only an empty one: no site
+  that isn't unlinked (`{:error, :has_sites}`, revoke them first), and no link approved
+  into it in the last hour (`{:error, :recent_approvals}`: the hourly approval limit counts
+  those rows, which the deletion removes). Its memberships are deleted, and the database
+  trigger that retires an organisation left without an owner (V7) does the rest: the
+  organisation is marked deleted, its invitations and link requests go. A personal
+  organisation can't be deleted (`{:error, :personal_org}`).
+  """
+  @spec delete_org(Org.t(), map()) :: :ok | {:error, term()}
+  def delete_org(%Org{type: "personal"}, _actor), do: {:error, :personal_org}
+
+  def delete_org(%Org{} = org, actor) do
+    locked(org, fn ->
+      with :ok <- authorize(actor, :manage_members, org),
+           :ok <- empty(org) do
+        {count, _} = repo().delete_all(from(m in Membership, where: m.org_uuid == ^org.uuid))
+        if count > 0, do: {:done, nil}, else: {:error, :not_found}
+      end
+    end)
+    |> notify(org, fn _ -> :ok end)
+  end
+
+  defp empty(org) do
+    hour_ago = DateTime.add(now(), -3600)
+
+    cond do
+      repo().exists?(from(s in Site, where: s.org_uuid == ^org.uuid and s.status != "unlinked")) ->
+        {:error, :has_sites}
+
+      repo().exists?(
+        from(r in LinkRequest, where: r.org_uuid == ^org.uuid and r.inserted_at > ^hour_ago)
+      ) ->
+        {:error, :recent_approvals}
+
+      true ->
+        :ok
+    end
   end
 
   defp with_membership(org, membership_uuid, fun) do

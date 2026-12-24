@@ -21,6 +21,8 @@ defmodule PhoenixKitConsole.Schemas.Org do
     field(:status, :string, default: "active")
     field(:billing_email, :string)
     field(:deleted_at, :utc_datetime)
+    # Who started it (V9); set by `Orgs.create_org/2`, never cast.
+    field(:created_by_uuid, UUIDv7)
 
     timestamps(type: :utc_datetime)
   end
