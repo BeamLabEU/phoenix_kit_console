@@ -47,6 +47,15 @@ defmodule PhoenixKitConsole.HistoryTest do
     assert History.record(site, [{"x", Integer.pow(10, 320)}, {"y", 1}], at(0)) == 1
   end
 
+  test "a value never written takes no key slot" do
+    site = linked_site().site_id
+    Application.put_env(:phoenix_kit_console, :history_max_keys, 1)
+    on_exit(fn -> Application.delete_env(:phoenix_kit_console, :history_max_keys) end)
+
+    assert History.record(site, [{"a", 1.0e16}, {"b", 5}], at(0)) == 1
+    assert History.keys(site) == ["b"]
+  end
+
   test "at most history_max_keys keys per site" do
     site = linked_site().site_id
     Application.put_env(:phoenix_kit_console, :history_max_keys, 2)

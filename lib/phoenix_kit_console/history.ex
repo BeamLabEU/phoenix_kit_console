@@ -54,6 +54,8 @@ defmodule PhoenixKitConsole.History do
   def record(_site_uuid, [], _now), do: 0
 
   def record(site_uuid, values, now) do
+    # A value never written must not take one of the site's key slots either.
+    values = Enum.filter(values, fn {_key, v} -> finite?(v) end)
     now = (now || DateTime.utc_now()) |> DateTime.truncate(:second)
     bucket = bucket_of(now, @bucket_seconds)
     latest = latest(site_uuid, Enum.map(values, &elem(&1, 0)), now)
@@ -62,7 +64,6 @@ defmodule PhoenixKitConsole.History do
     rows =
       for {key, v} <- values,
           MapSet.member?(allowed, key),
-          finite?(v),
           v = v / 1,
           write?(latest[key], v, now) do
         %{
@@ -273,13 +274,23 @@ defmodule PhoenixKitConsole.History do
         roll_up(@hour, @day, "day", bucket_of(DateTime.add(now, -hourly_days * 86_400), 86_400))
       end)
 
-    {deleted, _} =
-      from(h in HistoryPoint,
-        where: h.resolution == @day and h.bucket < ^DateTime.add(now, -daily_days * 86_400)
-      )
-      |> repo().delete_all()
+    deleted = drain(fn -> expire_daily(DateTime.add(now, -daily_days * 86_400)) end)
 
     %{hourly: hourly, daily: daily, deleted: deleted}
+  end
+
+  # Daily points past the window, a batch at a time like the roll-ups: after a long
+  # outage, or a shorter `history_daily_days`, one statement would delete them all at once.
+  defp expire_daily(cutoff) do
+    batch =
+      from(h in HistoryPoint,
+        where: h.resolution == @day and h.bucket < ^cutoff,
+        select: h.uuid,
+        limit: @batch
+      )
+
+    {n, _} = from(h in HistoryPoint, where: h.uuid in subquery(batch)) |> repo().delete_all()
+    {n, n}
   end
 
   # Batches until one comes back short, at most @max_batches a run: one batch a run (every
