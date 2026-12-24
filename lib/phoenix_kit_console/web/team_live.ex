@@ -186,6 +186,32 @@ defmodule PhoenixKitConsole.Web.TeamLive do
     )
   end
 
+  def handle_event("leave_org", _params, socket) do
+    case Orgs.leave(socket.assigns.org, socket.assigns.user) do
+      :ok ->
+        {:noreply,
+         socket
+         |> put_flash(:info, gettext("You left %{org}.", org: socket.assigns.org.name))
+         |> push_navigate(to: Context.sites_path())}
+
+      error ->
+        result(socket, error, nil)
+    end
+  end
+
+  def handle_event("delete_org", _params, socket) do
+    case Orgs.delete_org(socket.assigns.org, socket.assigns.user) do
+      :ok ->
+        {:noreply,
+         socket
+         |> put_flash(:info, gettext("%{org} was deleted.", org: socket.assigns.org.name))
+         |> push_navigate(to: Context.sites_path())}
+
+      error ->
+        result(socket, error, nil)
+    end
+  end
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   # The picked account (only for someone allowed to search), else the typed email.
@@ -266,6 +292,19 @@ defmodule PhoenixKitConsole.Web.TeamLive do
 
   defp member_error(:not_found), do: gettext("That has changed in the meantime.")
   defp member_error(:last_owner), do: gettext("The team needs at least one owner.")
+
+  defp member_error(:has_sites),
+    do: gettext("Only an organisation without sites can be deleted. Revoke its sites first.")
+
+  defp member_error(:recent_approvals),
+    do:
+      gettext(
+        "A site was approved into this organisation in the last hour. It can be deleted an hour after the last approval."
+      )
+
+  defp member_error(:personal_org),
+    do: gettext("Your personal organisation can't be left or deleted.")
+
   defp member_error(_), do: gettext("That didn't work.")
 
   @doc false
@@ -309,6 +348,17 @@ defmodule PhoenixKitConsole.Web.TeamLive do
         can_manage: Context.can?(assigns, :manage_members),
         me: assigns.user && assigns.user.uuid,
         owners: Enum.count(assigns.members, &(&1.membership.role == "owner"))
+      )
+
+    # The last owner can't leave (they delete it, or make someone else owner first).
+    assigns =
+      assign(assigns,
+        sole_owner:
+          assigns.owners == 1 and
+            Enum.any?(
+              assigns.members,
+              &(&1.membership.user_uuid == assigns.me and &1.membership.role == "owner")
+            )
       )
 
     ~H"""
@@ -536,6 +586,45 @@ defmodule PhoenixKitConsole.Web.TeamLive do
             </div>
           </form>
         </.form_section>
+
+        <div
+          :if={@org.type == "team" and (not @sole_owner or (@can_manage and @site_count == 0))}
+          class="flex flex-wrap justify-end gap-2"
+          id="team-org-actions"
+        >
+          <button
+            :if={not @sole_owner}
+            type="button"
+            id="leave-org"
+            phx-click="leave_org"
+            class="btn btn-ghost btn-sm text-error"
+            {confirm_attrs(
+              gettext("You will no longer see the sites of %{org}.", org: @org.name),
+              title: gettext("Leave the organisation?"),
+              label: gettext("Leave"),
+              danger: true
+            )}
+          >
+            <.icon name="hero-arrow-right-start-on-rectangle" class="h-4 w-4" /> {gettext(
+              "Leave the organisation"
+            )}
+          </button>
+          <button
+            :if={@can_manage and @site_count == 0}
+            type="button"
+            id="delete-org"
+            phx-click="delete_org"
+            class="btn btn-ghost btn-sm text-error"
+            {confirm_attrs(
+              gettext("%{org} and its team and invitations go. It has no sites.", org: @org.name),
+              title: gettext("Delete the organisation?"),
+              label: gettext("Delete"),
+              danger: true
+            )}
+          >
+            <.icon name="hero-trash" class="h-4 w-4" /> {gettext("Delete the organisation")}
+          </button>
+        </div>
 
         <div :if={!@can_manage} class="grid gap-2 sm:grid-cols-3 text-xs" id="team-levels">
           <div :for={r <- @roles} class="rounded-lg border border-base-300 p-3">
