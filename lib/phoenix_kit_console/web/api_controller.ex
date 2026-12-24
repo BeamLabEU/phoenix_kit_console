@@ -8,7 +8,7 @@ defmodule PhoenixKitConsole.Web.ApiController do
     * `GET /console/api/v1/hello` (unsigned): "a PhoenixKit Console answers here", the
       protocols it speaks and its limits. A site asks before it sends an admin to link.
 
-  Every request is signed (`PhoenixKit.ConsoleAgent.Envelope`) and sent as
+  Every request but `hello` is signed (`PhoenixKit.ConsoleAgent.Envelope`) and sent as
   `application/octet-stream`, so the host's `Plug.Parsers` leaves the body unread and the
   signature is checked over exactly the bytes received. No session, no CSRF: the signature
   is the authentication. Replies are JSON; errors are `{"status": "error", "reason": …}`.

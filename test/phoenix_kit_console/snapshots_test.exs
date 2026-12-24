@@ -573,7 +573,7 @@ defmodule PhoenixKitConsole.SnapshotsTest do
       assert String.length(snap.kind) <= 20
     end
 
-    test "a full manifest's values all fit; tombstones land beside 200 values" do
+    test "a full manifest's values all fit; 120 tombstones land beside 160 values" do
       s = linked_site()
       many = Map.new(1..200, &{"x.k#{&1}", stat(&1)})
       n2 = token()

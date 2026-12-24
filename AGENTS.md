@@ -210,7 +210,7 @@ lib/phoenix_kit_console/
 | `link_requests` | an approved linking request: the single-use code (hashed, 2 minutes) bound to key, address and callback |
 | `nonces` | claimed nonces, unique on `(link_key, nonce)` |
 | `snapshots` | the latest value of each item a site shares; `encoding` is `json` or `enc:v1` (encrypted; always for personal data) |
-| `history` | numeric `stat` values over time per site and key: 5-minute buckets (`resolution` 0), hourly (1) and daily (2), each with last/min/max/sum/count; written on change only, never for personal data |
+| `history` | numeric `stat` values over time per site and key: 5-minute buckets (`resolution` 0), hourly (1) and daily (2), each with last/min/max/sum/count; written on change (and once a day while a value holds), never for personal data |
 | `keys` | the console's own signing key, one `active` row, private key encrypted |
 | `org_services` | a service an org's owner enabled; nothing writes it yet |
 

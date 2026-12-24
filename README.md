@@ -66,16 +66,17 @@ reserved prefix):
 | `POST /console/api/v1/unlink` | the site forgot its link |
 | `GET /console/api/v1/live` | the WebSocket a site opens while someone watches it |
 
-Every request is signed with the site's Ed25519 key (`PhoenixKit.ConsoleAgent.Envelope`)
-and sent as `application/octet-stream`, so the host's `Plug.Parsers` passes the body
+Every request but `GET /console/api/v1/hello` (unsigned: "a console answers here", the
+protocols and the limits, asked by a site before it sends its admin to link) is signed
+with the site's Ed25519 key (`PhoenixKit.ConsoleAgent.Envelope`) and sent as `application/octet-stream`, so the host's `Plug.Parsers` passes the body
 through and the signature covers exactly the bytes received. The chain token in each
 check-in lets the console tell a copied database (staging made from production) or a
 restore from backup from the real site; only hashes of tokens are stored.
 
-A site can declare up to 200 shared items in its manifest. A larger manifest
-returns HTTP 422 with `manifest_too_large`. Reduce the selection on the site to
-resume check-ins. The console keeps the previous manifest and snapshots until a
-valid check-in arrives or the snapshots expire.
+A site can declare up to 200 shared items in its manifest. A larger manifest is
+refused on its own (`"refused": {"manifest": "too_large"}` in a 200 reply): the
+heartbeat still counts, the values wait, and the console keeps the previous
+manifest and snapshots until a manifest within the limit arrives.
 
 **Live view.** Nothing stays open while nobody watches. When someone opens a site, the
 console sends a signed wake-up to the site (`POST <site>/<prefix>/console/wake`, the path
