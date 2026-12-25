@@ -48,6 +48,10 @@ an account. Every check goes through `PhoenixKitConsole.Authz.can?/4`.
 
 On a public console, give the role new accounts get the `console` permission.
 
+Anyone but a team organisation's last owner can leave it from its Team page. An owner
+can delete one there once it has no linked site left (revoke them first) and no link was
+approved into it in the last hour; a personal organisation can be neither left nor deleted.
+
 Before deleting a team owner's account, make sure another owner can take over.
 When account deletion removes the last owner, the console retires the organisation,
 revokes its site links, clears its snapshots and cancels outstanding invitations
@@ -78,6 +82,25 @@ refused on its own (`"refused": {"manifest": "too_large"}` in a 200 reply): the
 heartbeat still counts, the values wait, and the console keeps the previous
 manifest and snapshots until a manifest within the limit arrives.
 
+An acknowledged check-in also carries the console's `limits` (as `hello` does), and
+`deferred`: the keys of values it did not store this time (over a limit, not declared in
+the manifest, or the payload could not be stored), with `deferred_truncated` when the list
+itself was cut. The heartbeat counts either way. A site's core must read `deferred` to
+send those values again before their next interval; core 3.13.0 does not, so there they
+wait for it. Requests over a rate limit are answered `429` (`"reason": "rate_limited"`):
+a link checks in at most 6 times a minute, a link code is exchanged at most 10 times a
+minute, and an address is stopped after 600 requests a minute or 60 that fail (a bad
+signature, an unknown link, a replay). The last one counts per address, so sites sharing
+an address with a sender of bad requests wait with it; raise
+`failed_requests_per_minute` where many sites come from one address.
+
+**History.** The console keeps what a site's numbers (`stat` items) were over time, for
+the sparklines and charts on the site's page: a point when a value changes (about one a
+day while it doesn't), 5-minute points for 7 days, hourly ones for 90 and daily ones for
+730, for at most 50 numbers per site. Never for an item marked as personal data, and an
+item that becomes one loses its history. History is plain numbers: `encrypt_snapshots`
+does not cover it. It goes with the site when it is unlinked.
+
 **Live view.** Nothing stays open while nobody watches. When someone opens a site, the
 console sends a signed wake-up to the site (`POST <site>/<prefix>/console/wake`, the path
 the site reports in its check-ins), and
@@ -104,6 +127,17 @@ config :phoenix_kit_console,
   encrypt_snapshots: false,
   # Days before an item the site stopped sending is deleted.
   snapshot_retention_days: 30,
+  # History: days of 5-minute points, then of hourly ones, then of daily ones.
+  history_raw_days: 7,
+  history_hourly_days: 90,
+  history_daily_days: 730,
+  # Numbers per site that have history.
+  history_max_keys: 50,
+  # Item values stored from one check-in (sites are told; never below 10).
+  items_per_check_in: 200,
+  # Check-ins a minute from one link, and failed requests a minute from one address.
+  check_ins_per_minute: 6,
+  failed_requests_per_minute: 60,
   # Extra report renderers, by name.
   renderers: %{}
 ```
