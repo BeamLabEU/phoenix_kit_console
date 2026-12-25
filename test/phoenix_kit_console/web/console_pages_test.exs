@@ -458,6 +458,53 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       refute html =~ ~s(id="history-chart")
     end
 
+    test "an open chart follows the number as the site checks in", %{conn: conn} do
+      user = user_fixture()
+      s = linked_site(user)
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+      PhoenixKitConsole.History.record(s.site_id, [{"core.users", 3}], DateTime.add(now, -7200))
+
+      shares = fn value ->
+        %{
+          "items" => %{"core.users" => %{"kind" => "stat", "data" => %{"value" => value}}},
+          "manifest" => [%{"key" => "core.users", "kind" => "stat"}],
+          "manifest_hash" => "u"
+        }
+      end
+
+      n2 = token()
+      {200, _} = check_in(s.link_id, s.keys, s.token, n2, extra: shares.(5))
+
+      {:ok, view, _html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
+      render_click(view, "history", %{"key" => "core.users", "period" => "24h"})
+      opened = view |> element("#history-chart") |> render()
+
+      {200, _} = check_in(s.link_id, s.keys, n2, token(), extra: shares.(4_321))
+
+      # The page reloads on the check-in's event; the chart is read again with it.
+      changed? =
+        Enum.any?(1..40, fn _ ->
+          Process.sleep(50)
+          view |> element("#history-chart") |> render() != opened
+        end)
+
+      assert changed?
+    end
+
+    test "a console still waiting for the site's item list says that, not that it is wrong",
+         %{conn: conn} do
+      user = user_fixture()
+      s = linked_site(user)
+
+      {200, %{"refused" => %{"manifest" => "needed"}}} =
+        check_in(s.link_id, s.keys, s.token, token(), extra: %{"manifest_hash" => "unknown"})
+
+      {:ok, _view, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
+      assert html =~ ~s(id="payload-note")
+      assert html =~ "waiting for the site"
+      refute html =~ "not well formed"
+    end
+
     test "an open chart closes when the site is revoked", %{conn: conn} do
       user = user_fixture()
       s = linked_site(user)

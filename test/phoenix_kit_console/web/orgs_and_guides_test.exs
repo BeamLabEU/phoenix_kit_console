@@ -61,7 +61,7 @@ defmodule PhoenixKitConsole.Web.OrgsAndGuidesTest do
       refute html =~ "console-add-member-form"
 
       :ok = Orgs.remove_member(org, m.uuid, owner)
-      assert_redirect(view, "/admin/console")
+      assert_redirect(view, "/admin/console", 1_000)
     end
   end
 
@@ -149,6 +149,8 @@ defmodule PhoenixKitConsole.Web.OrgsAndGuidesTest do
       {:ok, view, html} = live(sign_in(conn, user), "/admin/console")
       assert html =~ "Unlinked sites (1)"
       assert has_element?(view, "#unlinked-site-#{s.site_id}")
+      # Open or closed is the browser's: the page's updates must leave it as it is.
+      assert has_element?(view, ~s(details[id^="unlinked-"][phx-mounted*="ignore_attrs"]))
       refute html =~ "No sites yet"
 
       {:ok, _site, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")

@@ -303,10 +303,16 @@ defmodule PhoenixKitConsole.Web.SitesLive do
   attr(:zone, :string, default: nil)
 
   # Sites that were unlinked (revoked here, or forgotten by the site): read-only, collapsed,
-  # each opening its page, which says when and why it stopped.
+  # each opening its page, which says when and why it stopped. Whether it is open is the
+  # browser's: without `ignore_attributes` the page's next update (its clock ticks every
+  # second) would close it again.
   defp unlinked_list(assigns) do
     ~H"""
-    <details class="rounded-lg border border-base-200 bg-base-100" id={"unlinked-#{@org.uuid}"}>
+    <details
+      class="rounded-lg border border-base-200 bg-base-100"
+      id={"unlinked-#{@org.uuid}"}
+      phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}
+    >
       <summary class="cursor-pointer px-4 py-2 text-sm text-base-content/70">
         {gettext("Unlinked sites (%{count})", count: @total)}
       </summary>

@@ -137,11 +137,15 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   # An open chart of a number the page no longer shows (the site was unlinked, the item
   # switched off, the viewer lost business access) closes: its ✕ would not reach it.
+  # One still shown is read again, so it moves with the number and its sparkline.
   defp drop_stale_chart(%{assigns: %{history_key: key, items: items}} = socket)
        when is_binary(key) do
-    if Enum.any?(items, &(&1.key == key and &1.kind == "stat")),
-      do: socket,
-      else: assign(socket, history_key: nil, history_series: [])
+    if Enum.any?(items, &(&1.key == key and &1.kind == "stat")) do
+      %{site: site, history_period: period} = socket.assigns
+      assign(socket, :history_series, History.series(site.uuid, key, period))
+    else
+      assign(socket, history_key: nil, history_series: [])
+    end
   end
 
   defp drop_stale_chart(socket), do: socket
@@ -615,6 +619,14 @@ defmodule PhoenixKitConsole.Web.SiteLive do
       count
     )
   end
+
+  # Not a fault of the site's list: the console doesn't hold the one the site has (a
+  # restored database, a list refused earlier), and the site sends it next time.
+  defp payload_note_text("manifest_refused:needed"),
+    do:
+      gettext(
+        "The console is waiting for the site's list of shared items, which the site sends with its next check-in. Until then nothing it shares is updated."
+      )
 
   defp payload_note_text("manifest_refused:" <> _),
     do:
