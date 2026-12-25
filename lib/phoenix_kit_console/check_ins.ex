@@ -427,7 +427,8 @@ defmodule PhoenixKitConsole.CheckIns do
         is_binary(k) and byte_size(k) <= 64,
         key = Snapshots.clean(k, 64),
         is_binary(key),
-        value = capability(v),
+        # A generator, not `value = ...`: as a filter that would drop a `false`.
+        value <- [capability(v)],
         not is_nil(value),
         into: %{},
         do: {key, value}

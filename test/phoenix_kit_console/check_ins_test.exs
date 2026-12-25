@@ -334,7 +334,8 @@ defmodule PhoenixKitConsole.CheckInsTest do
       "items" => 1,
       "kinds" => ["stat", %{"x" => 1}],
       "note" => "a\u0000b",
-      "deep" => %{"x" => 1}
+      "deep" => %{"x" => 1},
+      "commands" => false
     }
 
     n2 = token()
@@ -342,7 +343,13 @@ defmodule PhoenixKitConsole.CheckInsTest do
     assert {200, %{"status" => "ok"}} =
              check_in(s.link_id, s.keys, s.token, n2, extra: %{"capabilities" => caps})
 
-    assert link(s.link_id).capabilities == %{"items" => 1, "kinds" => ["stat"], "note" => "ab"}
+    # A plain "no" is kept: it is not the same as saying nothing.
+    assert link(s.link_id).capabilities == %{
+             "items" => 1,
+             "kinds" => ["stat"],
+             "note" => "ab",
+             "commands" => false
+           }
   end
 
   test "the wake-up only goes to the https port" do
