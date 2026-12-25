@@ -25,7 +25,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   import PhoenixKitConsole.Web.CoreOverview
 
   alias PhoenixKit.ConsoleAgent.Crypto
-  alias PhoenixKitConsole.{CheckIns, History, Items, Live, Renderers, Sites, Snapshots}
+  alias PhoenixKitConsole.{CheckIns, History, Identity, Items, Live, Renderers, Sites, Snapshots}
   alias PhoenixKitConsole.Web.{Context, GenericReport}
 
   @tick_ms 30_000
@@ -64,6 +64,8 @@ defmodule PhoenixKitConsole.Web.SiteLive do
        report_timer: nil,
        report_quiet: false,
        payload_note: nil,
+       other_sources?: false,
+       console_fingerprint: nil,
        history_key: nil,
        history_period: "24h",
        history_series: []
@@ -98,8 +100,11 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     end
   end
 
-  defp load_tab(%{assigns: %{live_action: :settings}} = socket, _site, _link, _business),
-    do: reset_report(socket)
+  defp load_tab(%{assigns: %{live_action: :settings}} = socket, _site, _link, _business) do
+    socket
+    |> reset_report()
+    |> assign(:console_fingerprint, socket.assigns.console_fingerprint || console_fingerprint())
+  end
 
   defp load_tab(
          %{assigns: %{live_action: :source, source: source}} = socket,
@@ -132,6 +137,8 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     |> reset_report()
     |> assign(:items, items |> Enum.filter(&(&1.source in [nil, "core"])) |> with_history(site))
     |> assign(:payload_note, link && link.payload_note)
+    # Module items and reports have their own tabs: the overview isn't all the site shares.
+    |> assign(:other_sources?, Items.sources(link, business: business) != [])
     |> drop_stale_chart()
   end
 
@@ -151,6 +158,16 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   defp drop_stale_chart(socket), do: socket
 
   # The last day of each number shown, for its sparkline (`item.history`).
+  # The console's own key, as the site shows it ("Console key") when a link is confirmed.
+  defp console_fingerprint do
+    case Identity.fingerprint() do
+      fingerprint when is_binary(fingerprint) -> fingerprint
+      _ -> nil
+    end
+  rescue
+    _ -> nil
+  end
+
   defp with_history(items, site) do
     keys = for %{kind: "stat", key: key} <- items, do: key
     recent = History.recent(site.uuid, keys)
@@ -496,6 +513,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
           state={@state}
           zone={@zone}
           can_manage={Context.can?(assigns, :manage_sites)}
+          console_fingerprint={@console_fingerprint}
         />
       </div>
     </div>
@@ -572,7 +590,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
       </p>
 
       <.empty_state
-        :if={@items == [] and @state != :unlinked}
+        :if={@items == [] and @state != :unlinked and not @other_sources?}
         icon="hero-squares-2x2"
         title={gettext("Nothing shared yet")}
         description={
@@ -581,6 +599,15 @@ defmodule PhoenixKitConsole.Web.SiteLive do
           )
         }
       />
+      <p
+        :if={@items == [] and @state != :unlinked and @other_sources?}
+        class="text-sm text-base-content/70"
+        id="overview-other-tabs"
+      >
+        {gettext(
+          "The site shares nothing from PhoenixKit itself. What it shares is under its module tabs."
+        )}
+      </p>
       <.payload_note :if={@state != :unlinked} note={@payload_note} />
       <.history_chart
         :if={@history_key}
@@ -926,6 +953,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   attr(:state, :atom, required: true)
   attr(:zone, :string, default: nil)
   attr(:can_manage, :boolean, required: true)
+  attr(:console_fingerprint, :string, default: nil)
 
   defp settings_tab(assigns) do
     ~H"""
@@ -944,7 +972,16 @@ defmodule PhoenixKitConsole.Web.SiteLive do
           <dd>{exact_time(@link && @link.activated_at, @zone, seconds: false)}</dd>
           <dt class="text-base-content/60">{gettext("Site key")}</dt>
           <dd class="font-mono text-xs break-all">{fingerprint(@link && @link.public_key)}</dd>
+          <dt class="text-base-content/60">{gettext("Console key")}</dt>
+          <dd class="font-mono text-xs break-all" id="console-key-fingerprint">
+            {@console_fingerprint || "—"}
+          </dd>
         </dl>
+        <p class="text-xs text-base-content/60">
+          {gettext(
+            "The site shows both key fingerprints on its Console settings page; they match these."
+          )}
+        </p>
         <p class="text-xs text-base-content/60">
           {gettext(
             "The site's name and what it shares are set on the site itself, in its Settings → Console."

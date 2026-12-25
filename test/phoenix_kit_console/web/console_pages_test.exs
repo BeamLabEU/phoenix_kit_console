@@ -90,6 +90,9 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       {:ok, view, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}/settings")
       assert html =~ "site-settings"
       assert html =~ "Revoke link"
+      # The console's own key, which the site shows as "Console key" to compare.
+      assert view |> element("#console-key-fingerprint") |> render() =~
+               PhoenixKitConsole.Identity.fingerprint()
       assert %{page_title: "Settings", page_crumbs: [%{label: "Shop"}]} = assigns(view)
     end
 

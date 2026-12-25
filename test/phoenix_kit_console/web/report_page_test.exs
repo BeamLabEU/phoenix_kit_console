@@ -202,6 +202,30 @@ defmodule PhoenixKitConsole.Web.ReportPageTest do
     refute html =~ "Session timeout"
   end
 
+  test "the overview of a site sharing only a module's report points to its tab", %{conn: conn} do
+    s = site_with_report()
+
+    {:ok, _view, html} = live(sign_in(conn, s.user), "/admin/console/sites/#{s.site_id}")
+    assert html =~ "overview-other-tabs"
+    refute html =~ "Nothing shared yet"
+
+    # Nothing at all shared: the heartbeat-only text stays.
+    bare = linked_site(user_fixture())
+    {:ok, _view, html} = live(sign_in(conn, bare.user), "/admin/console/sites/#{bare.site_id}")
+    assert html =~ "Nothing shared yet"
+    refute html =~ "overview-other-tabs"
+  end
+
+  test "the plain view's chart labels keep their letters; only a date-time loses its T" do
+    answer = %{"countries" => [["Thailand", 12], ["Total", 40], ["2026-12-01T10:00:00Z", 3]]}
+    html = render_component(&GenericReport.report/1, report: answer, loading: false)
+
+    assert html =~ "Thailand"
+    assert html =~ "Total"
+    assert html =~ "2026-12-01 10:00:00"
+    refute html =~ "2026-12-01T10"
+  end
+
   test "the plain view takes any shape without failing" do
     for answer <- [
           %{},
