@@ -112,6 +112,50 @@ defmodule PhoenixKitConsole.HistoryTest do
     assert History.series(site, "nothing", "24h") == []
   end
 
+  test "a chart keeps the points compaction already made coarser than its own resolution" do
+    previous = Application.get_env(:phoenix_kit_console, :history_hourly_days)
+    Application.put_env(:phoenix_kit_console, :history_hourly_days, 14)
+
+    on_exit(fn ->
+      if previous,
+        do: Application.put_env(:phoenix_kit_console, :history_hourly_days, previous),
+        else: Application.delete_env(:phoenix_kit_console, :history_hourly_days)
+    end)
+
+    site = linked_site().site_id
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+    History.record(site, [{"x", 1}], DateTime.add(now, -20 * 86_400))
+    History.record(site, [{"x", 2}], DateTime.add(now, -10 * 86_400))
+    History.record(site, [{"x", 3}], DateTime.add(now, -3600))
+
+    assert %{hourly: 2, daily: 1} = History.compact(now)
+    assert [%{resolution: 2}, %{resolution: 1}, %{resolution: 0}] = points(site)
+
+    # The 30-day chart is hourly; the point from 20 days ago is a daily row by now.
+    assert [1.0, 2.0, 3.0] =
+             site |> History.series("x", "30d", now) |> Enum.map(&elem(&1, 1)) |> Enum.dedup()
+  end
+
+  describe "recent/2, for sparklines" do
+    test "a number that changes rarely still gets a line, so its history can be opened" do
+      site = linked_site().site_id
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+      # Changed once, five days ago: nothing in the last day.
+      History.record(site, [{"rare", 5}], DateTime.add(now, -5 * 86_400))
+      # One value today, none before.
+      History.record(site, [{"new", 2}], DateTime.add(now, -3600))
+      # A value from before the day, then a change in it.
+      History.record(site, [{"moved", 1}], DateTime.add(now, -3 * 86_400))
+      History.record(site, [{"moved", 4}], DateTime.add(now, -7200))
+
+      assert History.recent(site, ["rare", "new", "moved", "never"]) == %{
+               "rare" => [5.0, 5.0],
+               "new" => [2.0, 2.0],
+               "moved" => [1.0, 4.0]
+             }
+    end
+  end
+
   test "compaction keeps going past one batch in a run" do
     site = linked_site().site_id
     now = DateTime.utc_now() |> DateTime.truncate(:second)

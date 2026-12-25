@@ -278,8 +278,8 @@ defmodule PhoenixKitConsole.Web.ItemCards do
   attr(:item, :map, required: true)
 
   @doc """
-  A stat's last day as a sparkline (when the console has kept at least two values),
-  which opens its history chart.
+  A stat's last day as a sparkline (when the console has kept any history of it: a flat
+  line for a number that hasn't changed), which opens its history chart.
   """
   def history_spark(%{item: %{history: [_, _ | _]}} = assigns) do
     ~H"""

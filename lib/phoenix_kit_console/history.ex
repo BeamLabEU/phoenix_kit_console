@@ -186,10 +186,11 @@ defmodule PhoenixKitConsole.History do
       )
       |> repo().one()
 
+    # Every resolution: with a short `history_hourly_days` part of the window is daily
+    # rows already. Finer rows are folded to the chart's bucket, a coarser one is one point.
     points =
       from(h in HistoryPoint,
         where: h.site_uuid == ^site_uuid and h.item_key == ^item_key and h.bucket >= ^since,
-        where: h.resolution <= ^resolution,
         order_by: h.bucket,
         select: {h.bucket, h.resolution, h.last}
       )
@@ -217,9 +218,12 @@ defmodule PhoenixKitConsole.History do
   end
 
   @doc """
-  The last 24 hours of each of `keys` on `site_uuid`, for sparklines, in one query:
-  `%{key => [value]}`, oldest first, one value per hour (the latest), keys with fewer than
-  two values left out.
+  The last 24 hours of each of `keys` on `site_uuid`, for sparklines, in one pass:
+  `%{key => [value]}`, oldest first: the value in force when the day began (the latest
+  point before it, at any resolution), then one value per hour that has one (the latest).
+  A number that changes rarely is stored about once a day, so it often has a single value
+  here: that one is given twice, a flat line, so its history can still be opened. Keys
+  with no history at all are left out.
   """
   @spec recent(String.t(), [String.t()]) :: %{String.t() => [float()]}
   def recent(_site_uuid, []), do: %{}
@@ -227,17 +231,37 @@ defmodule PhoenixKitConsole.History do
   def recent(site_uuid, keys) do
     since = DateTime.utc_now() |> DateTime.add(-86_400) |> DateTime.truncate(:second)
 
-    from(h in HistoryPoint,
-      where: h.site_uuid == ^site_uuid and h.item_key in ^keys and h.bucket >= ^since,
-      where: h.resolution == @raw,
-      order_by: [h.item_key, h.bucket],
-      select: {h.item_key, h.bucket, h.resolution, h.last}
-    )
-    |> repo().all()
-    |> Enum.group_by(&elem(&1, 0), fn {_k, at, res, v} -> {at, res, v} end)
-    |> Map.new(fn {key, rows} -> {key, rows |> thin(@hour) |> Enum.map(&elem(&1, 1))} end)
-    |> Map.filter(fn {_key, values} -> length(values) >= 2 end)
+    before =
+      from(h in HistoryPoint,
+        where: h.site_uuid == ^site_uuid and h.item_key in ^keys and h.bucket < ^since,
+        distinct: h.item_key,
+        order_by: [h.item_key, desc: h.bucket],
+        select: {h.item_key, h.last}
+      )
+      |> repo().all()
+      |> Map.new()
+
+    day =
+      from(h in HistoryPoint,
+        where: h.site_uuid == ^site_uuid and h.item_key in ^keys and h.bucket >= ^since,
+        where: h.resolution == @raw,
+        order_by: [h.item_key, h.bucket],
+        select: {h.item_key, h.bucket, h.resolution, h.last}
+      )
+      |> repo().all()
+      |> Enum.group_by(&elem(&1, 0), fn {_k, at, res, v} -> {at, res, v} end)
+      |> Map.new(fn {key, rows} -> {key, rows |> thin(@hour) |> Enum.map(&elem(&1, 1))} end)
+
+    for key <- keys, values = spark(before[key], Map.get(day, key, [])), into: %{} do
+      {key, values}
+    end
   end
+
+  defp spark(nil, []), do: nil
+  defp spark(nil, [only]), do: [only, only]
+  defp spark(nil, values), do: values
+  defp spark(opening, []), do: [opening, opening]
+  defp spark(opening, values), do: [opening | values]
 
   # Finer points inside the window are folded to the chart's resolution: the latest value
   # of each coarser bucket.
