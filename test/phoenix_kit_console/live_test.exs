@@ -109,6 +109,30 @@ defmodule PhoenixKitConsole.LiveTest do
       assert_receive {:wake, _, _}
     end
 
+    test "a socket a check-in brought doesn't make the wake before it a success", ctx do
+      ago = fn s -> DateTime.utc_now() |> DateTime.add(-s) |> DateTime.truncate(:second) end
+      Live.want(site_row(ctx), ctx.site.user)
+
+      for fence <- 1..3 do
+        # The wake went unanswered; a check-in after it was told `go_live`, and the site
+        # connected, inside the time a socket would otherwise be put down to the wake.
+        repo().update_all(from(l in SiteLink, where: l.uuid == ^ctx.site.link_id),
+          set: [wake_sent_at: ago.(12), last_check_in_at: ago.(5)]
+        )
+
+        assert :ok = Live.connected(link(ctx), fence)
+        assert link(ctx).wake_ok_at == nil
+
+        # The viewer leaves and comes back: the next wake counts the last one as failed.
+        Live.closed(ctx.site.link_id, fence)
+        Live.want(site_row(ctx), ctx.site.user)
+        assert link(ctx).wake_failures == fence
+      end
+
+      assert Live.gave_up?(link(ctx))
+      assert Live.live_state(site_row(ctx)) == :unreachable
+    end
+
     test "a socket arriving after a wake marks wakes as working", ctx do
       Live.want(site_row(ctx), ctx.site.user)
       assert :ok = Live.connected(link(ctx), 1)

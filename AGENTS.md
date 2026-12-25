@@ -340,7 +340,7 @@ publish has succeeded.
   `phoenix_kit_console_org_services` until one exists.
 - **Key rotation.** `Identity` keeps one active key; retiring a row and adding one is
   not implemented. Trigger: the first rotation policy or compromise.
-- **Columns written and never read** (`fork_detected_at`, `last_ip`, `wake_ok_at`,
+- **Columns written and never read** (`fork_detected_at`, `last_ip`,
   `site_info` beyond the name) are groundwork for the fork
   and wake-up diagnostics no page shows yet. Don't drop them as dead code, and don't
   build on them without the page that justifies them.
