@@ -11,8 +11,8 @@ anything on a site.
 
 All pages are in the admin area, behind the `console` permission:
 
-- **Console** (`/admin/console`): a card per site with its state (online, live, needs
-  attention, not checking in, copy detected, back from a restore) and an "Add site"
+- **Console** (`/admin/console`): a card per site with its state (online, needs attention,
+  not checking in, copy detected, back from a restore) and an "Add site"
   card. Each site is also a subtab in the sidebar. Someone in several organisations sees
   the cards under each organisation's name, with a link to its Team page (a team
   organisation shows even before its first site). Unlinked sites (revoked, or forgotten
