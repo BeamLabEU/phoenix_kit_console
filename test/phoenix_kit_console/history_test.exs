@@ -143,23 +143,35 @@ defmodule PhoenixKitConsole.HistoryTest do
            )
   end
 
-  test "the value from before the window never draws over the first point inside it" do
-    site = linked_site().site_id
-    now = DateTime.utc_now() |> DateTime.truncate(:second)
-    since = DateTime.add(now, -7 * 86_400)
+  describe "the value from before the window" do
+    defp opening_series(now, into_window) do
+      site = linked_site().site_id
+      since = DateTime.add(now, -7 * 86_400)
 
-    # A raw point an hour before the window, and one 30 s into it: thinned to the hour,
-    # the second sits at or before the window's start.
-    History.record(site, [{"x", 1}], DateTime.add(since, -3_600))
-    History.record(site, [{"x", 9}], DateTime.add(since, 30))
+      History.record(site, [{"x", 1}], DateTime.add(since, -3_600))
+      History.record(site, [{"x", 9}], DateTime.add(since, into_window))
 
-    points = History.series(site, "x", "7d")
-    assert points == Enum.sort_by(points, &elem(&1, 0))
-    assert {_, 9.0} = List.last(points)
+      {History.series(site, "x", "7d", now), DateTime.to_unix(since), DateTime.to_unix(now)}
+    end
 
-    # Oldest first, as the chart reads it; the new value already starts the window, so
-    # the old one isn't drawn after it.
-    assert [{_, 9.0} | _] = points
+    test "never draws over a first point that, thinned to its hour, starts the window" do
+      # The window opens at 12:07; the point of 12:10 is drawn at 12:00, its hour.
+      {points, _since, now} = opening_series(~U[2026-12-08 12:07:00Z], 210)
+
+      # Oldest first, as the chart reads it: the old value isn't put after the new one.
+      assert points == [{DateTime.to_unix(~U[2026-12-01 12:00:00Z]), 9.0}, {now, 9.0}]
+    end
+
+    test "opens the window when the first point comes later" do
+      # The window opens at 12:57; the point of 13:02 is drawn at 13:00, inside it.
+      {points, since, now} = opening_series(~U[2026-12-08 12:57:00Z], 300)
+
+      assert points == [
+               {since, 1.0},
+               {DateTime.to_unix(~U[2026-12-01 13:00:00Z]), 9.0},
+               {now, 9.0}
+             ]
+    end
   end
 
   describe "through check-ins" do
@@ -177,6 +189,26 @@ defmodule PhoenixKitConsole.HistoryTest do
 
       {200, _} = check_in(s.link_id, s.keys, s.token, token(), extra: extra)
       assert History.keys(s.site_id) == ["core.users"]
+    end
+
+    test "a key the manifest starts to mark as personal data loses its history" do
+      s = linked_site()
+      n2 = token()
+      items = %{"a" => stat(1), "b" => stat(1)}
+
+      {200, _} =
+        check_in(s.link_id, s.keys, s.token, n2,
+          extra: Map.put(declared(["a", "b"]), "items", items)
+        )
+
+      assert Enum.sort(History.keys(s.site_id)) == ["a", "b"]
+
+      extra =
+        declared(["a", "b"], ["b"])
+        |> Map.merge(%{"manifest_hash" => "b is personal now", "items" => items})
+
+      {200, _} = check_in(s.link_id, s.keys, n2, token(), extra: extra)
+      assert History.keys(s.site_id) == ["a"]
     end
 
     test "withdrawing a key, a tombstone or unlinking deletes its history" do

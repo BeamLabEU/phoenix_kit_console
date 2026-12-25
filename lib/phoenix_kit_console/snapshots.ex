@@ -211,7 +211,9 @@ defmodule PhoenixKitConsole.Snapshots do
       from(s in Snapshot, where: s.site_uuid == ^link.site_uuid and s.item_key not in ^declared)
     )
 
-    History.delete_undeclared(link.site_uuid, declared)
+    # History is plain numbers, never personal data: a key the manifest now marks personal
+    # loses what was kept for it while it wasn't, like a key no longer declared.
+    History.delete_undeclared(link.site_uuid, declared -- personal_keys(entries))
 
     # A value kept as operational stays so only while the manifest says so: one withdrawn,
     # or now marked business, is hidden from a level that sees operations only at once, not

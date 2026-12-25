@@ -15,7 +15,8 @@ defmodule PhoenixKitConsole.History do
   All three are `config :phoenix_kit_console, …` days.
 
   **Bounded per site:** at most `history_max_keys` (50) keys have history; a key the
-  manifest no longer declares loses its history (`delete_undeclared/2`); unlinking and
+  manifest no longer declares, or now marks as personal data, loses its history
+  (`delete_undeclared/2`); unlinking and
   purging a site delete it (`delete_for_site/1`), as does retiring its organisation (the
   V8 trigger).
 
@@ -126,19 +127,25 @@ defmodule PhoenixKitConsole.History do
     max = Application.get_env(:phoenix_kit_console, :history_max_keys, 50)
     wanted = values |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
 
-    existing =
-      from(h in HistoryPoint,
-        where: h.site_uuid == ^site_uuid,
-        distinct: true,
-        select: h.item_key
-      )
-      |> repo().all()
-      |> MapSet.new()
-      |> MapSet.union(MapSet.new(recent))
+    # The usual check-in: every key has a point from the last day, so all have history
+    # already and the site's whole key list needn't be read.
+    if wanted -- recent == [] do
+      MapSet.new(wanted)
+    else
+      existing =
+        from(h in HistoryPoint,
+          where: h.site_uuid == ^site_uuid,
+          distinct: true,
+          select: h.item_key
+        )
+        |> repo().all()
+        |> MapSet.new()
+        |> MapSet.union(MapSet.new(recent))
 
-    room = max(max - MapSet.size(existing), 0)
-    new = wanted |> Enum.reject(&MapSet.member?(existing, &1)) |> Enum.take(room)
-    existing |> MapSet.intersection(MapSet.new(wanted)) |> MapSet.union(MapSet.new(new))
+      room = max(max - MapSet.size(existing), 0)
+      new = wanted |> Enum.reject(&MapSet.member?(existing, &1)) |> Enum.take(room)
+      existing |> MapSet.intersection(MapSet.new(wanted)) |> MapSet.union(MapSet.new(new))
+    end
   end
 
   defp merge_on_conflict do
@@ -162,10 +169,10 @@ defmodule PhoenixKitConsole.History do
   A constant value is stored about once a day, so a chart should draw steps; the last
   point is repeated at `now` when it is older, so the line reaches the present.
   """
-  @spec series(String.t(), String.t(), String.t()) :: [{integer(), float()}]
-  def series(site_uuid, item_key, period) do
+  @spec series(String.t(), String.t(), String.t(), DateTime.t() | nil) :: [{integer(), float()}]
+  def series(site_uuid, item_key, period, now \\ nil) do
     {span, resolution} = Map.get(@periods, period, @periods["24h"])
-    now = DateTime.utc_now() |> DateTime.truncate(:second)
+    now = (now || DateTime.utc_now()) |> DateTime.truncate(:second)
     since = DateTime.add(now, -span)
 
     # The value in force when the window opens: the latest point before it, at any
@@ -346,7 +353,10 @@ defmodule PhoenixKitConsole.History do
     result
   end
 
-  @doc "Deletes the history of `site_uuid`'s keys that `declared` no longer lists."
+  @doc """
+  Deletes the history of `site_uuid`'s keys that `declared` doesn't list: the keys its
+  manifest declares that may have history (not the ones it marks as personal data).
+  """
   @spec delete_undeclared(String.t(), [String.t()]) :: non_neg_integer()
   def delete_undeclared(site_uuid, declared) do
     {n, _} =
