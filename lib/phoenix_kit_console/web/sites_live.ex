@@ -24,15 +24,9 @@ defmodule PhoenixKitConsole.Web.SitesLive do
 
   # Opening the console takes up any invitation waiting for this account (once, on the
   # live connection).
-  # Never at the cost of the page: a failure is logged and the page opens.
   defp join(socket, user) do
-    if connected?(socket), do: PhoenixKitConsole.Orgs.join_invites(user)
+    Context.join_invites(socket, user)
     user
-  rescue
-    error ->
-      require Logger
-      Logger.warning("[Console] taking up invitations failed: #{inspect(error)}")
-      user
   end
 
   @impl true

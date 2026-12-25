@@ -25,13 +25,41 @@ defmodule PhoenixKitConsole.Web.Context do
   end
 
   @doc """
+  Takes up the invitations waiting for `user` (`Orgs.join_invites/1`), once the page is
+  live. Never at the cost of the page: a failure is logged and counts as none joined.
+  """
+  @spec join_invites(Phoenix.LiveView.Socket.t(), map() | nil) :: non_neg_integer()
+  def join_invites(socket, user),
+    do: if(Phoenix.LiveView.connected?(socket), do: safe_join(user), else: 0)
+
+  defp safe_join(user) do
+    Orgs.join_invites(user)
+  rescue
+    error ->
+      require Logger
+      Logger.warning("[Console] taking up invitations failed: #{inspect(error)}")
+      0
+  end
+
+  # A page opened directly (a site's address someone sent, a Team page) by a person whose
+  # invitation is still waiting: it is taken up as on the landing page, then looked up
+  # again. Also on the first, unconnected render: the redirect below would leave the page
+  # before a live connection ever came.
+  defp or_after_joining(nil, user, lookup) do
+    if safe_join(user) > 0, do: lookup.(), else: nil
+  end
+
+  defp or_after_joining(found, _user, _lookup), do: found
+
+  @doc """
   Finds `site_uuid` among the person's organisations: assigns `site`, `org` and `role`,
   or redirects to the console when access is missing, including on a later refresh.
   """
   def assign_site(socket, site_uuid) do
     user = socket.assigns[:user] || current_user(socket)
+    lookup = fn -> Sites.get_for_user(user, site_uuid) end
 
-    case Sites.get_for_user(user, site_uuid) do
+    case or_after_joining(lookup.(), user, lookup) do
       %{site: site, org: org, role: role} ->
         socket
         |> assign(user: user, site: site, org: org, role: role)
@@ -53,10 +81,11 @@ defmodule PhoenixKitConsole.Web.Context do
   def assign_org(socket, org_uuid) do
     user = socket.assigns[:user] || current_user(socket)
 
-    found =
+    lookup = fn ->
       user && Enum.find(Orgs.list_for_user(user), fn {org, _role} -> org.uuid == org_uuid end)
+    end
 
-    case found do
+    case or_after_joining(lookup.(), user, lookup) do
       {org, role} ->
         socket
         |> assign(user: user, site: nil, org: org, role: role)

@@ -51,6 +51,25 @@ defmodule PhoenixKitConsole.Web.OrgsAndGuidesTest do
                live(sign_in(conn, user_fixture()), "/admin/console/orgs/not-a-uuid/team")
     end
 
+    test "an invitation is taken up by opening the organisation's Team page directly",
+         %{conn: conn} do
+      owner = user_fixture()
+
+      invited =
+        user_fixture()
+        |> Ecto.Changeset.change(confirmed_at: DateTime.utc_now() |> DateTime.truncate(:second))
+        |> Repo.update!()
+
+      {:ok, org} = Orgs.create_team_org(owner, "Client X")
+      {:ok, _} = Orgs.invite(org, invited.email, "viewer", owner)
+
+      {:ok, _view, html} =
+        live(sign_in(conn, invited), "/admin/console/orgs/#{org.uuid}/team")
+
+      assert html =~ "Client X"
+      assert Orgs.role(org.uuid, invited.uuid) == "viewer"
+    end
+
     test "a member removed meanwhile is sent back on the next reload", %{conn: conn} do
       owner = user_fixture()
       member = user_fixture()

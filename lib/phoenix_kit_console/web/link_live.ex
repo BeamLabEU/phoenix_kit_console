@@ -3,7 +3,9 @@ defmodule PhoenixKitConsole.Web.LinkLive do
   The approval page a site's admin lands on (`/admin/console/link`, reached through
   `GET /console/link`): which site wants to link, with which key, and into which
   organisation. Only organisations where the person may approve links are offered
-  (`Authz` `:approve_link`), and the choice is checked again on submit.
+  (`Authz` `:approve_link`), and the choice is checked again on submit. The person's own
+  personal organisation comes first and is the one preselected; an organisation they don't
+  own says what they are in it, so a site never lands in someone else's by default.
 
   Approve sends the browser back to the site's callback with a single-use code; Deny sends it
   back with `error=denied`. A request whose parameters don't check out (a callback on
@@ -14,6 +16,7 @@ defmodule PhoenixKitConsole.Web.LinkLive do
 
   alias PhoenixKit.Utils.Routes
   alias PhoenixKitConsole.{Authz, Linking, Orgs}
+  alias PhoenixKitConsole.Web.{Context, TeamLive}
 
   @impl true
   def mount(params, _session, socket) do
@@ -25,7 +28,7 @@ defmodule PhoenixKitConsole.Web.LinkLive do
       |> assign(:page_section, gettext("Console"))
       |> assign(:page_section_path, Routes.path("/admin/console"))
       |> assign(:user, user)
-      |> assign(:new_org?, false)
+      |> assign(:picked, "new")
 
     socket =
       case user && request(params) do
@@ -33,8 +36,12 @@ defmodule PhoenixKitConsole.Web.LinkLive do
           assign(socket, request: nil, error: :not_signed_in, orgs: [])
 
         {:ok, request} ->
-          Orgs.ensure_personal_org(user)
-          assign(socket, request: request, error: nil, orgs: approvable_orgs(user))
+          own = Orgs.ensure_personal_org(user)
+          # Someone invited in order to link a site comes straight here from that site.
+          Context.join_invites(socket, user)
+          orgs = approvable_orgs(user, own)
+
+          assign(socket, request: request, error: nil, orgs: orgs, picked: first_pick(orgs))
 
         {:error, reason} ->
           assign(socket, request: nil, error: reason, orgs: [])
@@ -59,16 +66,35 @@ defmodule PhoenixKitConsole.Web.LinkLive do
 
   defp request(_params), do: {:error, :no_request}
 
-  defp approvable_orgs(user) do
-    user
-    |> Orgs.list_for_user()
-    |> Enum.filter(fn {_org, role} -> :approve_link in Authz.grants(role) end)
-    |> Enum.map(fn {org, _role} -> org end)
+  # `[{org, role}]`, the person's own personal organisation first: the list itself puts
+  # every personal organisation first by name, and one they were invited into can sort
+  # ahead of their own.
+  defp approvable_orgs(user, own) do
+    {mine, others} =
+      user
+      |> Orgs.list_for_user()
+      |> Enum.filter(fn {_org, role} -> :approve_link in Authz.grants(role) end)
+      |> Enum.split_with(fn {org, _role} -> org.uuid == own.uuid end)
+
+    mine ++ others
   end
 
+  defp first_pick([{org, _role} | _]), do: org.uuid
+  defp first_pick([]), do: "new"
+
+  defp org_options(orgs) do
+    Enum.map(orgs, fn {org, role} -> {org_label(org, role), org.uuid} end) ++
+      [{gettext("New organisation…"), "new"}]
+  end
+
+  defp org_label(org, "owner"), do: org.name
+
+  defp org_label(org, role),
+    do: gettext("%{org} (you are %{role})", org: org.name, role: TeamLive.role_label(role))
+
   @impl true
-  def handle_event("pick_org", %{"org_uuid" => org_uuid}, socket),
-    do: {:noreply, assign(socket, :new_org?, org_uuid == "new")}
+  def handle_event("pick_org", %{"org_uuid" => org_uuid}, socket) when is_binary(org_uuid),
+    do: {:noreply, assign(socket, :picked, org_uuid)}
 
   def handle_event(
         "approve",
@@ -206,16 +232,14 @@ defmodule PhoenixKitConsole.Web.LinkLive do
             phx-change="pick_org"
             class="flex flex-col gap-3"
           >
-            <label class="fieldset">
-              <span class="fieldset-legend mb-1">{gettext("Organisation")}</span>
-              <select name="org_uuid" class="select w-full">
-                <option :for={org <- @orgs} value={org.uuid}>{org.name}</option>
-                <option value="new" selected={@new_org? or @orgs == []}>
-                  {gettext("New organisation…")}
-                </option>
-              </select>
-            </label>
-            <label :if={@new_org? or @orgs == []} class="fieldset" id="link-new-org">
+            <.select
+              id="link-org"
+              name="org_uuid"
+              label={gettext("Organisation")}
+              value={@picked}
+              options={org_options(@orgs)}
+            />
+            <label :if={@picked == "new"} class="fieldset" id="link-new-org">
               <span class="fieldset-legend mb-1">{gettext("Name of the new organisation")}</span>
               <input type="text" name="new_org_name" class="input w-full" />
               <span class="text-xs text-base-content/60 mt-1">
