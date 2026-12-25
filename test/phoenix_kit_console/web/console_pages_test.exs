@@ -93,6 +93,7 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       # The console's own key, which the site shows as "Console key" to compare.
       assert view |> element("#console-key-fingerprint") |> render() =~
                PhoenixKitConsole.Identity.fingerprint()
+
       assert %{page_title: "Settings", page_crumbs: [%{label: "Shop"}]} = assigns(view)
     end
 

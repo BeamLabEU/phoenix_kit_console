@@ -125,7 +125,12 @@ defmodule PhoenixKitConsole.Web.LinkLiveTest do
     assert has_element?(view, ~s(label.select > select[name="org_uuid"]))
     assert has_element?(view, ~s(#link-org option[value="#{bobs.uuid}"][selected]), "Bob")
     refute has_element?(view, ~s(#link-org option[value="#{alices.uuid}"][selected]))
-    assert has_element?(view, ~s(#link-org option[value="#{alices.uuid}"]), "Alice (you are Operator)")
+
+    assert has_element?(
+             view,
+             ~s(#link-org option[value="#{alices.uuid}"]),
+             "Alice (you are Operator)"
+           )
 
     assert view |> element("#link-org option:first-child") |> render() =~ bobs.uuid
 
