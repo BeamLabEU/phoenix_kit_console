@@ -37,12 +37,27 @@ defmodule PhoenixKitConsole.Web.OrgLeaveDeleteTest do
 
     test "the upgrade to V9 credits an organisation made before it to its starter" do
       a = user_fixture()
+      b = user_fixture()
       {:ok, org} = Orgs.create_team_org(a, "Before V9")
-      Repo.update_all(from(o in Org, where: o.uuid == ^org.uuid), set: [created_by_uuid: nil])
+      # A second owner, whom the starter invited: never the one credited.
+      {:ok, _} = Orgs.add_member(org, b.email, "owner", a)
+
+      # One whose starter has left: nobody to credit, so it stays uncounted.
+      {:ok, left} = Orgs.create_team_org(a, "Handed over before V9")
+      {:ok, _} = Orgs.add_member(left, b.email, "owner", a)
+      :ok = Orgs.leave(left, a)
+
+      personal = Orgs.ensure_personal_org(a)
+
+      Repo.update_all(from(o in Org, where: o.uuid in ^[org.uuid, left.uuid, personal.uuid]),
+        set: [created_by_uuid: nil]
+      )
 
       for sql <- PhoenixKitConsole.Migrations.up_v9_statements("public"), do: Repo.query!(sql)
 
       assert Repo.get(Org, org.uuid).created_by_uuid == a.uuid
+      assert Repo.get(Org, left.uuid).created_by_uuid == nil
+      assert Repo.get(Org, personal.uuid).created_by_uuid == nil
     end
 
     test "a deleted organisation still counts" do
@@ -108,6 +123,21 @@ defmodule PhoenixKitConsole.Web.OrgLeaveDeleteTest do
 
       assert {:error, :has_sites} = Orgs.delete_org(org, owner)
       assert Orgs.get_org(org.uuid)
+    end
+
+    test "sites that were unlinked don't keep it" do
+      owner = user_fixture()
+      {:ok, org} = Orgs.create_team_org(owner, "Client")
+
+      Repo.insert!(%Site{
+        org_uuid: org.uuid,
+        name: "Shop",
+        url: "https://shop.example",
+        status: "unlinked"
+      })
+
+      assert :ok = Orgs.delete_org(org, owner)
+      assert Orgs.get_org(org.uuid) == nil
     end
 
     test "not within an hour of an approval into it, which the approval limit counts" do

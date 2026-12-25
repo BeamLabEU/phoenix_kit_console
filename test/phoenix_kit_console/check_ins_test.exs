@@ -369,6 +369,7 @@ defmodule PhoenixKitConsole.CheckInsTest do
     alias PhoenixKit.Users.RateLimiter.Backend
 
     test "a link checks in at most check_ins_per_minute times; more is a 429 with a delay" do
+      steady_minute()
       s = linked_site()
       # linked_site/0 has already checked in once.
       Application.put_env(:phoenix_kit_console, :check_ins_per_minute, 3)
@@ -386,6 +387,7 @@ defmodule PhoenixKitConsole.CheckInsTest do
     end
 
     test "an address whose requests keep failing is stopped before the next is read" do
+      steady_minute()
       s = linked_site()
       Application.put_env(:phoenix_kit_console, :failed_requests_per_minute, 3)
       Backend.set("console_api_fail:127.0.0.1", 60_000, 0)
@@ -402,6 +404,28 @@ defmodule PhoenixKitConsole.CheckInsTest do
 
       # Even a valid check-in from that address waits now.
       assert {429, %{"reason" => "rate_limited"}} = check_in(s.link_id, s.keys, s.token, token())
+    end
+
+    test "a body over the limit is refused unread" do
+      s = linked_site()
+      body = String.duplicate("a", PhoenixKitConsole.Limits.body() + 1)
+
+      assert {413, %{"reason" => "too_large"}} =
+               signed_post("/console/api/v1/check-in", "check_in", body, s.keys,
+                 link_id: s.link_id
+               )
+
+      # Nothing of it was read: the chain stands where it was.
+      assert {200, %{"ack" => true}} = check_in(s.link_id, s.keys, s.token, token())
+    end
+
+    test "a code is exchanged at most ten times a minute" do
+      steady_minute()
+      keys = key_pair()
+      {code, request, _org} = approved_code(user_fixture(), keys)
+
+      for _ <- 1..10, do: assert({200, _} = exchange(code, keys, request))
+      assert {429, %{"reason" => "rate_limited"}} = exchange(code, keys, request)
     end
 
     test "a revoked link's key unlinks nothing" do

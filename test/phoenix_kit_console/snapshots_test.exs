@@ -348,10 +348,42 @@ defmodule PhoenixKitConsole.SnapshotsTest do
     n2 = token()
     {200, _} = check_in(s.link_id, s.keys, s.token, n2, with_manifest(%{"core.users" => stat(5)}))
 
+    # Against the manifest the console holds, which still declares the key: only the
+    # tombstone can delete it (a manifest without the key would, as undeclared).
     {200, _} =
-      check_in(s.link_id, s.keys, n2, token(), items(%{"core.users" => %{"tombstone" => true}}))
+      check_in(s.link_id, s.keys, n2, token(),
+        extra: %{"manifest_hash" => "mh1", "items" => %{"core.users" => %{"tombstone" => true}}}
+      )
 
     assert Snapshots.for_site(s.site_id) == []
+    assert "core.users" in Enum.map(Repo.get!(SiteLink, s.link_id).manifest, & &1["key"])
+  end
+
+  test "a tombstone deletes the item even when the manifest is refused" do
+    s = linked_site()
+    n2 = token()
+
+    {200, _} =
+      check_in(
+        s.link_id,
+        s.keys,
+        s.token,
+        n2,
+        with_manifest(%{"core.users" => stat(5), "core.failed_jobs" => stat(0)})
+      )
+
+    assert {200, %{"refused" => %{"manifest" => "needed"}, "deferred" => ["core.failed_jobs"]}} =
+             check_in(s.link_id, s.keys, n2, token(),
+               extra: %{
+                 "manifest_hash" => "not the one stored",
+                 "items" => %{
+                   "core.users" => %{"tombstone" => true},
+                   "core.failed_jobs" => stat(1)
+                 }
+               }
+             )
+
+    assert [%Snapshot{item_key: "core.failed_jobs"}] = Snapshots.for_site(s.site_id)
   end
 
   test "a personal-data item is stored encrypted and reads back" do
