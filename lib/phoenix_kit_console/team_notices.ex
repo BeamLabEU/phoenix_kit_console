@@ -171,12 +171,22 @@ defmodule PhoenixKitConsole.TeamNotices do
       |> Enum.map(&Sites.display_name/1)
 
     case names do
-      [] -> gettext("a console organisation")
+      [] -> org_name(org)
       [a] -> a
       [a, b] -> gettext("%{a} and %{b}", a: a, b: b)
       [a, b | rest] -> gettext("%{a}, %{b} and %{count} more", a: a, b: b, count: length(rest))
     end
   end
+
+  # A team organisation without sites yet (what New organisation makes) goes by its name.
+  defp org_name(%{type: "team", name: name}) when is_binary(name) do
+    case String.trim(name) do
+      "" -> gettext("a console organisation")
+      name -> name
+    end
+  end
+
+  defp org_name(_org), do: gettext("a console organisation")
 
   defp level("owner"), do: gettext("Owner")
   defp level("operator"), do: gettext("Operator")

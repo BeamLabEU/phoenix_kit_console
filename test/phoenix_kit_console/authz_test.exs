@@ -215,6 +215,26 @@ defmodule PhoenixKitConsole.AuthzTest do
     end
   end
 
+  test "a notice about a team organisation without sites names the organisation" do
+    import Ecto.Query
+
+    owner = user_fixture()
+    person = user_fixture()
+    {:ok, org} = Orgs.create_team_org(owner, "Client X")
+    {:ok, _} = Orgs.invite(org, person.email, "viewer", owner)
+
+    text =
+      PhoenixKit.RepoHelper.repo().one(
+        from(e in PhoenixKit.Activity.Entry,
+          where: e.target_uuid == ^person.uuid and e.action == "console.team_invited",
+          select: e.metadata["notification_text"]
+        )
+      )
+
+    assert text =~ "the team of Client X"
+    refute text =~ "a console organisation"
+  end
+
   defp confirm(user) do
     user
     |> Ecto.Changeset.change(confirmed_at: DateTime.utc_now() |> DateTime.truncate(:second))
