@@ -179,23 +179,23 @@ defmodule PhoenixKitConsole.Web.TeamLive do
   end
 
   def handle_event("remove_member", %{"membership" => uuid}, socket) do
-    result(
-      socket,
-      Orgs.remove_member(socket.assigns.org, uuid, socket.assigns.user),
-      gettext("Removed from the team.")
-    )
+    # An owner removing their own row has left: the page they are on is no longer theirs.
+    own? =
+      Enum.any?(
+        socket.assigns.members,
+        &(&1.membership.uuid == uuid and &1.membership.user_uuid == socket.assigns.user.uuid)
+      )
+
+    case Orgs.remove_member(socket.assigns.org, uuid, socket.assigns.user) do
+      :ok when own? -> left(socket)
+      other -> result(socket, other, gettext("Removed from the team."))
+    end
   end
 
   def handle_event("leave_org", _params, socket) do
     case Orgs.leave(socket.assigns.org, socket.assigns.user) do
-      :ok ->
-        {:noreply,
-         socket
-         |> put_flash(:info, gettext("You left %{org}.", org: socket.assigns.org.name))
-         |> push_navigate(to: Context.sites_path())}
-
-      error ->
-        result(socket, error, nil)
+      :ok -> left(socket)
+      error -> result(socket, error, nil)
     end
   end
 
@@ -213,6 +213,13 @@ defmodule PhoenixKitConsole.Web.TeamLive do
   end
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp left(socket) do
+    {:noreply,
+     socket
+     |> put_flash(:info, gettext("You left %{org}.", org: socket.assigns.org.name))
+     |> push_navigate(to: Context.sites_path())}
+  end
 
   # The picked account (only for someone allowed to search), else the typed email.
   defp added_email(%{"user" => uuid}, %{assigns: %{can_search: true}})
@@ -350,7 +357,8 @@ defmodule PhoenixKitConsole.Web.TeamLive do
         owners: Enum.count(assigns.members, &(&1.membership.role == "owner"))
       )
 
-    # The last owner can't leave (they delete it, or make someone else owner first).
+    # The last owner can't leave (they delete it, or make someone else owner first), which
+    # covers the owner of a personal organisation; someone invited into one can.
     assigns =
       assign(assigns,
         sole_owner:
@@ -588,7 +596,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
         </.form_section>
 
         <div
-          :if={@org.type == "team" and (not @sole_owner or (@can_manage and @site_count == 0))}
+          :if={not @sole_owner or (@org.type == "team" and @can_manage and @site_count == 0)}
           class="flex flex-wrap justify-end gap-2"
           id="team-org-actions"
         >
@@ -610,7 +618,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
             )}
           </button>
           <button
-            :if={@can_manage and @site_count == 0}
+            :if={@org.type == "team" and @can_manage and @site_count == 0}
             type="button"
             id="delete-org"
             phx-click="delete_org"

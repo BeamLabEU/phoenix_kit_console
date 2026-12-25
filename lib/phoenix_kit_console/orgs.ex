@@ -583,16 +583,16 @@ defmodule PhoenixKitConsole.Orgs do
   end
 
   @doc """
-  `user` leaves the team organisation `org`: their own membership goes. Anyone may leave
-  but its last owner (`{:error, :last_owner}`: make someone else owner, or delete it).
-  A personal organisation can't be left (`{:error, :personal_org}`).
+  `user` leaves the organisation `org`: their own membership goes. Anyone may leave a team
+  organisation but its last owner (`{:error, :last_owner}`: make someone else owner, or
+  delete it). The owner of a personal organisation can't leave it
+  (`{:error, :personal_org}`); a person invited into someone else's can.
   """
   @spec leave(Org.t(), %{uuid: String.t()}) :: :ok | {:error, term()}
-  def leave(%Org{type: "personal"}, _user), do: {:error, :personal_org}
-
   def leave(%Org{} = org, %{uuid: user_uuid}) do
     locked(org, fn ->
       case repo().get_by(Membership, org_uuid: org.uuid, user_uuid: user_uuid) do
+        %Membership{role: "owner"} when org.type == "personal" -> {:error, :personal_org}
         %Membership{} = m -> drop(org, m)
         nil -> {:error, :not_found}
       end

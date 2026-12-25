@@ -85,6 +85,17 @@ defmodule PhoenixKitConsole.Web.OrgLeaveDeleteTest do
       assert {:error, :last_owner} = Orgs.leave(org, owner)
       assert {:error, :personal_org} = Orgs.leave(Orgs.ensure_personal_org(owner), owner)
     end
+
+    test "someone invited into another person's personal organisation can leave it" do
+      owner = user_fixture()
+      guest = user_fixture()
+      personal = Orgs.ensure_personal_org(owner)
+      {:ok, _} = Orgs.add_member(personal, guest.email, "viewer", owner)
+
+      assert :ok = Orgs.leave(personal, guest)
+      assert Orgs.role(personal.uuid, guest.uuid) == nil
+      assert Orgs.role(personal.uuid, owner.uuid) == "owner"
+    end
   end
 
   describe "delete_org/2" do
@@ -171,6 +182,41 @@ defmodule PhoenixKitConsole.Web.OrgLeaveDeleteTest do
       view |> element("#leave-org") |> render_click()
       assert_redirect(view, "/admin/console")
       assert Orgs.role(org.uuid, member.uuid) == nil
+    end
+
+    test "a guest of a personal organisation can leave it; its owner can't", %{conn: conn} do
+      owner = user_fixture()
+      guest = user_fixture()
+      personal = Orgs.ensure_personal_org(owner)
+      {:ok, _} = Orgs.add_member(personal, guest.email, "operator", owner)
+
+      {:ok, view, _html} = live(sign_in(conn, owner), team_path(personal))
+      refute has_element?(view, "#leave-org")
+      refute has_element?(view, "#delete-org")
+
+      {:ok, view, _html} = live(sign_in(conn, guest), team_path(personal))
+      refute has_element?(view, "#delete-org")
+
+      view |> element("#leave-org") |> render_click()
+      assert_redirect(view, "/admin/console")
+      assert Orgs.role(personal.uuid, guest.uuid) == nil
+    end
+
+    test "an owner removing their own row leaves, without an error", %{conn: conn} do
+      a = user_fixture()
+      b = user_fixture()
+      {:ok, org} = Orgs.create_team_org(a, "Client")
+      {:ok, _} = Orgs.add_member(org, b.email, "owner", a)
+      own = Repo.get_by!(Membership, org_uuid: org.uuid, user_uuid: a.uuid)
+
+      {:ok, view, _html} = live(sign_in(conn, a), team_path(org))
+      render_click(view, "remove_member", %{"membership" => own.uuid})
+
+      {path, flash} = assert_redirect(view)
+      assert path == "/admin/console"
+      assert flash["info"] =~ "You left Client"
+      refute flash["error"]
+      assert Orgs.role(org.uuid, a.uuid) == nil
     end
 
     test "the sole owner deletes an empty organisation from it; they can't leave it",

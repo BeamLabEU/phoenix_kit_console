@@ -9,7 +9,8 @@ on the arguments.
 
 - **Leave** (`Orgs.leave/2`, the Team page's "Leave the organisation"): anyone removes
   their own membership, except the last owner (`:last_owner`: make someone else owner, or
-  delete it). A personal organisation can't be left.
+  delete it). The owner of a personal organisation can't leave it; someone invited into
+  another person's personal organisation can.
 - **Delete** (`Orgs.delete_org/2`, "Delete the organisation", owners only): only an empty
   one, with no site that is not `unlinked` (`:has_sites`, the same test as
   `Sites.count_linked/1`) and no link approved into it in the last hour
