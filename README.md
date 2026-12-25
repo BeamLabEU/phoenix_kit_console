@@ -50,7 +50,8 @@ On a public console, give the role new accounts get the `console` permission.
 
 Anyone but a team organisation's last owner can leave it from its Team page. An owner
 can delete one there once it has no linked site left (revoke them first) and no link was
-approved into it in the last hour; a personal organisation can be neither left nor deleted.
+approved into it in the last hour. A personal organisation can't be deleted, and its owner
+can't leave it; someone invited into another person's can.
 
 Before deleting a team owner's account, make sure another owner can take over.
 When account deletion removes the last owner, the console retires the organisation,
