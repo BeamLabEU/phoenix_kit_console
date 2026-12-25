@@ -90,6 +90,9 @@ defmodule PhoenixKitConsole.AuthzTest do
                Orgs.invite(org, String.upcase(operator.email), "viewer", owner)
 
       assert {:error, :invalid_email} = Orgs.invite(org, "not an email", "viewer", owner)
+      # A NUL would make PostgreSQL raise inside the organisation's lock.
+      assert {:error, :invalid_email} = Orgs.invite(org, "a\0@b.co", "viewer", owner)
+      assert {:error, :invalid_email} = Orgs.invite(org, "a@b\u0001.co", "viewer", owner)
       assert {:ok, _} = Orgs.invite(org, "a@example.com", "viewer", owner)
       assert {:error, :already_invited} = Orgs.invite(org, "A@example.com", "viewer", owner)
       assert {:error, _} = Orgs.invite(org, "b@example.com", "admin", owner)

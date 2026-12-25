@@ -310,7 +310,13 @@ defmodule PhoenixKitConsole.Orgs do
   def invite(%Org{} = org, email, role, actor) do
     email = Invite.normalize(email)
 
-    case locked(org, fn -> insert_invite(org, email, role, actor) end) do
+    # Checked before any query sees it: the first one compares it with the members' emails.
+    result =
+      if Invite.valid_email?(email),
+        do: locked(org, fn -> insert_invite(org, email, role, actor) end),
+        else: {:error, :invalid_email}
+
+    case result do
       {:ok, invite} ->
         Events.broadcast(:members_changed, %{org_uuid: org.uuid})
         notify_invited(org, email, invite, actor)

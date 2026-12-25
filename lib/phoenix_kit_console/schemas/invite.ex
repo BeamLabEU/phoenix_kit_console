@@ -39,6 +39,18 @@ defmodule PhoenixKitConsole.Schemas.Invite do
 
   def normalize(_), do: ""
 
+  @email_format ~r/^[^\s@[:cntrl:]]+@[^\s@[:cntrl:]]+\.[^\s@[:cntrl:]]+$/u
+
+  @doc """
+  Whether a normalized email is one an invitation takes: the shape of an address, with no
+  control character (PostgreSQL refuses a NUL in text, so it must never reach a query).
+  """
+  @spec valid_email?(term()) :: boolean()
+  def valid_email?(email) when is_binary(email),
+    do: String.valid?(email) and String.length(email) <= 255 and email =~ @email_format
+
+  def valid_email?(_), do: false
+
   @doc false
   def changeset(invite, attrs) do
     invite
@@ -46,7 +58,7 @@ defmodule PhoenixKitConsole.Schemas.Invite do
     |> update_change(:email, &normalize/1)
     |> validate_required([:org_uuid, :email, :role])
     |> validate_length(:email, max: 255, count: :codepoints)
-    |> validate_format(:email, ~r/^[^\s@]+@[^\s@]+\.[^\s@]+$/)
+    |> validate_format(:email, @email_format)
     |> validate_inclusion(:role, Membership.roles())
     |> unique_constraint([:org_uuid, :email],
       name: :phoenix_kit_console_invites_org_email_index
