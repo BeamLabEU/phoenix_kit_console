@@ -50,5 +50,6 @@ config :logger, level: :warning
 
 # The suite checks in many times a minute on one link; the limit has its own test.
 config :phoenix_kit_console, check_ins_per_minute: 10_000
-# Every test request comes from one address; the failure limit has its own test.
+# Every test request comes from one address; the address limits have their own tests.
 config :phoenix_kit_console, failed_requests_per_minute: 100_000
+config :phoenix_kit_console, requests_per_minute: 100_000

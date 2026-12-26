@@ -35,6 +35,19 @@ defmodule PhoenixKitConsole.Limits do
   @spec manifest() :: pos_integer()
   def manifest, do: @manifest
 
+  @doc """
+  An operator's setting `config :phoenix_kit_console, key: n`, when it is a positive
+  integer; anything else (missing, zero, negative, not a number) is `default`, so a typo
+  can't switch a limit off or refuse everything.
+  """
+  @spec config(atom(), pos_integer()) :: pos_integer()
+  def config(key, default) when is_atom(key) and is_integer(default) and default > 0 do
+    case Application.get_env(:phoenix_kit_console, key, default) do
+      n when is_integer(n) and n > 0 -> n
+      _ -> default
+    end
+  end
+
   @doc "The limits as a site reads them."
   @spec to_map() :: %{String.t() => pos_integer()}
   def to_map,

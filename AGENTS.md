@@ -130,11 +130,11 @@ Strings: after adding or changing one,
 - **Only declared keys are stored.** A value whose key the stored manifest doesn't list
   is deferred, and a manifest drops the snapshots and history of keys it no longer lists.
 - **Rate limits** (core's `RateLimiter.Backend`): per address 600 protocol requests a
-  minute, and 60 *failed* ones (`failed_requests_per_minute`), after which even good
+  minute (`requests_per_minute`), and 60 *failed* ones (`failed_requests_per_minute`), after which even good
   requests from it wait; per link 6 check-ins a minute (`check_ins_per_minute`, counted
   after the signature verifies); the live route 120 upgrades a minute per address and 20
-  per link. The test config raises the first two because every test request comes from
-  one address.
+  per link. The test config raises the per-link check-in limit and both per-address ones,
+  because every test request comes from one address.
 
 ### Landmines
 

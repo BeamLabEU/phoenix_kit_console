@@ -413,6 +413,41 @@ defmodule PhoenixKitConsole.CheckInsTest do
       assert {429, %{"reason" => "rate_limited"}} = check_in(s.link_id, s.keys, s.token, token())
     end
 
+    test "an address is stopped after requests_per_minute requests, good ones included" do
+      steady_minute()
+      s = linked_site()
+      Application.put_env(:phoenix_kit_console, :requests_per_minute, 2)
+      Backend.set("console_api:127.0.0.1", 60_000, 0)
+
+      on_exit(fn ->
+        Application.put_env(:phoenix_kit_console, :requests_per_minute, 100_000)
+        Backend.set("console_api:127.0.0.1", 60_000, 0)
+      end)
+
+      n2 = token()
+      n3 = token()
+      assert {200, %{"ack" => true}} = check_in(s.link_id, s.keys, s.token, n2)
+      assert {200, %{"ack" => true}} = check_in(s.link_id, s.keys, n2, n3)
+      assert {429, %{"reason" => "rate_limited"}} = check_in(s.link_id, s.keys, n3, token())
+    end
+
+    test "a requests_per_minute that isn't a positive integer is the default, never a block" do
+      steady_minute()
+      s = linked_site()
+      Backend.set("console_api:127.0.0.1", 60_000, 0)
+
+      on_exit(fn ->
+        Application.put_env(:phoenix_kit_console, :requests_per_minute, 100_000)
+        Backend.set("console_api:127.0.0.1", 60_000, 0)
+      end)
+
+      n2 = token()
+      Application.put_env(:phoenix_kit_console, :requests_per_minute, 0)
+      assert {200, %{"ack" => true}} = check_in(s.link_id, s.keys, s.token, n2)
+      Application.put_env(:phoenix_kit_console, :requests_per_minute, "600")
+      assert {200, %{"ack" => true}} = check_in(s.link_id, s.keys, n2, token())
+    end
+
     test "a body over the limit is refused unread" do
       s = linked_site()
       body = String.duplicate("a", PhoenixKitConsole.Limits.body() + 1)

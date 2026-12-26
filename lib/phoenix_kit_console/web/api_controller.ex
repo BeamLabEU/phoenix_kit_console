@@ -51,8 +51,9 @@ defmodule PhoenixKitConsole.Web.ApiController do
 
   def unlink(conn, _params), do: with_body(conn, &CheckIns.unlink(conn, &1))
 
-  # Before anything is read: at most 600 requests a minute from one address. Generous (a
-  # server hosting many sites checks in once a minute for each); a flood stops here. An
+  # Before anything is read: at most 600 requests a minute from one address
+  # (`config :phoenix_kit_console, requests_per_minute:`). Generous (a server hosting many
+  # sites checks in once a minute for each); a flood stops here. An
   # address whose requests keep failing (bad signatures, unknown links, replays: at most
   # 60 a minute, `config :phoenix_kit_console, failed_requests_per_minute:`) is stopped
   # much sooner, which bounds the signature checks a stranger can make the console do
@@ -61,9 +62,14 @@ defmodule PhoenixKitConsole.Web.ApiController do
     ip = client_ip(conn) || "unknown"
 
     cond do
-      failures(ip) >= failures_per_minute() -> rate_limited(conn)
-      match?({:deny, _}, Backend.hit("console_api:#{ip}", 60_000, 600)) -> rate_limited(conn)
-      true -> read_and_run(conn, ip, fun)
+      failures(ip) >= failures_per_minute() ->
+        rate_limited(conn)
+
+      match?({:deny, _}, Backend.hit("console_api:#{ip}", 60_000, requests_per_minute())) ->
+        rate_limited(conn)
+
+      true ->
+        read_and_run(conn, ip, fun)
     end
   end
 
@@ -75,6 +81,8 @@ defmodule PhoenixKitConsole.Web.ApiController do
 
   @doc false
   def failures_exceeded?(ip), do: failures(ip || "unknown") >= failures_per_minute()
+
+  defp requests_per_minute, do: PhoenixKitConsole.Limits.config(:requests_per_minute, 600)
 
   defp failures_per_minute,
     do: Application.get_env(:phoenix_kit_console, :failed_requests_per_minute, 60)
