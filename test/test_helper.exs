@@ -73,6 +73,18 @@ repo_available =
       )
 
       Ecto.Adapters.SQL.Sandbox.mode(PhoenixKitConsole.Test.Repo, :manual)
+
+      # Alert notices are Oban jobs inserted in the check-in's transaction; `:manual`
+      # keeps them in the table for the tests to find and run (`Oban.Testing`).
+      {:ok, _} =
+        Oban.start_link(
+          name: Oban,
+          repo: PhoenixKitConsole.Test.Repo,
+          testing: :manual,
+          queues: [],
+          plugins: []
+        )
+
       true
     rescue
       e ->

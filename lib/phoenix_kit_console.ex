@@ -104,6 +104,40 @@ defmodule PhoenixKitConsole do
     ]
   end
 
+  @doc """
+  The notification type people set their channels for: **Console → Site alerts**
+  (`console.alerts`), every notice `PhoenixKitConsole.Alerts` sends. In-app by default;
+  email, Telegram or push once a person turns the channel on for it (core's routing is
+  fail-closed). Shown to people holding `console`; a notice delivered after its reader
+  stopped receiving the organisation's alerts goes out with its line only (`visible`).
+  """
+  @impl PhoenixKit.Module
+  def notification_types do
+    [
+      %{
+        key: "console",
+        label: "Console",
+        description: "The sites you follow in PhoenixKit Console",
+        actions: [],
+        default: true,
+        preference_permission: module_key(),
+        gettext_backend: PhoenixKitConsole.Gettext,
+        visible: {PhoenixKitConsole.AlertNotifyWorker, :visible?},
+        sub_types: [
+          %{
+            key: "alerts",
+            label: "Site alerts",
+            description:
+              "A site's item needs attention or is back to normal, or a site stopped checking in",
+            example: "Shelly sign-in on nordswitch.eu needs attention.",
+            actions: PhoenixKitConsole.AlertNotifyWorker.actions(),
+            default: true
+          }
+        ]
+      }
+    ]
+  end
+
   @impl PhoenixKit.Module
   def oban_crons, do: [{"*/5 * * * *", PhoenixKitConsole.PruneWorker}]
 
@@ -284,7 +318,15 @@ defmodule PhoenixKitConsole do
       dgettext_noop("default", "Team"),
       dgettext_noop("default", "Settings"),
       dgettext_noop("default", "Shared"),
-      dgettext_noop("default", "New organisation")
+      dgettext_noop("default", "New organisation"),
+      # notification_types/0
+      dgettext_noop("default", "The sites you follow in PhoenixKit Console"),
+      dgettext_noop("default", "Site alerts"),
+      dgettext_noop(
+        "default",
+        "A site's item needs attention or is back to normal, or a site stopped checking in"
+      ),
+      dgettext_noop("default", "Shelly sign-in on nordswitch.eu needs attention.")
     ]
   end
 
@@ -373,5 +415,6 @@ defmodule PhoenixKitConsole do
   defp slug(source), do: String.replace(source, ~r/[^a-z0-9_]/, "")
 
   defp source_icon("web_analytics"), do: "hero-chart-bar"
+  defp source_icon("app"), do: "hero-squares-plus"
   defp source_icon(_source), do: "hero-puzzle-piece"
 end

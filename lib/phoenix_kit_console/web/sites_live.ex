@@ -54,15 +54,23 @@ defmodule PhoenixKitConsole.Web.SitesLive do
     orgs = Orgs.list_for_user(user)
     socket = subscribe(socket, orgs)
 
+    listed = Sites.list_for_user(user)
+    uuids = Enum.map(listed, & &1.site.uuid)
+    # Confirmed alerts only (a red snapshot alone is the attention dot), and none of a site
+    # the person muted.
+    firing = PhoenixKitConsole.Alerts.firing_counts(uuids)
+    muted = PhoenixKitConsole.Alerts.muted_sites(user.uuid, uuids)
+
     cards =
-      Enum.map(Sites.list_for_user(user), fn %{site: site, org: org, role: role} ->
+      Enum.map(listed, fn %{site: site, org: org, role: role} ->
         business = Context.can?(%{role: role}, :view_business)
 
         %{
           site: site,
           org: org,
           state: Sites.state(site),
-          attention: List.wrap(Items.attention(site, business: business))
+          attention: List.wrap(Items.attention(site, business: business)),
+          alerts: if(MapSet.member?(muted, site.uuid), do: 0, else: Map.get(firing, site.uuid, 0))
         }
       end)
 
@@ -239,6 +247,15 @@ defmodule PhoenixKitConsole.Web.SitesLive do
           <p class="text-xs font-mono text-base-content/50 truncate" title={@card.site.url}>
             {@card.site.url}
           </p>
+          <.link
+            :if={@card.alerts > 0}
+            navigate={Context.site_path(@card.site)}
+            class="badge badge-error badge-sm gap-1"
+            id={"site-alerts-#{@card.site.uuid}"}
+          >
+            <.icon name="hero-bell-alert" class="w-3 h-3" />
+            {ngettext("%{count} alert", "%{count} alerts", @card.alerts)}
+          </.link>
           <p class="hidden sm:block text-xs text-base-content/60 truncate [&_time]:pointer-events-none">
             <%= if @card.site.last_seen_at do %>
               {gettext("Checked in")} <.ago datetime={@card.site.last_seen_at} now={@now} zone={@zone} />

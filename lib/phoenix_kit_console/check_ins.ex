@@ -147,7 +147,9 @@ defmodule PhoenixKitConsole.CheckIns do
 
     case result do
       {:ok, {verdict, link}} when verdict in [:activate, :rotate, :retry, :adopt] ->
-        {link, outcome} = store_payload(link, body)
+        # A resent check-in (its reply was lost) stores its values again, but is no new
+        # reading for an alert.
+        {link, outcome} = store_payload(link, body, alerts: verdict != :retry)
         announce(verdict, link)
         answer(verdict, link, outcome)
 
@@ -162,14 +164,15 @@ defmodule PhoenixKitConsole.CheckIns do
 
   # The second step: what the site shares, under the link's lock again, and only while the
   # link is still active at the head the first step wrote. Never raises.
-  defp store_payload(link, body) do
+  defp store_payload(link, body, opts) do
     head = link.head_hash
 
     result =
       repo().transaction(fn ->
         case lock_link(link.uuid) do
           %SiteLink{status: "active", head_hash: ^head} = locked ->
-            {locked, outcome} = Snapshots.store(locked, body)
+            {locked, outcome} = Snapshots.store(locked, body, opts)
+            PhoenixKitConsole.Alerts.safely(fn -> PhoenixKitConsole.Alerts.checked_in(locked) end)
             {note(locked, outcome), outcome}
 
           _ ->
@@ -516,7 +519,8 @@ defmodule PhoenixKitConsole.CheckIns do
        "status" => "ok",
        "ack" => true,
        "next_delay" => default_delay(),
-       "capabilities" => %{"items" => 1},
+       # `alerts`: this console tells people when a `notify` item needs attention.
+       "capabilities" => %{"items" => 1, "alerts" => 1},
        "directives" => %{},
        "services" => %{},
        "limits" => Limits.to_map()

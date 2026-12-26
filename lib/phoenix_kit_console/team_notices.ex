@@ -289,7 +289,9 @@ defmodule PhoenixKitConsole.TeamNotices do
       :ok
   end
 
-  defp in_recipient_locale(recipient_uuid, fun) do
+  @doc false
+  # Runs `fun` in the recipient's language (their saved preference, else the site's).
+  def in_recipient_locale(recipient_uuid, fun) do
     case recipient_locale(recipient_uuid) do
       nil ->
         fun.()

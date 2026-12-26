@@ -23,6 +23,11 @@ defmodule PhoenixKitConsole.Web.ItemCards do
     doc: "a heading per source (false on a source's own tab)"
   )
 
+  attr(:stale, :boolean,
+    default: false,
+    doc: "the site stopped checking in: cards are dimmed and say when they were collected"
+  )
+
   def item_cards(assigns) do
     ~H"""
     <div id="console-items" class="flex flex-col gap-3">
@@ -41,7 +46,7 @@ defmodule PhoenixKitConsole.Web.ItemCards do
           {PhoenixKitConsole.Items.source_label(source)}
         </h4>
         <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          <.item_card :for={item <- items} item={item} now={@now} zone={@zone} />
+          <.item_card :for={item <- items} item={item} now={@now} zone={@zone} stale={@stale} />
         </div>
       </section>
     </div>
@@ -51,11 +56,12 @@ defmodule PhoenixKitConsole.Web.ItemCards do
   attr(:item, :map, required: true)
   attr(:now, :any, required: true)
   attr(:zone, :string, default: nil)
+  attr(:stale, :boolean, default: false)
 
   defp item_card(assigns) do
     ~H"""
     <div
-      class={["card bg-base-100 border", border(@item.attention)]}
+      class={["card bg-base-100 border", border(@item.attention), @stale && "opacity-60"]}
       id={"console-item-#{slug(@item.key)}"}
       data-kind={@item.kind}
       title={updated_title(@item.collected_at, @zone)}
@@ -66,10 +72,23 @@ defmodule PhoenixKitConsole.Web.ItemCards do
             <h4 class="font-semibold text-sm">{@item.title}</h4>
             <p :if={@item.description} class="text-xs text-base-content/60">{@item.description}</p>
           </div>
-          <span :if={@item.sensitivity == "business"} class="badge badge-ghost badge-xs">
-            {gettext("business")}
+          <span class="flex gap-1 shrink-0">
+            <span
+              :if={@item[:notify]}
+              class="badge badge-info badge-xs"
+              title={gettext("The console alerts when this needs attention")}
+            >
+              {gettext("alerts")}
+            </span>
+            <span :if={@item.sensitivity == "business"} class="badge badge-ghost badge-xs">
+              {gettext("business")}
+            </span>
           </span>
         </div>
+
+        <p :if={@stale and @item.collected_at} class="text-xs text-warning" data-role="collected">
+          {gettext("Last collected %{at}", at: Components.exact_time(@item.collected_at, @zone))}
+        </p>
 
         <p :if={@item.error} class="text-sm text-error">
           {gettext("The site couldn't collect this:")} {@item.error}
@@ -223,8 +242,10 @@ defmodule PhoenixKitConsole.Web.ItemCards do
     end)
   end
 
-  defp pair?([k, v]) when is_binary(k) and (is_binary(v) or is_number(v) or is_boolean(v)),
-    do: true
+  # A pair whose value is nil is shown as "—" (a site's "unknown"), not dropped.
+  defp pair?([k, v])
+       when is_binary(k) and (is_binary(v) or is_number(v) or is_boolean(v) or is_nil(v)),
+       do: true
 
   defp pair?(_), do: false
 

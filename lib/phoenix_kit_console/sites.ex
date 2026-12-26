@@ -437,8 +437,9 @@ defmodule PhoenixKitConsole.Sites do
       set: [status: "unlinked", unlinked_at: now(), updated_at: now()]
     )
 
-    unless Keyword.get(opts, :keep_data, false),
-      do: PhoenixKitConsole.Snapshots.delete_for_site(site_uuid)
+    if Keyword.get(opts, :keep_data, false),
+      do: PhoenixKitConsole.Alerts.close_site(site_uuid, "unlinked"),
+      else: PhoenixKitConsole.Snapshots.delete_for_site(site_uuid)
 
     repo().get(Site, site_uuid)
   end

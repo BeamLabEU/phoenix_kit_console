@@ -12,7 +12,8 @@ anything on a site.
 All pages are in the admin area, behind the `console` permission:
 
 - **Console** (`/admin/console`): a card per site with its state (online, needs attention,
-  not checking in, copy detected, back from a restore) and an "Add site"
+  not checking in, copy detected, back from a restore), a red "N alerts" badge while any
+  of its alerts is open (not for a site you muted), and an "Add site"
   card. Each site is also a subtab in the sidebar. Someone in several organisations sees
   the cards under each organisation's name, with a link to its Team page (a team
   organisation shows even before its first site). Unlinked sites (revoked, or forgotten
@@ -27,6 +28,11 @@ All pages are in the admin area, behind the `console` permission:
   - **A tab per module that shares something**, e.g. **Web Analytics**: the module's own
     report, asked from the site for the period you pick. When this console doesn't have
     that module installed, a plain view with a note to install it.
+  - **Custom**, only when the site's own application shares items (`config :phoenix_kit,
+    console_items: MyApp.ConsoleItems` on the site, keys `app.*`): its cards, what needs
+    attention first, and the **Alerts** panel (below).
+  - Above every tab, a strip with the site's **open alerts**; when the site stopped
+    checking in, a banner, and its cards dimmed with when each was collected.
   - **Team:** the organisation's people and invitations.
   - **Settings:** details, key fingerprints, accepting a restored install, revoking.
 - **Linking** (`/admin/console/link`): the approval page a site's admin is sent to.
@@ -132,6 +138,25 @@ marked as personal data, and an item that becomes one loses its history. History
 numbers: `encrypt_snapshots` does not cover it. It goes when an owner revokes the site, or
 deletes what an unlinked site shared.
 
+**Alerts.** A site marks an item for alerts with `notify: :error` (or `:warning`) on the
+site side (core's `PhoenixKit.ConsoleAgent.Items`; only items read at every check-in and
+not personal data, at most 10 a site). Two check-ins in a row at that level or worse open
+an alert, two good ones close it; a collector that failed counts as no reading. The
+console itself also alerts when a site stops checking in (after three check-in periods,
+at least 10 minutes, and never in the first minutes after the console starts) and when an
+online site stops reporting a notify item. Owners and operators are told, through core's
+notifications (type **Console → Site alerts**: in the console's bell, and by email,
+Telegram and the like once each person turns those on); viewers aren't. Each person can
+mute a site, send themselves a test alert (once in 10 minutes), and an owner can switch a
+site's alerts off for everyone. A notice says "*Shelly sign-in* on *nordswitch.eu* needs
+attention." with only the item's title (cut to 80 characters, links and line breaks
+removed) and never the site's status text. Limits, so a site can't flood anyone: an
+opening notice within 15 minutes of the last one waits; 10 notices a site and 50 an
+organisation an hour, and 20 a person an hour; past a cap the alert counts the notice it
+didn't send. An alert lives with its item: it goes when the item is withdrawn, tombstoned
+or its data deleted, and when an owner revokes the site; a site that unlinks itself keeps
+them, closed. Nothing deletes alerts on a timer.
+
 **Live view.** Nothing stays open while nobody watches. When someone opens a site, the
 console sends a signed wake-up to the site (`POST <site>/<prefix>/console/wake`, the path
 the site reports in its check-ins), and
@@ -181,6 +206,15 @@ config :phoenix_kit_console,
   open_invites_per_org: 50,
   invites_per_hour: 20,
   invite_notices_per_day: 5,
+  # Alerts: notify items per site, the quiet between two opening notices (seconds),
+  # notices an hour per site, per organisation (item alerts and the console's own), and
+  # per person.
+  alert_items_per_site: 10,
+  alert_cooldown_seconds: 900,
+  alert_notices_per_site_hour: 10,
+  alert_notices_per_org_hour: 50,
+  console_alert_notices_per_org_hour: 50,
+  alert_notices_per_recipient_hour: 20,
   # Extra report renderers, by name.
   renderers: %{}
 ```
