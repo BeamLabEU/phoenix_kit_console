@@ -202,6 +202,30 @@ defmodule PhoenixKitConsole.Web.ReportPageTest do
     refute html =~ "Session timeout"
   end
 
+  test "the overview of a site sharing only a module's report points to its tab", %{conn: conn} do
+    s = site_with_report()
+
+    {:ok, _view, html} = live(sign_in(conn, s.user), "/admin/console/sites/#{s.site_id}")
+    assert html =~ "overview-other-tabs"
+    refute html =~ "Nothing shared yet"
+
+    # Nothing at all shared: the heartbeat-only text stays.
+    bare = linked_site(user_fixture())
+    {:ok, _view, html} = live(sign_in(conn, bare.user), "/admin/console/sites/#{bare.site_id}")
+    assert html =~ "Nothing shared yet"
+    refute html =~ "overview-other-tabs"
+  end
+
+  test "the plain view's chart labels keep their letters; only a date-time loses its T" do
+    answer = %{"countries" => [["Thailand", 12], ["Total", 40], ["2026-12-01T10:00:00Z", 3]]}
+    html = render_component(&GenericReport.report/1, report: answer, loading: false)
+
+    assert html =~ "Thailand"
+    assert html =~ "Total"
+    assert html =~ "2026-12-01 10:00:00"
+    refute html =~ "2026-12-01T10"
+  end
+
   test "the plain view takes any shape without failing" do
     for answer <- [
           %{},
@@ -275,7 +299,9 @@ defmodule PhoenixKitConsole.Web.ReportPageTest do
 
     data = %{"v" => 1, "views" => 91}
     send(pid, {:phoenix_kit_console_answer, id, {:ok, data}})
-    assert_redirect(view, "/admin/console/sites/#{s.site_id}")
+    # The page reloads from the database before it leaves: more than the default 100 ms on
+    # a busy machine.
+    assert_redirect(view, "/admin/console/sites/#{s.site_id}", 1_000)
     Snapshots.store_report(link, key, data)
     assert Snapshots.for_site(s.site_id) == []
   end
@@ -310,7 +336,7 @@ defmodule PhoenixKitConsole.Web.ReportPageTest do
     assert_receive {:query, id, pid, _key, %{}}, 1_000
     :ok = Orgs.remove_member(s.org, member.uuid, s.user)
     send(pid, {:phoenix_kit_console_answer, id, {:ok, %{"v" => 1, "views" => 9}}})
-    assert_redirect(view, "/admin/console")
+    assert_redirect(view, "/admin/console", 1_000)
   end
 
   test "a pending question is retried on the first live tick without a values frame", %{

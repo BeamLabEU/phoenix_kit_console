@@ -20,6 +20,7 @@ defmodule PhoenixKitConsole.Linking do
   import Ecto.Query
 
   alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
+  alias PhoenixKit.Users.RateLimiter.Backend
   alias PhoenixKitConsole.{Authz, Events, Identity, Nonces, Orgs, Snapshots}
   alias PhoenixKitConsole.Schemas.{LinkRequest, Org, Site, SiteLink}
 
@@ -30,6 +31,34 @@ defmodule PhoenixKitConsole.Linking do
 
   @doc "How long an approved code may be exchanged, in seconds."
   def code_ttl, do: @code_ttl
+
+  @doc "How many links one person may approve in an hour."
+  def approvals_per_hour, do: @approvals_per_hour
+
+  @doc """
+  Seconds until `user_uuid` may approve another link: 0 when they may now, else until the
+  oldest approval of the last hour leaves the window.
+  """
+  @spec next_approval_in(String.t()) :: non_neg_integer()
+  def next_approval_in(user_uuid) do
+    since = DateTime.add(now(), -3600)
+
+    recent =
+      from(r in LinkRequest,
+        where: r.approved_by_uuid == ^user_uuid and r.inserted_at > ^since,
+        order_by: [desc: r.inserted_at],
+        limit: @approvals_per_hour,
+        select: r.inserted_at
+      )
+      |> repo().all()
+
+    # The approval that has to leave the window is the one @approvals_per_hour back from
+    # the newest: once it is an hour old, the count drops below the limit.
+    case Enum.at(recent, @approvals_per_hour - 1) do
+      nil -> 0
+      at -> max(DateTime.diff(DateTime.add(at, 3600), now()), 0)
+    end
+  end
 
   @doc """
   Checks the parameters the site sent the admin with. Returns the request, with the decoded
@@ -147,6 +176,13 @@ defmodule PhoenixKitConsole.Linking do
   end
 
   defp approve_locked(request, org, %{uuid: user_uuid} = user) do
+    # The organisation's lock only orders approvals into one organisation: the person's
+    # lock makes the hourly count and the insert one step across all of theirs, so two
+    # approvals at once into two organisations can't both pass at 29.
+    repo().query!("SELECT pg_advisory_xact_lock(hashtext($1))", [
+      "phoenix_kit_console_approve:" <> user_uuid
+    ])
+
     cond do
       not PhoenixKitConsole.enabled?() or not Authz.can?(user, :approve_link, org) ->
         {:error, :forbidden}
@@ -209,11 +245,21 @@ defmodule PhoenixKitConsole.Linking do
          :ok <- same(body["public_key"], request.public_key, :key_mismatch),
          :ok <- same(body["site_url"], request.site_url, :site_url_mismatch),
          :ok <- same(body["callback"], request.callback, :callback_mismatch),
+         :ok <- allow_exchange(request),
          :ok <- claim(request, env.nonce),
          {:ok, public} <- Identity.linking_key() do
       finish_exchange(request, public)
     else
       {:error, reason} -> error(reason)
+    end
+  end
+
+  # An exchanged code may be exchanged again (a reply lost on the way) while its request
+  # lasts, but a site needs that a few times, not a stream of org-locking requests.
+  defp allow_exchange(request) do
+    case Backend.hit("console_exchange:#{request.uuid}", 60_000, 10) do
+      {:allow, _} -> :ok
+      {:deny, _} -> {:error, :rate_limited}
     end
   end
 
@@ -345,6 +391,7 @@ defmodule PhoenixKitConsole.Linking do
         :unknown_code -> 404
         :expired -> 410
         :encryption_unavailable -> 503
+        :rate_limited -> 429
         _ -> 422
       end
 
@@ -375,11 +422,15 @@ defmodule PhoenixKitConsole.Linking do
         )
       )
 
+    # An approval stays an hour after it was made, used or not: the
+    # `approvals_per_hour/0` limit counts these rows, so deleting a code once it
+    # expired (two minutes) would let a person approve 30 more every few minutes.
     {requests, _} =
       repo().delete_all(
         from(r in LinkRequest,
           where:
-            (r.status == "approved" and r.expires_at < ^now()) or
+            (r.status == "approved" and r.expires_at < ^now() and
+               r.inserted_at < ^DateTime.add(now(), -3600)) or
               (r.status == "exchanged" and r.inserted_at < ^DateTime.add(now(), -86_400))
         )
       )

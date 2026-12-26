@@ -2,19 +2,29 @@ defmodule PhoenixKitConsole.Snapshots do
   @moduledoc """
   What sites share (phase 2): the manifest of a link's items and the latest snapshot of each.
 
-  Called from a check-in the console accepted, inside its transaction:
+  Called from a check-in the console accepted, after its heartbeat is committed, under the
+  link's row lock (`store/3`):
 
-    * `manifest` (when sent): stored on the link with its hash; the reply acknowledges the
-      hash (`manifest_ack`) so the site stops sending it
-    * `items`: each upserted as the site's latest snapshot; a tombstone deletes it
+    * `manifest` (when sent): checked, then stored on the link with its hash; the reply
+      acknowledges the hash (`manifest_ack`) so the site stops sending it. A manifest that
+      fails the checks (more than `Limits.manifest/0` entries, a key twice, a
+      `personal_data` that isn't a boolean) is **refused**: not stored, not acknowledged, and
+      no values are kept from that check-in (they can't be classified). The same holds when
+      the site's `manifest_hash` differs from the stored one and no manifest came with it.
+    * `items`: each value whose key the stored manifest declares is upserted as the site's
+      latest snapshot (at most `Limits.items/0` a check-in); a tombstone deletes one. Every
+      value not stored is returned as **deferred**, so the reply tells the site and it sends
+      the value again next time rather than believing it delivered.
+    * a stored manifest removes the snapshots (and history) of keys it no longer declares
     * the site's `attention` becomes the worst attention of its snapshots, `ops_attention`
       the worst of its operational ones (for a level that sees operations only)
+    * a numeric `stat` that isn't personal data is also written to its history
+      (`PhoenixKitConsole.History`), unless `history: false`
 
-  Bounded: at most #{100} items and #{200} manifest entries a check-in, at most #{200} items
-  kept per site (a new key past that is dropped), a key at most 120 characters, a body at most
-  64 KB; NUL characters (which PostgreSQL text refuses) are removed from every string kept
-  outside the JSON body. Unknown kinds are stored as they came (the page shows
-  a plain card); nothing is rendered through code the site supplies.
+  Bounded: a key at most 120 characters, a body at most `Limits.item/0` bytes of JSON (a
+  larger one is kept as an error card); NUL characters (which PostgreSQL text refuses) are
+  removed from every string kept outside the JSON body. Unknown kinds are stored as they
+  came (the page shows a plain card); nothing is rendered through code the site supplies.
 
   Items the manifest marks `personal_data` are always stored encrypted (`enc:v1`); when the
   console has no encryption key such an item is not stored at all (its card says so). Others
@@ -26,84 +36,193 @@ defmodule PhoenixKitConsole.Snapshots do
   import Ecto.Query
 
   alias PhoenixKit.Integrations.Encryption
+  alias PhoenixKitConsole.{Alerts, History, Limits}
   alias PhoenixKitConsole.Schemas.{Site, SiteLink, Snapshot}
 
-  @max_items 100
-  @max_manifest 200
   @max_per_site 200
-  @max_body 64 * 1024
+  @max_deferred 1_000
   @attention_rank %{"ok" => 0, "warning" => 1, "error" => 2}
 
-  @doc """
-  Stores what a check-in carried for `link`. Returns the link (with its manifest updated
-  when one was sent).
+  @typedoc """
+  What a check-in's payload came to: the keys not stored (to send again) and a refused
+  manifest's reason, if any.
   """
-  @spec store(SiteLink.t(), map()) :: SiteLink.t()
-  def store(%SiteLink{} = link, %{} = body) do
-    link = store_manifest(link, body)
-    personal = personal_keys(link.manifest)
-    ops = ops_keys(link.manifest)
-    known = MapSet.new(keys_of(link.site_uuid))
-    {tombstones, values} = body |> Map.get("items") |> items()
+  @type outcome :: %{deferred: [String.t()], refused: nil | map()}
 
-    # Tombstones first and outside the cap: the site forgets one only once it is acknowledged.
-    Enum.each(tombstones, fn {key, _} -> delete_item(link.site_uuid, key) end)
-    known = Enum.reduce(tombstones, known, fn {key, _}, acc -> MapSet.delete(acc, key) end)
+  @doc """
+  Stores what a check-in carried for `link` (which the caller holds locked). Returns
+  `{link, outcome}`: the link with its manifest updated when one was stored, and what was
+  not stored (`t:outcome/0`).
 
-    _kept =
-      Enum.reduce(values, MapSet.size(known), fn {key, item}, count ->
-        keep(link.site_uuid, key, item, item_meta(key, personal, ops), known, count)
-      end)
+  Options: `history: false` (the live socket's frames write no history and count for no
+  alert), `alerts: false` (a resent check-in: stored again, no new reading).
+  """
+  @spec store(SiteLink.t(), map(), keyword()) :: {SiteLink.t(), outcome()}
+  def store(%SiteLink{} = link, %{} = body, opts \\ []) do
+    {tombstones, values, over} = body |> Map.get("items") |> items()
 
-    refresh_attention(link.site_uuid)
-    link
+    case store_manifest(link, body) do
+      {:ok, link} ->
+        {link, outcome} = store_values(link, tombstones, values, opts)
+        {link, %{outcome | deferred: Enum.take(outcome.deferred ++ over, @max_deferred)}}
+
+      {:refused, reason} ->
+        # Tombstones only delete: safe without a manifest, and the site stops resending them.
+        Enum.each(tombstones, fn {key, _} -> delete_item(link.site_uuid, key) end)
+        refresh_attention(link.site_uuid)
+
+        {link,
+         %{
+           deferred: (Enum.map(values, &elem(&1, 0)) ++ over) |> Enum.take(@max_deferred),
+           refused: %{"manifest" => Atom.to_string(reason), "limit" => Limits.manifest()}
+         }}
+    end
   end
 
-  # Stores one value unless it is a new key past the per-site cap; returns the new count.
-  defp keep(site_uuid, key, item, meta, known, count) do
-    new? = not MapSet.member?(known, key)
+  defp store_values(link, tombstones, values, opts) do
+    declared = declared_keys(link.manifest)
+    personal = personal_keys(link.manifest)
+    ops = ops_keys(link.manifest)
 
-    cond do
-      new? and count >= @max_per_site ->
-        count
+    Enum.each(tombstones, fn {key, _} -> delete_item(link.site_uuid, key) end)
 
-      new? ->
-        store_item(site_uuid, key, item, meta)
-        count + 1
+    {kept, undeclared} = Enum.split_with(values, fn {key, _} -> MapSet.member?(declared, key) end)
+    {kept, over} = Enum.split(kept, Limits.items())
 
-      true ->
-        store_item(site_uuid, key, item, meta)
-        count
+    known = MapSet.new(keys_of(link.site_uuid))
+
+    {_count, skipped} =
+      Enum.reduce(kept, {MapSet.size(known), []}, fn {key, item}, {count, skipped} ->
+        new? = not MapSet.member?(known, key)
+
+        if new? and count >= @max_per_site do
+          {count, [key | skipped]}
+        else
+          store_item(link.site_uuid, key, item, item_meta(key, personal, ops))
+          {if(new?, do: count + 1, else: count), skipped}
+        end
+      end)
+
+    # History and alerts only for what was stored (a key skipped over the cap has no
+    # snapshot), and never from a live socket's frames: an alert counts check-ins.
+    if Keyword.get(opts, :history, true) do
+      skipped_set = MapSet.new(skipped)
+      stored = Enum.reject(kept, fn {key, _} -> MapSet.member?(skipped_set, key) end)
+      History.record(link.site_uuid, history_values(stored, personal))
+      maybe_observe(link, stored, opts)
     end
+
+    refresh_attention(link.site_uuid)
+
+    deferred =
+      (Enum.map(undeclared, &elem(&1, 0)) ++ Enum.map(over, &elem(&1, 0)) ++ Enum.reverse(skipped))
+      |> Enum.take(@max_deferred)
+
+    {link, %{deferred: deferred, refused: nil}}
+  end
+
+  # A resent check-in (`alerts: false`) is no new reading.
+  defp maybe_observe(link, stored, opts) do
+    if Keyword.get(opts, :alerts, true),
+      do: Alerts.safely(fn -> Alerts.observe(link, stored) end)
+  end
+
+  # The numbers of the stat values just stored, for their history.
+  defp history_values(kept, personal) do
+    for {key, %{"kind" => "stat", "data" => %{"value" => v}}} <- kept,
+        is_number(v),
+        key not in personal,
+        do: {key, v}
   end
 
   defp item_meta(key, personal, ops),
     do: %{personal?: key in personal, sensitivity: if(key in ops, do: "ops", else: "business")}
 
-  # Never acknowledge a partial manifest. The agent would stop sending it and a
-  # personal item beyond the cut would be treated as an ordinary value forever.
-  # Roll back the whole check-in, including the chain advance, so it can be retried.
-  defp store_manifest(_link, %{"manifest" => entries})
-       when is_list(entries) and length(entries) > @max_manifest,
-       do: repo().rollback(:manifest_too_large)
-
+  # `{:ok, link}` with the manifest stored (or none sent and the stored one current), or
+  # `{:refused, reason}`. A partial manifest is never acknowledged: the site would stop
+  # sending it and a personal item beyond a cut would be treated as an ordinary value.
   defp store_manifest(link, %{"manifest" => manifest, "manifest_hash" => hash})
-       when is_list(manifest) and is_binary(hash) and byte_size(hash) <= 64 do
-    entries =
-      manifest
-      # The same key rule as values: a key a snapshot can't hold isn't declared at all.
-      |> Enum.filter(&(is_map(&1) and is_binary(&1["key"]) and byte_size(&1["key"]) <= 120))
-      |> Enum.map(&sanitize_entry/1)
+       when is_list(manifest) and is_binary(hash) do
+    with :ok <- clean_hash(hash),
+         :ok <- manifest_size(manifest),
+         {:ok, entries} <- manifest_entries(manifest) do
+      {:ok, save_manifest(link, entries, hash)}
+    end
+  end
 
-    reports = for %{"kind" => "report", "key" => key} <- entries, do: key
+  defp store_manifest(_link, %{"manifest" => _}), do: {:refused, :invalid}
 
-    # A report no longer shared takes its kept answer with it (reports send no tombstones).
+  # No manifest sent: values are classified by the stored one, which must be the one the
+  # site has (an older console state, a restore, a manifest refused earlier).
+  defp store_manifest(link, %{"manifest_hash" => hash}) do
+    cond do
+      clean_hash(hash) != :ok -> {:refused, :invalid}
+      link.manifest_hash == hash -> {:ok, link}
+      true -> {:refused, :needed}
+    end
+  end
+
+  defp store_manifest(link, _body), do: {:ok, link}
+
+  # Stored as sent (so it can be compared exactly): a short string with nothing to clean.
+  defp clean_hash(hash) when is_binary(hash) and byte_size(hash) in 1..64 do
+    if String.valid?(hash) and not String.contains?(hash, <<0>>),
+      do: :ok,
+      else: {:refused, :invalid}
+  end
+
+  defp clean_hash(_hash), do: {:refused, :invalid}
+
+  defp manifest_size(manifest) do
+    if length(manifest) > Limits.manifest(), do: {:refused, :too_large}, else: :ok
+  end
+
+  defp manifest_entries(entries) do
+    # A declaration whose key is text but longer than a snapshot key may be is ignored, as
+    # before: nothing can be stored under it, so ignoring it deletes nothing, and a site
+    # whose core doesn't cap key length keeps its other items. Anything else unusable
+    # refuses the manifest.
+    usable = Enum.reject(entries, &overlong_key?/1)
+    keys = Enum.map(usable, &(is_map(&1) && &1["key"]))
+
+    cond do
+      # Nothing left but declarations that were ignored: taken as an empty manifest it would
+      # delete everything the site shared. A site meaning that sends an empty list.
+      usable == [] and entries != [] ->
+        {:refused, :invalid}
+
+      # Every entry must name a key a snapshot can hold: one that can't is refused, never
+      # dropped (dropping it would read as "no longer declared" and delete its data).
+      not Enum.all?(keys, &valid_key?/1) ->
+        {:refused, :invalid}
+
+      length(Enum.uniq(keys)) != length(keys) ->
+        {:refused, :duplicate_keys}
+
+      # A privacy flag that isn't a boolean can't be trusted either way.
+      Enum.any?(
+        usable,
+        &(Map.has_key?(&1, "personal_data") and not is_boolean(&1["personal_data"]))
+      ) ->
+        {:refused, :invalid}
+
+      true ->
+        {:ok, usable |> Enum.map(&sanitize_entry/1) |> arm()}
+    end
+  end
+
+  defp save_manifest(link, entries, hash) do
+    declared = Enum.map(entries, & &1["key"])
+
+    # Keys no longer declared take what is kept for them (reports send no tombstones, and a
+    # site that withdraws keys without them would otherwise fill the per-site cap).
     repo().delete_all(
-      from(s in Snapshot,
-        where:
-          s.site_uuid == ^link.site_uuid and s.kind == "report" and s.item_key not in ^reports
-      )
+      from(s in Snapshot, where: s.site_uuid == ^link.site_uuid and s.item_key not in ^declared)
     )
+
+    # History is plain numbers, never personal data: a key the manifest now marks personal
+    # loses what was kept for it while it wasn't, like a key no longer declared.
+    History.delete_undeclared(link.site_uuid, declared -- personal_keys(entries))
 
     # A value kept as operational stays so only while the manifest says so: one withdrawn,
     # or now marked business, is hidden from a level that sees operations only at once, not
@@ -119,25 +238,42 @@ defmodule PhoenixKitConsole.Snapshots do
       set: [sensitivity: "business"]
     )
 
+    # Items no longer alerting take their alerts with them (no "resolved" notice).
+    Alerts.safely(fn -> Alerts.sync(link, entries) end)
+
     link
-    |> Ecto.Changeset.change(manifest: entries, manifest_hash: clean(hash, 64))
+    |> Ecto.Changeset.change(manifest: entries, manifest_hash: hash)
     |> repo().update!()
   end
 
-  defp store_manifest(_link, %{"manifest" => _}), do: repo().rollback(:invalid_manifest)
-  defp store_manifest(link, _body), do: link
-
-  @entry_fields ~w(key kind title description unit measure every sensitivity personal_data source renderer)
+  @entry_fields ~w(key kind title description unit measure every sensitivity personal_data source renderer priority notify)
 
   defp sanitize_entry(entry) do
     entry
     |> Map.take(@entry_fields)
     |> Map.new(fn
+      # Only the two levels: anything else is no alert, and never refuses the manifest.
+      {"notify", v} -> {"notify", if(v in ["error", "warning"], do: v)}
       {k, v} when is_binary(v) -> {k, clean(v, 300)}
       {k, v} when is_boolean(v) -> {k, v}
       {k, _} -> {k, nil}
     end)
   end
+
+  # `notify` stays only on the entries that alert (`Alerts.armed/1`: not personal, not a
+  # report, read every check-in, the first ten): the stored manifest says what alerts.
+  defp arm(entries) do
+    armed = Alerts.armed(entries)
+
+    Enum.map(entries, fn entry ->
+      if Map.has_key?(entry, "notify") and not Map.has_key?(armed, entry["key"]),
+        do: Map.delete(entry, "notify"),
+        else: entry
+    end)
+  end
+
+  defp declared_keys(manifest),
+    do: MapSet.new(for %{"key" => key} <- manifest || [], is_binary(key), do: key)
 
   defp personal_keys(manifest) do
     for %{"key" => key, "personal_data" => true} <- manifest || [], do: key
@@ -147,24 +283,40 @@ defmodule PhoenixKitConsole.Snapshots do
     for %{"key" => key, "sensitivity" => "ops"} <- manifest || [], do: key
   end
 
-  # `{tombstones, values}`, each bounded.
+  # `{tombstones, values, over}`: tombstones up to the manifest limit (a site sends them in
+  # batches), values up to twice the item limit (the rest can't be stored this time anyway),
+  # and the keys of everything past those caps, which the reply lists as deferred so the
+  # site sends them again rather than believing them delivered.
   defp items(%{} = items) do
     {tombstones, values} =
       items
-      |> Enum.filter(fn {k, v} ->
-        is_binary(k) and byte_size(k) <= 120 and not String.contains?(k, <<0>>) and is_map(v)
-      end)
+      |> Enum.filter(fn {k, v} -> valid_key?(k) and is_map(v) end)
       |> Enum.split_with(fn {_k, v} -> Map.get(v, "tombstone") == true end)
 
-    {Enum.take(tombstones, @max_manifest), Enum.take(values, @max_items)}
+    {tombstones, late_tombstones} = Enum.split(tombstones, Limits.manifest())
+    {values, late_values} = Enum.split(values, 2 * Limits.items())
+    {tombstones, values, Enum.map(late_tombstones ++ late_values, &elem(&1, 0))}
   end
 
-  defp items(_), do: {[], []}
+  defp items(_), do: {[], [], []}
+
+  defp overlong_key?(%{"key" => key}) when is_binary(key),
+    do: byte_size(key) > 120 and String.valid?(key) and not String.contains?(key, <<0>>)
+
+  defp overlong_key?(_entry), do: false
+
+  defp valid_key?(key),
+    do:
+      is_binary(key) and byte_size(key) in 1..120 and String.valid?(key) and
+        not String.contains?(key, <<0>>)
 
   defp delete_item(site_uuid, key) do
     repo().delete_all(
       from(s in Snapshot, where: s.site_uuid == ^site_uuid and s.item_key == ^key)
     )
+
+    History.delete_key(site_uuid, key)
+    Alerts.safely(fn -> Alerts.delete_keys(site_uuid, [key]) end)
   end
 
   defp store_item(site_uuid, key, item, %{personal?: personal?, sensitivity: sensitivity}) do
@@ -172,7 +324,7 @@ defmodule PhoenixKitConsole.Snapshots do
 
     # Too large to keep: the card says so instead of silently showing nothing.
     {encoding, body, error} =
-      if byte_size(json) <= @max_body,
+      if byte_size(json) <= Limits.item(),
         do: encode(json, personal?),
         else: {"json", nil, "not stored: larger than 64 KB"}
 
@@ -308,11 +460,23 @@ defmodule PhoenixKitConsole.Snapshots do
   # Counted in code points, as varchar(n) counts: a grapheme can hold several.
   def clean(v, max) when is_binary(v) do
     if String.valid?(v) do
-      v |> String.replace(<<0>>, "") |> String.codepoints() |> Enum.take(max) |> Enum.join()
+      v
+      # At most 4 bytes a code point: a long string isn't split whole into a list first.
+      |> binary_part(0, min(byte_size(v), max * 4 + 4))
+      |> trim_partial()
+      |> String.replace(<<0>>, "")
+      |> String.codepoints()
+      |> Enum.take(max)
+      |> Enum.join()
     end
   end
 
   def clean(_, _), do: nil
+
+  # A cut may end inside a code point: drop the incomplete tail.
+  defp trim_partial(bin) do
+    if String.valid?(bin), do: bin, else: trim_partial(binary_part(bin, 0, byte_size(bin) - 1))
+  end
 
   @doc "The item map stored in a snapshot (`{:error, :unreadable}` when it can't be read)."
   @spec decode(Snapshot.t()) :: {:ok, map()} | {:error, :unreadable}
@@ -337,27 +501,46 @@ defmodule PhoenixKitConsole.Snapshots do
   def for_site(site_uuid),
     do: repo().all(from(s in Snapshot, where: s.site_uuid == ^site_uuid, order_by: s.item_key))
 
-  @doc "Deletes every snapshot of a site (unlink, purge)."
+  @doc "Deletes every snapshot of a site, and its history (unlink, purge)."
   @spec delete_for_site(String.t()) :: non_neg_integer()
   def delete_for_site(site_uuid) do
     {n, _} = repo().delete_all(from(s in Snapshot, where: s.site_uuid == ^site_uuid))
+    History.delete_for_site(site_uuid)
+    Alerts.delete_for_site(site_uuid)
     refresh_attention(site_uuid)
     n
   end
 
   @doc """
-  Deletes snapshots not updated for the retention period (30 days by default): an item a
-  site stopped sending without a tombstone, a site that went quiet.
+  Deletes snapshots not updated for the retention period: an item a site stopped sending
+  without a tombstone, a site that went quiet. **Off by default**: it deletes nothing (`0`)
+  unless an admin switched it on (`PhoenixKitConsole.Retention`).
   """
   @spec prune() :: non_neg_integer()
   def prune do
-    days = Application.get_env(:phoenix_kit_console, :snapshot_retention_days, 30)
+    case retention_days() do
+      nil -> 0
+      days -> prune_older_than(days)
+    end
+  end
+
+  @doc "The snapshot retention in days while switched on, else nil (kept until deleted by hand)."
+  @spec retention_days() :: pos_integer() | nil
+  def retention_days, do: PhoenixKitConsole.Retention.snapshot_retention_days()
+
+  defp prune_older_than(days) do
     cutoff = DateTime.utc_now() |> DateTime.add(-days * 86_400) |> DateTime.truncate(:second)
 
     {n, rows} =
       repo().delete_all(from(s in Snapshot, where: s.updated_at < ^cutoff, select: s.site_uuid))
 
-    rows |> Enum.uniq() |> Enum.each(&refresh_attention/1)
+    # Alerts stay: an alert lives with its declared item (`Alerts.sync/2` drops the rows
+    # of items no longer declared), and a pruned snapshot of an item still declared is
+    # what its "not reported" alert is about.
+    rows
+    |> Enum.uniq()
+    |> Enum.each(&refresh_attention/1)
+
     n
   end
 

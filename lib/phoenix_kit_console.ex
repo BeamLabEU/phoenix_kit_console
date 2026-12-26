@@ -8,7 +8,8 @@ defmodule PhoenixKitConsole do
 
   * Pages in the admin area, behind the `console` permission, as subtabs of Console:
     Sites (`/admin/console`), Add a site (`/admin/console/add`), approving a link
-    (`/admin/console/link`), and each site's Overview (`/admin/console/sites/:id`),
+    (`/admin/console/link`), New organisation (`/admin/console/orgs/new`), an
+    organisation's Team (`/admin/console/orgs/:id/team`), and each site's Overview (`/admin/console/sites/:id`),
     Team (`…/team`), Settings (`…/settings`) and module reports (`…/m/:source`). On a
     public console (phoenixkit.eu) the role new accounts get holds `console`, so a customer
     sees this and nothing else of the admin area.
@@ -29,7 +30,7 @@ defmodule PhoenixKitConsole do
   alias PhoenixKit.Dashboard.Tab
   alias PhoenixKit.Settings
   alias PhoenixKitConsole.{Items, Sites}
-  alias PhoenixKitConsole.Web.Context
+  alias PhoenixKitConsole.Web.{Context, SettingsLive}
 
   @version Mix.Project.config()[:version]
 
@@ -86,11 +87,88 @@ defmodule PhoenixKitConsole do
   @impl PhoenixKit.Module
   def reserved_route_prefixes, do: ["console"]
 
+  @doc """
+  The columns that hold values encrypted with PhoenixKit's integration key, as
+  `{table, primary key column, column}`, so core re-encrypts them when that key is rotated
+  (only values starting with `enc:v1:` are touched): the console's own signing key, and
+  snapshot bodies (personal data always, everything with `encrypt_snapshots: true`).
+
+  Core calls this when it knows the callback (the release after 3.13.0); until then it is
+  a plain function nothing calls, so it is no `@impl`.
+  """
+  @spec encrypted_columns() :: [{String.t(), String.t(), String.t()}]
+  def encrypted_columns do
+    [
+      {"phoenix_kit_console_keys", "uuid", "private_key"},
+      {"phoenix_kit_console_snapshots", "uuid", "body"}
+    ]
+  end
+
+  @doc """
+  The notification type people set their channels for: **Console → Site alerts**
+  (`console.alerts`), every notice `PhoenixKitConsole.Alerts` sends. In-app by default;
+  email, Telegram or push once a person turns the channel on for it (core's routing is
+  fail-closed). Shown to people holding `console`; a notice delivered after its reader
+  stopped receiving the organisation's alerts goes out with its line only (`visible`).
+  """
+  @impl PhoenixKit.Module
+  def notification_types do
+    [
+      %{
+        key: "console",
+        label: "Console",
+        description: "The sites you follow in PhoenixKit Console",
+        actions: [],
+        default: true,
+        preference_permission: module_key(),
+        gettext_backend: PhoenixKitConsole.Gettext,
+        visible: {PhoenixKitConsole.AlertNotifyWorker, :visible?},
+        sub_types: [
+          %{
+            key: "alerts",
+            label: "Site alerts",
+            description:
+              "A site's item needs attention or is back to normal, or a site stopped checking in",
+            example: "Shelly sign-in on nordswitch.eu needs attention.",
+            actions: PhoenixKitConsole.AlertNotifyWorker.actions(),
+            default: true
+          }
+        ]
+      }
+    ]
+  end
+
   @impl PhoenixKit.Module
   def oban_crons, do: [{"*/5 * * * *", PhoenixKitConsole.PruneWorker}]
 
   @impl PhoenixKit.Module
   def css_sources, do: [:phoenix_kit_console]
+
+  @doc """
+  Admin → Settings → Console: the opt-in switches for grouping and compacting history and
+  for deleting old daily points and old snapshots (`PhoenixKitConsole.Retention`), for the site's own admins only.
+  """
+  @impl PhoenixKit.Module
+  def settings_tabs do
+    [
+      %Tab{
+        id: :admin_settings_console,
+        label: "Console",
+        gettext_backend: PhoenixKitConsole.Gettext,
+        gettext_domain: "default",
+        icon: "hero-signal",
+        path: "console",
+        priority: 660,
+        level: :admin,
+        permission: module_key(),
+        parent: :admin_settings,
+        # Every customer of a public console holds `console`; the page is for the site's
+        # admins (SettingsLive sends everyone else back).
+        visible: &SettingsLive.allowed?/1,
+        live_view: {SettingsLive, :index}
+      }
+    ]
+  end
 
   @impl PhoenixKit.Module
   def admin_tabs do
@@ -137,6 +215,32 @@ defmodule PhoenixKitConsole do
         parent: :admin_console,
         visible: false,
         live_view: {PhoenixKitConsole.Web.LinkLive, :index}
+      },
+      %Tab{
+        id: :admin_console_org_new,
+        label: "New organisation",
+        gettext_backend: PhoenixKitConsole.Gettext,
+        gettext_domain: "default",
+        path: "console/orgs/new",
+        priority: 667,
+        level: :admin,
+        permission: module_key(),
+        parent: :admin_console,
+        visible: false,
+        live_view: {PhoenixKitConsole.Web.NewOrgLive, :index}
+      },
+      %Tab{
+        id: :admin_console_org_team,
+        label: "Team",
+        gettext_backend: PhoenixKitConsole.Gettext,
+        gettext_domain: "default",
+        path: "console/orgs/:id/team",
+        priority: 668,
+        level: :admin,
+        permission: module_key(),
+        parent: :admin_console,
+        visible: false,
+        live_view: {PhoenixKitConsole.Web.TeamLive, :org}
       },
       %Tab{
         id: :admin_console_site,
@@ -213,7 +317,16 @@ defmodule PhoenixKitConsole do
       dgettext_noop("default", "Overview"),
       dgettext_noop("default", "Team"),
       dgettext_noop("default", "Settings"),
-      dgettext_noop("default", "Shared")
+      dgettext_noop("default", "Shared"),
+      dgettext_noop("default", "New organisation"),
+      # notification_types/0
+      dgettext_noop("default", "The sites you follow in PhoenixKit Console"),
+      dgettext_noop("default", "Site alerts"),
+      dgettext_noop(
+        "default",
+        "A site's item needs attention or is back to normal, or a site stopped checking in"
+      ),
+      dgettext_noop("default", "Shelly sign-in on nordswitch.eu needs attention.")
     ]
   end
 
@@ -302,5 +415,6 @@ defmodule PhoenixKitConsole do
   defp slug(source), do: String.replace(source, ~r/[^a-z0-9_]/, "")
 
   defp source_icon("web_analytics"), do: "hero-chart-bar"
+  defp source_icon("app"), do: "hero-squares-plus"
   defp source_icon(_source), do: "hero-puzzle-piece"
 end

@@ -7,15 +7,25 @@ defmodule PhoenixKitConsole.Web.ItemCards do
   use Phoenix.Component
   use Gettext, backend: PhoenixKitConsole.Gettext
 
+  import PhoenixKitWeb.Components.Core.Chart, only: [sparkline: 1]
+
+  alias PhoenixKitConsole.Web.Components
+
   # Larger numbers (a site can send a 300-digit one) show as "…" and are left out of charts.
   @max_number 1.0e15
 
   attr(:items, :list, required: true)
   attr(:now, :any, required: true)
+  attr(:zone, :string, default: nil)
 
   attr(:headings, :boolean,
     default: true,
     doc: "a heading per source (false on a source's own tab)"
+  )
+
+  attr(:stale, :boolean,
+    default: false,
+    doc: "the site stopped checking in: cards are dimmed and say when they were collected"
   )
 
   def item_cards(assigns) do
@@ -36,7 +46,7 @@ defmodule PhoenixKitConsole.Web.ItemCards do
           {PhoenixKitConsole.Items.source_label(source)}
         </h4>
         <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          <.item_card :for={item <- items} item={item} now={@now} />
+          <.item_card :for={item <- items} item={item} now={@now} zone={@zone} stale={@stale} />
         </div>
       </section>
     </div>
@@ -45,14 +55,16 @@ defmodule PhoenixKitConsole.Web.ItemCards do
 
   attr(:item, :map, required: true)
   attr(:now, :any, required: true)
+  attr(:zone, :string, default: nil)
+  attr(:stale, :boolean, default: false)
 
   defp item_card(assigns) do
     ~H"""
     <div
-      class={["card bg-base-100 border", border(@item.attention)]}
+      class={["card bg-base-100 border", border(@item.attention), @stale && "opacity-60"]}
       id={"console-item-#{slug(@item.key)}"}
       data-kind={@item.kind}
-      title={updated_title(@item.collected_at)}
+      title={updated_title(@item.collected_at, @zone)}
     >
       <div class="card-body p-4 gap-2">
         <div class="flex items-start justify-between gap-2">
@@ -60,10 +72,23 @@ defmodule PhoenixKitConsole.Web.ItemCards do
             <h4 class="font-semibold text-sm">{@item.title}</h4>
             <p :if={@item.description} class="text-xs text-base-content/60">{@item.description}</p>
           </div>
-          <span :if={@item.sensitivity == "business"} class="badge badge-ghost badge-xs">
-            {gettext("business")}
+          <span class="flex gap-1 shrink-0">
+            <span
+              :if={@item[:notify]}
+              class="badge badge-info badge-xs"
+              title={gettext("The console alerts when this needs attention")}
+            >
+              {gettext("alerts")}
+            </span>
+            <span :if={@item.sensitivity == "business"} class="badge badge-ghost badge-xs">
+              {gettext("business")}
+            </span>
           </span>
         </div>
+
+        <p :if={@stale and @item.collected_at} class="text-xs text-warning" data-role="collected">
+          {gettext("Last collected %{at}", at: Components.exact_time(@item.collected_at, @zone))}
+        </p>
 
         <p :if={@item.error} class="text-sm text-error">
           {gettext("The site couldn't collect this:")} {@item.error}
@@ -86,6 +111,7 @@ defmodule PhoenixKitConsole.Web.ItemCards do
         class="text-base font-normal text-base-content/60"
       > {@item.unit}</span>
     </p>
+    <.history_spark item={@item} />
     """
   end
 
@@ -216,8 +242,10 @@ defmodule PhoenixKitConsole.Web.ItemCards do
     end)
   end
 
-  defp pair?([k, v]) when is_binary(k) and (is_binary(v) or is_number(v) or is_boolean(v)),
-    do: true
+  # A pair whose value is nil is shown as "—" (a site's "unknown"), not dropped.
+  defp pair?([k, v])
+       when is_binary(k) and (is_binary(v) or is_number(v) or is_boolean(v) or is_nil(v)),
+       do: true
 
   defp pair?(_), do: false
 
@@ -261,10 +289,33 @@ defmodule PhoenixKitConsole.Web.ItemCards do
   defp state_label(_), do: gettext("Unknown")
 
   # When it was collected, on hover: the status line at the top says how fresh the page is.
-  defp updated_title(%DateTime{} = at),
-    do: gettext("Updated %{at}", at: Calendar.strftime(at, "%Y-%m-%d %H:%M:%S UTC"))
+  defp updated_title(%DateTime{} = at, zone),
+    do: gettext("Updated %{at}", at: Components.exact_time(at, zone))
 
-  defp updated_title(_at), do: nil
+  defp updated_title(_at, _zone), do: nil
 
   defp slug(key), do: String.replace(key, ~r/[^a-zA-Z0-9_-]/, "-")
+
+  attr(:item, :map, required: true)
+
+  @doc """
+  A stat's last day as a sparkline (when the console has kept any history of it: a flat
+  line for a number that hasn't changed), which opens its history chart.
+  """
+  def history_spark(%{item: %{history: [_, _ | _]}} = assigns) do
+    ~H"""
+    <button
+      type="button"
+      class="block w-full text-primary/70 hover:text-primary cursor-pointer"
+      phx-click="history"
+      phx-value-key={@item.key}
+      title={gettext("History")}
+      id={"spark-#{slug(@item.key)}"}
+    >
+      <.sparkline values={@item.history} height={32} aria_label={gettext("Last 24 hours")} />
+    </button>
+    """
+  end
+
+  def history_spark(assigns), do: ~H""
 end

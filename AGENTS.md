@@ -21,10 +21,12 @@ what each site chooses to share and can't change anything on a site.
   shows a note, not an error.
 - **Admin surface:** parent tab `/admin/console` (priority 660, `:admin_modules`
   group, behind the `console` permission) with one dynamic sidebar child per site the
-  person sees; hidden subtabs for Add a site, Link a site, and each site's Overview,
-  Team, Settings and per-module Shared pages.
-- **Module key** `"console"`; settings prefix `console_` (one key today:
-  `console_enabled`).
+  person sees; hidden subtabs for Add a site, Link a site, New organisation, an
+  organisation's Team (`console/orgs/:id/team`, the same `TeamLive` as a site's), and each
+  site's Overview, Team, Settings and per-module Shared pages.
+- **Module key** `"console"`; settings prefix `console_` (`console_enabled`, and the
+  retention switches and ages of `PhoenixKitConsole.Retention`, set on Admin → Settings →
+  Console).
 
 ## What this module does NOT do
 
@@ -47,8 +49,10 @@ what each site chooses to share and can't change anything on a site.
   Tailwind scans its templates.
 - **No services yet.** `PhoenixKitConsole.Service` is the shape only; no service
   exists and nothing writes `phoenix_kit_console_org_services`.
-- **No notification delivery of its own.** Team notices are core `PhoenixKit.Activity`
-  entries; core's notifications deliver them (bell, inbox, email, …).
+- **No notification delivery of its own.** Team notices and alert notices are core
+  `PhoenixKit.Activity` entries; core's notifications deliver them (bell, inbox, email,
+  …), under the notification type `console` with its sub-type `alerts`
+  (`notification_types/0`, `AlertNotifyWorker.actions/0`, `visible?/2`).
 
 ## Commands
 
@@ -120,6 +124,43 @@ Strings: after adding or changing one,
   never from a site's id or a source name a site sends — those would mint a new atom
   for every site ever listed.
 
+- **The heartbeat is committed before the payload.** `CheckIns` writes the chain verdict
+  and last-seen in one transaction, then stores what the site shares in a second one that
+  re-locks the link and checks it is still `active` at the same `head_hash`. Never fold the
+  payload back into the first: a bad manifest or an oversized check-in would cost a site
+  its status. Whatever the payload step doesn't store goes back to the site as `deferred`
+  (and `refused` for a manifest), so the site resends it instead of believing it sent.
+- **Grouping, coarsening and deleting what sites shared are opt-in.** By default history
+  keeps every change at full precision (a point at the check-in's second). Grouping into
+  5-minute points, compaction to hourly/daily, deleting old daily points and snapshot
+  retention each run only when an admin ticks its own switch on Admin → Settings →
+  Console (`Retention`, settings `console_history_grouping_enabled`,
+  `console_history_compaction_enabled`, `console_history_delete_enabled`,
+  `console_snapshot_prune_enabled`, all default off; charts fold in SQL;
+  `config` gives ages only); a site's own unlink notice keeps its data (an owner deletes
+  it, `Sites.delete_shared/2`). Never add a default that deletes.
+- **Alerts live and go with their item** (`Alerts`, table `alerts`). A row is deleted when
+  its item leaves the manifest or loses `notify`, is tombstoned, has its data deleted
+  (`Snapshots.delete_item` / `delete_for_site` / `prune_older_than`), or the owner revokes
+  the site; a site's own unlink only closes them. Never add a timer that deletes alerts.
+  Only a check-in's payload step (`store_values` with `history: true`, and not for a
+  `:retry` verdict) is a reading: a live-socket frame or a resent check-in counts for
+  nothing. Every alert update runs inside `Alerts.safely/1` (a SAVEPOINT inside the
+  payload transaction), so a broken alert never costs the values.
+- **A notice carries the item's title, never its value** (`Alerts.clean_title/1`: 80
+  code points, no control or bidi characters, no URLs). Notices go to owners and
+  operators (`:receive_alerts`) who haven't muted the site, with `actor_uuid: nil`, once
+  per person and notice (`AlertNotifyWorker`, idempotent across retries), under the caps
+  it documents; a job whose alert has moved on (generation or state) sends nothing.
+- **Only declared keys are stored.** A value whose key the stored manifest doesn't list
+  is deferred, and a manifest drops the snapshots and history of keys it no longer lists.
+- **Rate limits** (core's `RateLimiter.Backend`): per address 600 protocol requests a
+  minute (`requests_per_minute`), and 60 *failed* ones (`failed_requests_per_minute`), after which even good
+  requests from it wait; per link 6 check-ins a minute (`check_ins_per_minute`, counted
+  after the signature verifies); the live route 120 upgrades a minute per address and 20
+  per link. The test config raises the per-link check-in limit and both per-address ones,
+  because every test request comes from one address.
+
 ### Landmines
 
 - **A site's live fence is its own counter, and a restore takes it back.** The console
@@ -161,19 +202,29 @@ lib/phoenix_kit_console/
 ├── nonces.ex                      single-use nonces across nodes (one conflicting insert)
 ├── identity.ex                    the console's own Ed25519 key, encrypted at rest
 ├── snapshots.ex / items.ex        what sites share: bounded storage, filtered reads
+├── history.ex                     numbers over time: on change, full precision; opt-in
+│                                  grouping and hourly/daily compaction
+├── limits.ex                      what one check-in may carry (told to sites in replies)
 ├── orgs.ex / sites.ex             organisations, memberships, invites; sites and links
 ├── team_notices.ex                activity entries when a team changes around someone
 ├── events.ex                      PubSub lifecycle events (+ Services.dispatch)
 ├── services.ex / service.ex       the service plug: shape only, none installed
 ├── renderers.ex                   who draws a site's report on this console
-├── migrations.ex                  the versioned chain, current version 7
+├── alerts.ex                      alerts: what a manifest arms, the state machine, the
+│                                  console's own (stale, unreported), mutes, test alert
+├── alert_notify_worker.ex         one notice per alert transition, to each recipient
+├── migrations.ex                  the versioned chain, current version 10
 ├── routes.ex                      the protocol routes at the root
-├── prune_worker.ex                the 5-minute Oban cron (nonces, stale links, snapshots)
+├── prune_worker.ex                the 5-minute Oban cron (nonces, stale links, the alerts
+│                                  sweep for silent sites; history
+│                                  compaction, daily-point deletion and snapshot pruning
+│                                  only when switched on)
 ├── schemas/                       org, membership, invite, site, site_link,
-│                                  link_request, snapshot, key, org_service
+│                                  link_request, snapshot, key, org_service, alert,
+│                                  alert_mute
 └── web/                           context.ex (person, org in view, role, paths),
                                    sites_live / site_live / team_live / link_live /
-                                   add_site_live, api_controller.ex,
+                                   add_site_live / new_org_live, api_controller.ex,
                                    live_socket_controller.ex, link_redirect_controller.ex,
                                    components.ex, item_cards.ex, core_overview.ex,
                                    generic_report.ex
@@ -185,12 +236,15 @@ lib/phoenix_kit_console/
 |---|---|
 | `orgs` | the owner of sites; `org_uuid` is the public id, `type` is `personal` (made for every account on first visit) or `team` |
 | `memberships` | a person's role in an org, stored as a validated string (`owner` / `operator` / `viewer`) |
-| `invites` | an email and a level; becomes a membership when the account with that confirmed email opens the console |
+| `invites` | an email and a level; becomes a membership when the account with that confirmed email accepts it (`Orgs.accept_invite/2`); never joined automatically |
 | `sites` | the stable thing; `status`: `pending`, `active`, `forked`, `quarantined`, `unlinked` (a tombstone kept for references), `provisioning` (later) |
 | `site_links` | one revocable credential per link: the site's public key, its address, the chain-token **hashes** (`head_hash`, `prev_head_hash`), wake-up and live-socket state |
 | `link_requests` | an approved linking request: the single-use code (hashed, 2 minutes) bound to key, address and callback |
 | `nonces` | claimed nonces, unique on `(link_key, nonce)` |
 | `snapshots` | the latest value of each item a site shares; `encoding` is `json` or `enc:v1` (encrypted; always for personal data) |
+| `history` | numeric `stat` values over time per site and key: raw points (`resolution` 0: one per change at the check-in's second, or 5-minute buckets with grouping on), hourly (1) and daily (2), each with last/min/max/sum/count; written on change (and once a day while a value holds), never for personal data |
+| `alerts` | one per armed item of a site (`alert_key` = the item key) and the console's own (`console.stale`, `console.unreported:<key>`): `state` ok/pending/firing/resolving/closed, counts, `generation` per incident, when notified, notices held back or suppressed |
+| `alert_mutes` | a person who muted a site's alerts |
 | `keys` | the console's own signing key, one `active` row, private key encrypted |
 | `org_services` | a service an org's owner enabled; nothing writes it yet |
 
@@ -201,8 +255,8 @@ events `:site_created`, `:site_linked`, `:site_checked_in`, `:site_live`,
 `:link_forked`, `:link_quarantined`, `:link_revoked`, `:site_unlinked`,
 `:members_changed`. Nothing is broadcast on a shared per-site topic.
 
-**Settings**: `console_enabled` is the only key (module enable/disable, through
-core's Settings API).
+**Settings**: `console_enabled` (module enable/disable) and the opt-in retention keys
+(`PhoenixKitConsole.Retention`), through core's Settings API.
 
 **Permissions**: the core permission `console` gates the whole admin area. Inside
 it, `Authz.can?/4` grants per organisation role:
@@ -210,8 +264,8 @@ it, `Authz.can?/4` grants per organisation role:
 | action | owner | operator | viewer |
 |---|---|---|---|
 | `:view`, `:view_business` | ✓ | ✓ | ✓ |
-| `:send_commands` (once commands exist), `:approve_link` | ✓ | ✓ | |
-| `:manage_sites`, `:manage_members` | ✓ | | |
+| `:send_commands` (once commands exist), `:approve_link`, `:receive_alerts` | ✓ | ✓ | |
+| `:manage_sites`, `:manage_members`, `:manage_alerts` | ✓ | | |
 
 ## Database & migrations
 
@@ -221,12 +275,19 @@ installed version in a `COMMENT ON TABLE` on `phoenix_kit_console_orgs`, and is
 returned from `migration_module/0`. `mix phoenix_kit.update` in the host generates
 the migration that calls it, honouring the host's `--prefix`.
 
-Current version **7**: v1 orgs, memberships, sites, links, link requests, nonces,
+Current version **10**: v1 orgs, memberships, sites, links, link requests, nonces,
 org services and the console's key; v2 snapshots and the manifest; v3 live view
 (lease, wake-up and socket state); v4 the three team levels; v5 invites; v6 the
 clean-up and approval-limit indexes. V7 retires organisations and revokes their
 links when account deletion removes the last owner. Keep this on the membership
-cascade so it rolls back if the account deletion fails. Adding a version means bumping
+cascade so it rolls back if the account deletion fails. V8 adds `history`, the link's
+`payload_note`, and makes that trigger delete history too (its function is built by
+`retire_function/2`, so V7 and V8 share one text). V9 adds `orgs.created_by_uuid` (no
+foreign key), which the hourly limit on new organisations counts. V10 adds `alerts`,
+`alert_mutes` and `sites.alerts_enabled` (default true), makes the retire trigger delete
+alerts and mutes too, and clears the active links' `manifest_hash`, so every site sends its
+manifest again and its `notify` fields are read (a site that never declared one is
+unaffected: core adds the key only when set). Adding a version means bumping
 `@current_version` and adding the step; every statement stays schema-qualified with
 the prefix, index names bare, existence checks anchored to the target schema, and
 each version records itself.
@@ -317,7 +378,7 @@ publish has succeeded.
   `phoenix_kit_console_org_services` until one exists.
 - **Key rotation.** `Identity` keeps one active key; retiring a row and adding one is
   not implemented. Trigger: the first rotation policy or compromise.
-- **Columns written and never read** (`fork_detected_at`, `last_ip`, `wake_ok_at`,
+- **Columns written and never read** (`fork_detected_at`, `last_ip`,
   `site_info` beyond the name) are groundwork for the fork
   and wake-up diagnostics no page shows yet. Don't drop them as dead code, and don't
   build on them without the page that justifies them.

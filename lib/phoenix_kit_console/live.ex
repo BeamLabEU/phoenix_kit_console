@@ -9,9 +9,10 @@ defmodule PhoenixKitConsole.Live do
     `POST <site>/…/console/wake` (the path the site gave in its check-in capabilities). At
     most one per site every 10 s, never while a socket is connected, only to a public
     address (`PhoenixKitConsole.Egress`). A wake counts as working only when a socket from
-    that link arrives afterwards; after 3 that never did, the console stops waking the
-    site (once an hour it tries again) and suggests "Always stay connected" to the site
-    admin in its check-in replies.
+    that link arrives right after it, before any check-in (a check-in is answered
+    `go_live`, and the socket that follows is its doing); after 3 that didn't, the console
+    stops waking the site (once an hour it tries again) and suggests "Always stay
+    connected" to the site admin in its check-in replies.
   * **Fallback**: a check-in while the lease runs is answered with `go_live`.
   * **The socket** (`PhoenixKitConsole.LiveSocket`) forwards the lease to the site
     (`stream` / `idle`), stores what the site sends and tells the open pages.
@@ -218,12 +219,14 @@ defmodule PhoenixKitConsole.Live do
     end
   end
 
-  # The previous wake produced no socket.
+  # The previous wake was never credited with a socket (`connected/2`). A socket that
+  # came some other way since (a check-in answered `go_live`) doesn't make it a success:
+  # at the usual 60 s check-ins one always comes, and the count would never reach the limit.
   defp last_wake_failed?(%SiteLink{wake_sent_at: nil}), do: false
-  defp last_wake_failed?(%SiteLink{live_connected_at: nil}), do: true
+  defp last_wake_failed?(%SiteLink{wake_ok_at: nil}), do: true
 
-  defp last_wake_failed?(%SiteLink{wake_sent_at: sent, live_connected_at: connected}),
-    do: DateTime.compare(connected, sent) == :lt
+  defp last_wake_failed?(%SiteLink{wake_sent_at: sent, wake_ok_at: ok}),
+    do: DateTime.compare(ok, sent) == :lt
 
   defp send_wake(link, url) do
     with true <- PhoenixKitConsole.enabled?(),
@@ -306,7 +309,8 @@ defmodule PhoenixKitConsole.Live do
     path = Map.get(caps || %{}, "wake_path")
     uri = URI.parse(bound || "")
 
-    if is_binary(path) and byte_size(path) <= 200 and String.starts_with?(path, "/") and
+    # A plain path only: no control characters, spaces, query or fragment (the site sends it).
+    if is_binary(path) and byte_size(path) <= 200 and path =~ ~r{\A/[A-Za-z0-9/_\-.~%+]*\z} and
          not String.starts_with?(path, "//") and uri.scheme == "https" and is_binary(uri.host) do
       {:ok,
        URI.to_string(%{
@@ -326,8 +330,9 @@ defmodule PhoenixKitConsole.Live do
 
   @doc """
   A socket of `link` connected with `fence`: records it (and that a wake worked, when one
-  was sent in the #{@wake_credit_seconds} s before it: a socket that came later came from a
-  check-in, and says nothing about wakes). `:ok`, or `:stale` when the link isn't active, or
+  was sent in the #{@wake_credit_seconds} s before it and no check-in came in between: a
+  socket that came later, or after a check-in answered `go_live`, came from the check-in
+  and says nothing about wakes). `:ok`, or `:stale` when the link isn't active, or
   this fence is not newer than the last one seen while that socket is still heard from.
 
   A fence is the site's own counter, which goes back when its database is restored. So
@@ -353,7 +358,9 @@ defmodule PhoenixKitConsole.Live do
       repo().update_all(
         from(l in SiteLink,
           where: l.uuid == ^uuid and not is_nil(l.wake_sent_at) and l.wake_sent_at <= ^now,
-          where: l.wake_sent_at >= ^DateTime.add(now, -@wake_credit_seconds)
+          where: l.wake_sent_at >= ^DateTime.add(now, -@wake_credit_seconds),
+          # Times are whole seconds: a check-in in the wake's own second counts as before it.
+          where: is_nil(l.last_check_in_at) or l.last_check_in_at <= l.wake_sent_at
         ),
         set: [wake_ok_at: now, wake_failures: 0]
       )

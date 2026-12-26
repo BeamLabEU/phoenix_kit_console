@@ -1,0 +1,24 @@
+defmodule PhoenixKitConsole.Schemas.AlertMute do
+  @moduledoc """
+  A person who muted the alerts of one site (`phoenix_kit_console_alert_mutes`). No foreign
+  key to the account (like `created_by_uuid`); the row goes with the site.
+  """
+  use Ecto.Schema
+  use PhoenixKit.SchemaPrefix
+
+  @type t :: %__MODULE__{}
+
+  @primary_key {:uuid, UUIDv7, autogenerate: true}
+
+  schema "phoenix_kit_console_alert_mutes" do
+    field(:user_uuid, UUIDv7)
+
+    belongs_to(:site, PhoenixKitConsole.Schemas.Site,
+      foreign_key: :site_uuid,
+      references: :uuid,
+      type: UUIDv7
+    )
+
+    timestamps(type: :utc_datetime, updated_at: false)
+  end
+end

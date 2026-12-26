@@ -29,6 +29,20 @@ defmodule PhoenixKitConsole.Migrations do
       `updated_at`, sites by `(status, inserted_at)`, link requests by
       `(approved_by_uuid, inserted_at)`
     * `7`: retire an organisation when deleting an account removes its last owner
+    * `8`: history (`phoenix_kit_console_history`: numeric values over time in 5-minute,
+      hourly and daily buckets, `PhoenixKitConsole.History`), what the last check-in's
+      payload came to on site links (`payload_note`, `payload_note_at`), and the
+      owner-deletion trigger deletes history too
+    * `9`: who started an organisation (`created_by_uuid` on orgs, no foreign key: it
+      outlives the account), so the per-person limit on new organisations counts what a
+      person started whatever became of their membership since
+    * `10`: alerts. `phoenix_kit_console_alerts` (one row per site and alert: an item a site
+      marks `notify`, or one of the console's own, with its state and current incident),
+      `phoenix_kit_console_alert_mutes` (a person who muted a site's alerts),
+      `alerts_enabled` on sites (the owners' switch), and every link's
+      `manifest_hash` cleared, so each site sends its manifest once more and `notify`,
+      which an older console dropped, reaches this one. The owner-deletion trigger deletes
+      alerts and mutes too
 
   Every statement is schema-qualified with the prefix, index names are bare, and existence
   checks are anchored to the target schema.
@@ -39,7 +53,7 @@ defmodule PhoenixKitConsole.Migrations do
   alias PhoenixKit.Migrations.Postgres.Helpers
 
   @initial_version 1
-  @current_version 7
+  @current_version 10
   @default_prefix "public"
   @version_table "phoenix_kit_console_orgs"
 
@@ -394,34 +408,7 @@ defmodule PhoenixKitConsole.Migrations do
     p = prefix <> ".phoenix_kit_console_"
 
     [
-      """
-      CREATE OR REPLACE FUNCTION #{p}retire_ownerless_org() RETURNS trigger
-      LANGUAGE plpgsql AS $$
-      BEGIN
-        PERFORM 1 FROM #{p}orgs WHERE uuid = OLD.org_uuid AND deleted_at IS NULL FOR UPDATE;
-        IF NOT FOUND OR EXISTS (
-          SELECT 1 FROM #{p}memberships WHERE org_uuid = OLD.org_uuid AND role = 'owner'
-        ) THEN
-          RETURN NULL;
-        END IF;
-
-        UPDATE #{p}orgs SET deleted_at = now(), updated_at = now() WHERE uuid = OLD.org_uuid;
-        DELETE FROM #{p}invites WHERE org_uuid = OLD.org_uuid;
-        DELETE FROM #{p}link_requests WHERE org_uuid = OLD.org_uuid;
-
-        UPDATE #{p}site_links SET status = 'revoked', revoked_at = now(),
-          live_seen_at = NULL, updated_at = now()
-          WHERE site_uuid IN (SELECT uuid FROM #{p}sites WHERE org_uuid = OLD.org_uuid)
-            AND status <> 'revoked';
-        UPDATE #{p}sites SET status = 'unlinked', unlinked_at = now(), updated_at = now(),
-          attention = NULL, ops_attention = NULL, live_wanted_until = NULL
-          WHERE org_uuid = OLD.org_uuid AND status <> 'unlinked';
-        DELETE FROM #{p}snapshots
-          WHERE site_uuid IN (SELECT uuid FROM #{p}sites WHERE org_uuid = OLD.org_uuid);
-        RETURN NULL;
-      END;
-      $$
-      """,
+      retire_function(prefix, false),
       drop_owner_trigger(prefix),
       """
       CREATE TRIGGER phoenix_kit_console_owner_deleted
@@ -433,6 +420,149 @@ defmodule PhoenixKitConsole.Migrations do
   end
 
   @doc false
+  # V8: history and the payload note. The trigger function of V7 is replaced so retiring an
+  # organisation also deletes its sites' history; down restores V7's.
+  def up_v8_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+    id = Helpers.uuid_v7_call(prefix)
+
+    [
+      """
+      CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_console_history (
+        uuid uuid PRIMARY KEY DEFAULT #{id},
+        site_uuid uuid NOT NULL REFERENCES #{p}phoenix_kit_console_sites(uuid) ON DELETE CASCADE,
+        item_key varchar(120) NOT NULL,
+        resolution smallint NOT NULL,
+        bucket timestamp(0) without time zone NOT NULL,
+        last double precision NOT NULL,
+        min double precision NOT NULL,
+        max double precision NOT NULL,
+        sum double precision NOT NULL,
+        count integer NOT NULL,
+        updated_at timestamp(0) without time zone NOT NULL DEFAULT now()
+      )
+      """,
+      "CREATE UNIQUE INDEX IF NOT EXISTS phoenix_kit_console_history_point_index ON #{p}phoenix_kit_console_history (site_uuid, item_key, resolution, bucket)",
+      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_history_age_index ON #{p}phoenix_kit_console_history (resolution, bucket)",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS payload_note varchar(200)",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links ADD COLUMN IF NOT EXISTS payload_note_at timestamp(0) without time zone",
+      retire_function(prefix, true)
+    ]
+  end
+
+  @doc false
+  # V9: who started an organisation. No foreign key: the count of what a person started
+  # must not lose rows when an account goes, and nothing joins on it.
+  def up_v9_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+
+    [
+      "ALTER TABLE #{p}phoenix_kit_console_orgs ADD COLUMN IF NOT EXISTS created_by_uuid uuid",
+      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_orgs_created_by_index ON #{p}phoenix_kit_console_orgs (created_by_uuid, inserted_at)",
+      # Organisations made before V9: their starter is the owner nobody invited (the
+      # count before V9), so the hour around an upgrade is no fresh start.
+      """
+      UPDATE #{p}phoenix_kit_console_orgs o SET created_by_uuid = m.user_uuid
+      FROM #{p}phoenix_kit_console_memberships m
+      WHERE o.created_by_uuid IS NULL AND o.type = 'team' AND m.org_uuid = o.uuid
+        AND m.role = 'owner' AND m.invited_by_uuid IS NULL
+      """
+    ]
+  end
+
+  @doc false
+  def down_v9_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+
+    [
+      "DROP INDEX IF EXISTS #{prefix}.phoenix_kit_console_orgs_created_by_index",
+      "ALTER TABLE #{prefix}.phoenix_kit_console_orgs DROP COLUMN IF EXISTS created_by_uuid"
+    ]
+  end
+
+  @doc false
+  # V10: alerts and mutes, the owners' switch, and a fresh manifest from every site (the
+  # `notify` field is new: a console before V10 stored manifests without it and
+  # acknowledged their hashes, so without this a site would never send it again).
+  def up_v10_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+    id = Helpers.uuid_v7_call(prefix)
+
+    [
+      """
+      CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_console_alerts (
+        uuid uuid PRIMARY KEY DEFAULT #{id},
+        site_uuid uuid NOT NULL REFERENCES #{p}phoenix_kit_console_sites(uuid) ON DELETE CASCADE,
+        link_uuid uuid,
+        alert_key varchar(160) NOT NULL,
+        source varchar(10) NOT NULL DEFAULT 'item',
+        threshold varchar(10) NOT NULL DEFAULT 'error',
+        state varchar(12) NOT NULL DEFAULT 'ok',
+        bad_count integer NOT NULL DEFAULT 0,
+        good_count integer NOT NULL DEFAULT 0,
+        generation integer NOT NULL DEFAULT 0,
+        last_observed_at timestamp(0) without time zone,
+        last_attempt_at timestamp(0) without time zone,
+        opened_at timestamp(0) without time zone,
+        confirmed_at timestamp(0) without time zone,
+        closed_at timestamp(0) without time zone,
+        close_reason varchar(20),
+        notified_at timestamp(0) without time zone,
+        notified_generation integer,
+        pending_notice_after timestamp(0) without time zone,
+        suppressed_count integer NOT NULL DEFAULT 0,
+        incidents_total integer NOT NULL DEFAULT 0,
+        inserted_at timestamp(0) without time zone NOT NULL DEFAULT now(),
+        updated_at timestamp(0) without time zone NOT NULL DEFAULT now()
+      )
+      """,
+      "CREATE UNIQUE INDEX IF NOT EXISTS phoenix_kit_console_alerts_key_index ON #{p}phoenix_kit_console_alerts (site_uuid, alert_key)",
+      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_alerts_state_index ON #{p}phoenix_kit_console_alerts (state)",
+      """
+      CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_console_alert_mutes (
+        uuid uuid PRIMARY KEY DEFAULT #{id},
+        site_uuid uuid NOT NULL REFERENCES #{p}phoenix_kit_console_sites(uuid) ON DELETE CASCADE,
+        user_uuid uuid NOT NULL,
+        inserted_at timestamp(0) without time zone NOT NULL DEFAULT now()
+      )
+      """,
+      "CREATE UNIQUE INDEX IF NOT EXISTS phoenix_kit_console_alert_mutes_index ON #{p}phoenix_kit_console_alert_mutes (site_uuid, user_uuid)",
+      "ALTER TABLE #{p}phoenix_kit_console_sites ADD COLUMN IF NOT EXISTS alerts_enabled boolean NOT NULL DEFAULT true",
+      "UPDATE #{p}phoenix_kit_console_site_links SET manifest_hash = NULL WHERE manifest_hash IS NOT NULL",
+      retire_function(prefix, true, true)
+    ]
+  end
+
+  @doc false
+  def down_v10_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+
+    [
+      retire_function(prefix, true),
+      "ALTER TABLE #{p}phoenix_kit_console_sites DROP COLUMN IF EXISTS alerts_enabled",
+      "DROP TABLE IF EXISTS #{p}phoenix_kit_console_alert_mutes",
+      "DROP TABLE IF EXISTS #{p}phoenix_kit_console_alerts"
+    ]
+  end
+
+  @doc false
+  def down_v8_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+
+    [
+      retire_function(prefix, false),
+      "ALTER TABLE #{p}phoenix_kit_console_site_links DROP COLUMN IF EXISTS payload_note_at",
+      "ALTER TABLE #{p}phoenix_kit_console_site_links DROP COLUMN IF EXISTS payload_note",
+      "DROP TABLE IF EXISTS #{p}phoenix_kit_console_history"
+    ]
+  end
+
+  @doc false
   def down_v7_statements(prefix) do
     Helpers.validate_prefix!(prefix)
 
@@ -440,6 +570,55 @@ defmodule PhoenixKitConsole.Migrations do
       drop_owner_trigger(prefix),
       "DROP FUNCTION IF EXISTS #{prefix}.phoenix_kit_console_retire_ownerless_org()"
     ]
+  end
+
+  # The function behind the owner-deletion trigger (V7); with `history?` (V8) it also
+  # deletes the retired sites' history, with `alerts?` (V10) their alerts and mutes.
+  defp retire_function(prefix, history?, alerts? \\ false) do
+    p = prefix <> ".phoenix_kit_console_"
+
+    history =
+      if history?,
+        do:
+          "\n        DELETE FROM #{p}history\n          WHERE site_uuid IN (SELECT uuid FROM #{p}sites WHERE org_uuid = OLD.org_uuid);",
+        else: ""
+
+    history =
+      if alerts?,
+        do:
+          history <>
+            "\n        DELETE FROM #{p}alerts\n          WHERE site_uuid IN (SELECT uuid FROM #{p}sites WHERE org_uuid = OLD.org_uuid);" <>
+            "\n        DELETE FROM #{p}alert_mutes\n          WHERE site_uuid IN (SELECT uuid FROM #{p}sites WHERE org_uuid = OLD.org_uuid);",
+        else: history
+
+    """
+    CREATE OR REPLACE FUNCTION #{p}retire_ownerless_org() RETURNS trigger
+    LANGUAGE plpgsql AS $$
+    BEGIN
+      PERFORM 1 FROM #{p}orgs WHERE uuid = OLD.org_uuid AND deleted_at IS NULL FOR UPDATE;
+      IF NOT FOUND OR EXISTS (
+        SELECT 1 FROM #{p}memberships WHERE org_uuid = OLD.org_uuid AND role = 'owner'
+      ) THEN
+        RETURN NULL;
+      END IF;
+
+      UPDATE #{p}orgs SET deleted_at = now(), updated_at = now() WHERE uuid = OLD.org_uuid;
+      DELETE FROM #{p}invites WHERE org_uuid = OLD.org_uuid;
+      DELETE FROM #{p}link_requests WHERE org_uuid = OLD.org_uuid;
+
+      UPDATE #{p}site_links SET status = 'revoked', revoked_at = now(),
+        live_seen_at = NULL, updated_at = now()
+        WHERE site_uuid IN (SELECT uuid FROM #{p}sites WHERE org_uuid = OLD.org_uuid)
+          AND status <> 'revoked';
+      UPDATE #{p}sites SET status = 'unlinked', unlinked_at = now(), updated_at = now(),
+        attention = NULL, ops_attention = NULL, live_wanted_until = NULL
+        WHERE org_uuid = OLD.org_uuid AND status <> 'unlinked';
+      DELETE FROM #{p}snapshots
+        WHERE site_uuid IN (SELECT uuid FROM #{p}sites WHERE org_uuid = OLD.org_uuid);#{history}
+      RETURN NULL;
+    END;
+    $$
+    """
   end
 
   defp drop_owner_trigger(prefix),
@@ -486,6 +665,12 @@ defmodule PhoenixKitConsole.Migrations do
 
   defp apply_step(:up, 7, prefix), do: Enum.each(up_v7_statements(prefix), &execute/1)
   defp apply_step(:down, 7, prefix), do: Enum.each(down_v7_statements(prefix), &execute/1)
+  defp apply_step(:up, 8, prefix), do: Enum.each(up_v8_statements(prefix), &execute/1)
+  defp apply_step(:down, 8, prefix), do: Enum.each(down_v8_statements(prefix), &execute/1)
+  defp apply_step(:up, 9, prefix), do: Enum.each(up_v9_statements(prefix), &execute/1)
+  defp apply_step(:down, 9, prefix), do: Enum.each(down_v9_statements(prefix), &execute/1)
+  defp apply_step(:up, 10, prefix), do: Enum.each(up_v10_statements(prefix), &execute/1)
+  defp apply_step(:down, 10, prefix), do: Enum.each(down_v10_statements(prefix), &execute/1)
 
   defp apply_step(direction, version, _prefix) do
     raise ArgumentError,

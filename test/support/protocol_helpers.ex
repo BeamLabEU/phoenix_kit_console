@@ -119,6 +119,17 @@ defmodule PhoenixKitConsole.ProtocolHelpers do
 
   def token, do: Crypto.random_token()
 
+  @doc """
+  Waits out the last seconds of a wall-clock minute. The rate limiter counts in fixed
+  minutes, so a test whose requests straddle two would see its counter start again and
+  the request it expects refused would pass.
+  """
+  def steady_minute(margin_ms \\ 5_000) do
+    left = 60_000 - rem(System.system_time(:millisecond), 60_000)
+    if left < margin_ms, do: Process.sleep(left + 50)
+    :ok
+  end
+
   @doc "Links a fresh site end to end; returns `%{keys, link_id, site_id, org, user, token}`."
   def linked_site(user \\ nil) do
     user = user || user_fixture()

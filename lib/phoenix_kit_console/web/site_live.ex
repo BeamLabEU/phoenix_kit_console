@@ -25,7 +25,21 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   import PhoenixKitConsole.Web.CoreOverview
 
   alias PhoenixKit.ConsoleAgent.Crypto
-  alias PhoenixKitConsole.{CheckIns, Items, Live, Renderers, Sites, Snapshots}
+  alias PhoenixKit.Notifications.{Channels, Prefs, Routing}
+  alias PhoenixKit.Users.Auth
+
+  alias PhoenixKitConsole.{
+    Alerts,
+    CheckIns,
+    History,
+    Identity,
+    Items,
+    Live,
+    Renderers,
+    Sites,
+    Snapshots
+  }
+
   alias PhoenixKitConsole.Web.{Context, GenericReport}
 
   @tick_ms 30_000
@@ -46,6 +60,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
      |> assign_clock()
      |> assign(
        user: Context.current_user(socket),
+       zone: Context.time_zone(socket),
        site: nil,
        live_state: nil,
        live_timer: false,
@@ -61,7 +76,18 @@ defmodule PhoenixKitConsole.Web.SiteLive do
        report_fence: nil,
        report_error: nil,
        report_timer: nil,
-       report_quiet: false
+       report_quiet: false,
+       payload_note: nil,
+       other_sources?: false,
+       console_fingerprint: nil,
+       history_key: nil,
+       history_period: "24h",
+       history_series: [],
+       shared_kept: false,
+       history_rows: 0,
+       alerts: [],
+       alert_prefs: nil,
+       muted: false
      )}
   end
 
@@ -86,6 +112,12 @@ defmodule PhoenixKitConsole.Web.SiteLive do
         socket =
           socket
           |> assign(link: link, state: Sites.state(site), live_state: Live.link_state(link))
+          |> assign(:shared_kept, site.status == "unlinked" and Sites.shared_data?(site.uuid))
+          |> assign(:alerts, alert_strip_items(site, link))
+          |> assign(
+            :muted,
+            Alerts.muted?(site.uuid, socket.assigns.user && socket.assigns.user.uuid)
+          )
           |> put_trail(site)
 
         socket = if mode == :open, do: want_live(socket), else: socket
@@ -93,8 +125,13 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     end
   end
 
-  defp load_tab(%{assigns: %{live_action: :settings}} = socket, _site, _link, _business),
-    do: reset_report(socket)
+  defp load_tab(%{assigns: %{live_action: :settings}} = socket, site, _link, _business) do
+    socket
+    |> reset_report()
+    |> assign_alert_prefs()
+    |> assign(:console_fingerprint, socket.assigns.console_fingerprint || console_fingerprint())
+    |> assign(:history_rows, History.count(site.uuid))
+  end
 
   defp load_tab(
          %{assigns: %{live_action: :source, source: source}} = socket,
@@ -110,15 +147,145 @@ defmodule PhoenixKitConsole.Web.SiteLive do
       if report && link.status == "active" do
         open_report(socket, report)
       else
-        items = Items.for_site(site, link, business: business)
-        socket |> reset_report() |> assign(:items, Enum.filter(items, &(&1.source == source)))
+        items =
+          site
+          |> Items.for_site(link, business: business)
+          |> Enum.filter(&(&1.source == source))
+          |> custom_order(source)
+
+        socket
+        |> reset_report()
+        |> assign(:items, with_history(items, site))
+        |> assign_alert_prefs(source)
+        |> drop_stale_chart()
       end
     end
   end
 
   defp load_tab(socket, site, link, business) do
     items = Items.for_site(site, link, business: business)
-    socket |> reset_report() |> assign(:items, Enum.filter(items, &(&1.source in [nil, "core"])))
+
+    socket
+    |> reset_report()
+    |> assign(:items, items |> Enum.filter(&(&1.source in [nil, "core"])) |> with_history(site))
+    |> assign(:payload_note, link && link.payload_note)
+    # Module items and reports have their own tabs: the overview isn't all the site shares.
+    |> assign(:other_sources?, Items.sources(link, business: business) != [])
+    |> drop_stale_chart()
+  end
+
+  # An open chart of a number the page no longer shows (the site was unlinked, the item
+  # switched off, the viewer lost business access) closes: its ✕ would not reach it.
+  # One still shown is read again, so it moves with the number and its sparkline.
+  defp drop_stale_chart(%{assigns: %{history_key: key, items: items}} = socket)
+       when is_binary(key) do
+    if Enum.any?(items, &(&1.key == key and &1.kind == "stat")) do
+      %{site: site, history_period: period} = socket.assigns
+      assign(socket, :history_series, History.series(site.uuid, key, period))
+    else
+      assign(socket, history_key: nil, history_series: [])
+    end
+  end
+
+  defp drop_stale_chart(socket), do: socket
+
+  # The Custom tab (the host application's items) puts what needs attention first, then
+  # the manifest's order.
+  defp custom_order(items, "app") do
+    Enum.sort_by(items, fn item ->
+      case item.attention do
+        "error" -> 0
+        "warning" -> 1
+        _ -> 2
+      end
+    end)
+  end
+
+  defp custom_order(items, _source), do: items
+
+  # ── alerts ─────────────────────────────────────────────────────────────
+
+  # The firing alerts of the site, for the strip above every tab: errors first, oldest
+  # first. Nothing while the owners switched the site's alerts off.
+  defp alert_strip_items(%{alerts_enabled: false}, _link), do: []
+  defp alert_strip_items(%{status: "unlinked"}, _link), do: []
+
+  defp alert_strip_items(site, link) do
+    manifest = (link && link.manifest) || []
+    by_key = Map.new(manifest, &{&1["key"], &1})
+
+    for alert <- Alerts.firing(site.uuid), do: strip_item(alert, by_key, site)
+  end
+
+  defp strip_item(alert, by_key, site) do
+    {kind, key} = alert_kind(alert.alert_key)
+    entry = key && by_key[key]
+
+    %{
+      uuid: alert.uuid,
+      kind: kind,
+      title: Alerts.clean_title(entry && entry["title"], domains: true) || key,
+      threshold: alert.threshold,
+      since: alert.confirmed_at,
+      last: alert.last_observed_at,
+      suppressed: alert.suppressed_count > 0,
+      href: alert_href(site, entry)
+    }
+  end
+
+  defp alert_kind("console.stale"), do: {:stale, nil}
+  defp alert_kind("console.unreported:" <> key), do: {:unreported, key}
+  defp alert_kind(key), do: {:item, key}
+
+  defp alert_href(site, %{"key" => key, "source" => source})
+       when is_binary(source) and source != "core" do
+    if source =~ ~r/\A[a-z0-9_]{1,60}\z/,
+      do:
+        Context.site_path(site) <>
+          "/m/" <> source <> "#console-item-" <> String.replace(key, ~r/[^a-zA-Z0-9_-]/, "-")
+  end
+
+  defp alert_href(_site, _entry), do: nil
+
+  # What this person gets: in-app, and each channel on for Site alerts (on the Custom tab
+  # and Settings, where the Alerts panel is).
+  defp assign_alert_prefs(socket, "app"), do: assign_alert_prefs(socket)
+  defp assign_alert_prefs(socket, _source), do: socket
+
+  defp assign_alert_prefs(socket) do
+    assign(socket, :alert_prefs, alert_prefs(socket.assigns.user))
+  end
+
+  defp alert_prefs(%{uuid: uuid}) do
+    action = "console.alert_firing"
+    user = Auth.get_user(uuid)
+    targets = user |> Routing.targets_for_action(action) |> Enum.map(&elem(&1, 0))
+
+    %{
+      in_app: Prefs.user_wants?(uuid, action),
+      channels: for(ch <- Channels.shown(), do: {Channels.label(ch), ch in targets})
+    }
+  rescue
+    _ -> %{in_app: true, channels: []}
+  end
+
+  defp alert_prefs(_user), do: nil
+
+  # The last day of each number shown, for its sparkline (`item.history`).
+  # The console's own key, as the site shows it ("Console key") when a link is confirmed.
+  defp console_fingerprint do
+    case Identity.fingerprint() do
+      fingerprint when is_binary(fingerprint) -> fingerprint
+      _ -> nil
+    end
+  rescue
+    _ -> nil
+  end
+
+  defp with_history(items, site) do
+    keys = for %{kind: "stat", key: key} <- items, do: key
+    recent = History.recent(site.uuid, keys)
+    Enum.map(items, &Map.put(&1, :history, Map.get(recent, &1.key, [])))
   end
 
   defp put_trail(socket, site) do
@@ -130,6 +297,9 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   end
 
   # Opening the overview asks for live values; the page renews it while open.
+  # An unlinked site has no link to wake: nothing is asked of it (or written for it).
+  defp want_live(%{assigns: %{site: %{status: "unlinked"}}} = socket), do: socket
+
   defp want_live(%{assigns: %{live_action: action, site: %{} = site}} = socket)
        when action in [:show, :source] do
     if connected?(socket) do
@@ -395,6 +565,18 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     end
   end
 
+  def handle_event("delete_shared", _params, socket) do
+    message =
+      case Sites.delete_shared(socket.assigns.site, socket.assigns.user) do
+        :ok -> {:info, gettext("What this site shared is deleted.")}
+        {:error, :forbidden} -> {:error, gettext("Only an owner can delete what a site shared.")}
+        {:error, _} -> {:error, gettext("Revoke the site's link first.")}
+      end
+
+    {kind, text} = message
+    {:noreply, socket |> put_flash(kind, text) |> load()}
+  end
+
   def handle_event("accept", _params, socket) do
     message =
       case Sites.accept_installation(socket.assigns.site, socket.assigns.user) do
@@ -407,12 +589,94 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     {:noreply, socket |> put_flash(kind, text) |> load()}
   end
 
+  def handle_event("toggle_mute", _params, socket) do
+    %{site: site, user: user, muted: muted} = socket.assigns
+
+    # Only someone who receives alerts has anything to mute (an unmute always works).
+    if muted or Context.can?(socket.assigns, :receive_alerts) do
+      :ok = Alerts.set_muted(site, user, not muted)
+
+      text =
+        if muted,
+          do: gettext("You get this site's alerts again."),
+          else: gettext("This site's alerts are muted for you.")
+
+      {:noreply, socket |> put_flash(:info, text) |> load()}
+    else
+      {:noreply, put_flash(socket, :error, gettext("Only owners and operators receive alerts."))}
+    end
+  end
+
+  def handle_event("send_test_alert", _params, socket) do
+    message =
+      case Alerts.send_test(socket.assigns.site, socket.assigns.user) do
+        :ok ->
+          {:info, gettext("Test alert sent. It arrives wherever your Site alerts go.")}
+
+        {:error, :too_soon} ->
+          {:error, gettext("A test alert was sent less than 10 minutes ago.")}
+
+        {:error, :disabled} ->
+          {:error, gettext("Alerts for this site are off, for everyone.")}
+
+        {:error, :forbidden} ->
+          {:error, gettext("Only owners and operators receive alerts.")}
+      end
+
+    {kind, text} = message
+    {:noreply, put_flash(socket, kind, text)}
+  end
+
+  def handle_event("toggle_alerts", _params, socket) do
+    site = socket.assigns.site
+
+    case Alerts.set_enabled(site, socket.assigns.user, not site.alerts_enabled) do
+      :ok ->
+        text =
+          if site.alerts_enabled,
+            do: gettext("Alerts for this site are off, for everyone."),
+            else: gettext("Alerts for this site are on.")
+
+        {:noreply, socket |> put_flash(:info, text) |> load()}
+
+      {:error, :forbidden} ->
+        {:noreply, put_flash(socket, :error, gettext("Only an owner can switch alerts."))}
+    end
+  end
+
   def handle_event("filter", params, %{assigns: %{live_action: :source, report: %{}}} = socket) do
     {:noreply, socket |> assign(:report_params, report_params(params)) |> ask()}
   end
 
   def handle_event("retry_report", _params, %{assigns: %{report: %{}}} = socket),
     do: {:noreply, ask(socket)}
+
+  # A number's history: only a key among the items this person sees (so a viewer can't ask
+  # for a business number's history by name).
+  def handle_event("history", %{"key" => key} = params, socket) do
+    period = if params["period"] in History.periods(), do: params["period"], else: "24h"
+
+    # The settings tab and a report tab load no items: nothing opens there.
+    items = Map.get(socket.assigns, :items) || []
+    visible? = Enum.any?(items, &(&1.key == key and &1.kind == "stat"))
+
+    cond do
+      not visible? ->
+        {:noreply, socket}
+
+      # The card's sparkline or the chart's ✕ again: close it.
+      is_nil(params["period"]) and socket.assigns.history_key == key ->
+        {:noreply, assign(socket, history_key: nil, history_series: [])}
+
+      true ->
+        {:noreply,
+         assign(socket,
+           history_key: key,
+           history_period: period,
+           history_series: History.series(socket.assigns.site.uuid, key, period)
+         )}
+    end
+  end
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
@@ -423,12 +687,30 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     ~H"""
     <div class="container flex flex-col mx-auto px-4 py-6" id={"site-#{@site.uuid}"}>
       <div class="w-full max-w-2xl mx-auto space-y-6">
-        <.state_alerts state={@state} />
+        <.state_alerts
+        state={@state}
+        site={@site}
+        zone={@zone}
+        shared_kept={@shared_kept}
+        can_manage={Context.can?(assigns, :manage_sites)}
+      />
+        <.alert_strip alerts={@alerts} now={@now} zone={@zone} />
         <.settings_tab
           site={@site}
           link={@link}
           state={@state}
+          zone={@zone}
           can_manage={Context.can?(assigns, :manage_sites)}
+          console_fingerprint={@console_fingerprint}
+          history_rows={@history_rows}
+        />
+        <.alerts_panel
+          :if={@site.status != "unlinked"}
+          site={@site}
+          prefs={@alert_prefs}
+          muted={@muted}
+          can_receive={Context.can?(assigns, :receive_alerts)}
+          can_manage={Context.can?(assigns, :manage_alerts)}
         />
       </div>
     </div>
@@ -438,8 +720,16 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   def render(%{live_action: :source} = assigns) do
     ~H"""
     <div class="container flex flex-col mx-auto px-4 py-6 gap-4" id={"site-#{@site.uuid}"}>
-      <.summary site={@site} state={@state} live_state={@live_state} now={@now} />
-      <.state_alerts state={@state} />
+      <.summary site={@site} state={@state} live_state={@live_state} now={@now} zone={@zone} />
+      <.state_alerts
+        state={@state}
+        site={@site}
+        zone={@zone}
+        shared_kept={@shared_kept}
+        can_manage={Context.can?(assigns, :manage_sites)}
+      />
+      <.alert_strip alerts={@alerts} now={@now} zone={@zone} />
+      <.stale_banner :if={@state == :stale} site={@site} now={@now} zone={@zone} />
 
       <%= cond do %>
         <% @report && @report_view -> %>
@@ -461,7 +751,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
             asking={not is_nil(@report_query) and is_nil(@report_error) and not @report_quiet}
             error={@report_error}
             live_state={@live_state}
-            now={@now}
+            now={@now} zone={@zone}
           />
           <.render_report
             :if={@report_data}
@@ -478,7 +768,28 @@ defmodule PhoenixKitConsole.Web.SiteLive do
             <p>{waiting_text(@live_state, @report_error)}</p>
           </div>
         <% true -> %>
-          <.item_cards items={@items} now={@now} headings={false} />
+          <.history_chart
+            :if={@history_key}
+            key={@history_key}
+            period={@history_period}
+            series={@history_series}
+            items={@items}
+          />
+          <.item_cards
+            items={@items}
+            now={@now}
+            zone={@zone}
+            headings={false}
+            stale={@state == :stale}
+          />
+          <.alerts_panel
+            :if={@source == "app"}
+            site={@site}
+            prefs={@alert_prefs}
+            muted={@muted}
+            can_receive={Context.can?(assigns, :receive_alerts)}
+            can_manage={Context.can?(assigns, :manage_alerts)}
+          />
       <% end %>
     </div>
     """
@@ -487,9 +798,18 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   def render(assigns) do
     ~H"""
     <div class="container flex flex-col mx-auto px-4 py-6 gap-4" id={"site-#{@site.uuid}"}>
-      <.summary site={@site} state={@state} live_state={@live_state} now={@now} />
+      <.summary site={@site} state={@state} live_state={@live_state} now={@now} zone={@zone} />
 
-      <.state_alerts state={@state} />
+      <.state_alerts
+        state={@state}
+        site={@site}
+        zone={@zone}
+        shared_kept={@shared_kept}
+        can_manage={Context.can?(assigns, :manage_sites)}
+      />
+
+      <.alert_strip alerts={@alerts} now={@now} zone={@zone} />
+      <.stale_banner :if={@state == :stale} site={@site} now={@now} zone={@zone} />
 
       <p :if={@live_state == :unreachable} class="text-sm text-base-content/70" id="live-unreachable">
         {gettext(
@@ -498,7 +818,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
       </p>
 
       <.empty_state
-        :if={@items == []}
+        :if={@items == [] and @state != :unlinked and not @other_sources?}
         icon="hero-squares-2x2"
         title={gettext("Nothing shared yet")}
         description={
@@ -507,15 +827,293 @@ defmodule PhoenixKitConsole.Web.SiteLive do
           )
         }
       />
-      <.core_overview :if={@items != []} items={@items} now={@now} site={@site} />
+      <p
+        :if={@items == [] and @state != :unlinked and @other_sources?}
+        class="text-sm text-base-content/70"
+        id="overview-other-tabs"
+      >
+        {gettext(
+          "The site shares nothing from PhoenixKit itself. What it shares is under its module tabs."
+        )}
+      </p>
+      <.payload_note :if={@state != :unlinked} note={@payload_note} />
+      <.history_chart
+        :if={@history_key}
+        key={@history_key}
+        period={@history_period}
+        series={@history_series}
+        items={@items}
+      />
+      <.core_overview :if={@items != []} items={@items} now={@now} zone={@zone} site={@site} />
+    </div>
+    """
+  end
+
+  attr(:alerts, :list, required: true)
+  attr(:now, :any, required: true)
+  attr(:zone, :string, default: nil)
+
+  # The site's firing alerts, above every tab.
+  defp alert_strip(%{alerts: []} = assigns), do: ~H""
+
+  defp alert_strip(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-2" id="alert-strip" role="status">
+      <div
+        :for={alert <- @alerts}
+        class={[
+          "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-4 py-2 text-sm",
+          if(alert.threshold == "error",
+            do: "border-error/40 bg-error/5",
+            else: "border-warning/40 bg-warning/5"
+          )
+        ]}
+        id={"alert-" <> alert.uuid}
+      >
+        <.icon
+          name={if(alert.kind == :stale, do: "hero-signal-slash", else: "hero-bell-alert")}
+          class={"w-5 h-5 shrink-0 " <> if(alert.threshold == "error", do: "text-error", else: "text-warning")}
+        />
+        <span class="font-semibold">{alert_title(alert)}</span>
+        <span class={["badge badge-sm", if(alert.threshold == "error", do: "badge-error", else: "badge-warning")]}>
+          {if(alert.threshold == "error", do: gettext("Error"), else: gettext("Warning"))}
+        </span>
+        <span class="text-xs text-base-content/70 [&_time]:pointer-events-none">
+          {gettext("since")} <.ago datetime={alert.since} now={@now} zone={@zone} />
+          <span :if={alert.kind == :item and alert.last}>
+            · {gettext("last reading")} <.ago datetime={alert.last} now={@now} zone={@zone} />
+          </span>
+        </span>
+        <span :if={alert.suppressed} class="text-xs text-warning">
+          {gettext("notice not sent: limit reached")}
+        </span>
+        <a :if={alert.href} href={alert.href} class="link link-hover text-xs ml-auto">
+          {gettext("Show")}
+        </a>
+      </div>
+    </div>
+    """
+  end
+
+  defp alert_title(%{kind: :stale}), do: gettext("Site stopped checking in")
+
+  defp alert_title(%{kind: :unreported, title: title}),
+    do: gettext("%{title}: not reported", title: title)
+
+  defp alert_title(%{title: title}), do: title
+
+  attr(:site, :map, required: true)
+  attr(:now, :any, required: true)
+  attr(:zone, :string, default: nil)
+
+  defp stale_banner(assigns) do
+    ~H"""
+    <div class="alert alert-warning text-sm [&_time]:pointer-events-none" id="stale-banner" role="status">
+      <.icon name="hero-signal-slash" class="w-5 h-5" />
+      <span>
+        {gettext("Site stopped checking in. Last seen")}
+        <.ago datetime={@site.last_seen_at} now={@now} zone={@zone} />.
+        {gettext("Values below may be out of date.")}
+      </span>
     </div>
     """
   end
 
   attr(:site, :map, required: true)
+  attr(:prefs, :map, default: nil)
+  attr(:muted, :boolean, default: false)
+  attr(:can_receive, :boolean, default: false)
+  attr(:can_manage, :boolean, default: false)
+
+  # Who gets this site's alerts, and how: this person's channels, mute, a test, and the
+  # owners' switch.
+  defp alerts_panel(assigns) do
+    ~H"""
+    <details class="collapse collapse-arrow rounded-xl border border-base-300 bg-base-100" id="alerts-panel">
+      <summary class="collapse-title font-semibold flex items-center gap-2">
+        <.icon name="hero-bell" class="w-5 h-5" /> {gettext("Alerts")}
+        <span :if={not @site.alerts_enabled} class="badge badge-ghost badge-sm">{gettext("off")}</span>
+        <span :if={@site.alerts_enabled and @muted} class="badge badge-ghost badge-sm">{gettext("muted")}</span>
+      </summary>
+      <div class="collapse-content flex flex-col gap-3 text-sm">
+        <p class="text-base-content/70">
+          {gettext(
+            "Owners and operators are told when an item the site marks for alerts needs attention, when it is back to normal, and when the site stops checking in. Viewers aren't."
+          )}
+        </p>
+        <p :if={not @site.alerts_enabled} class="text-warning" id="alerts-off-note">
+          {gettext("An owner switched this site's alerts off: nobody is told.")}
+        </p>
+
+        <div :if={@can_receive and @prefs} class="flex flex-wrap items-center gap-2" id="alert-channels">
+          <span>{gettext("You get these alerts:")}</span>
+          <span class={["badge badge-sm", if(@prefs.in_app, do: "badge-success", else: "badge-ghost")]}>
+            {gettext("in the console")} {if(@prefs.in_app, do: "✓", else: "✗")}
+          </span>
+          <span
+            :for={{label, on} <- @prefs.channels}
+            class={["badge badge-sm", if(on, do: "badge-success", else: "badge-ghost")]}
+          >
+            {label} {if(on, do: "✓", else: "✗")}
+          </span>
+          <a href={PhoenixKit.Utils.Routes.path("/admin/notifications/settings")} class="link text-xs">
+            {gettext("Notification settings")}
+          </a>
+        </div>
+        <p :if={@can_receive and @prefs} class="text-xs text-base-content/60">
+          {gettext(
+            "Email, Telegram and other channels send alerts only once you turn them on for Console → Site alerts in your notification settings."
+          )}
+        </p>
+        <p :if={not @can_receive} class="text-base-content/60">
+          {gettext("As a viewer you don't receive this site's alerts.")}
+        </p>
+
+        <div class="flex flex-wrap gap-2">
+          <button
+            :if={@can_receive}
+            type="button"
+            phx-click="toggle_mute"
+            class="btn btn-sm btn-outline"
+            id="alerts-mute"
+          >
+            {if(@muted, do: gettext("Unmute alerts from this site"), else: gettext("Mute alerts from this site"))}
+          </button>
+          <button
+            :if={@can_receive and @site.alerts_enabled}
+            type="button"
+            phx-click="send_test_alert"
+            class="btn btn-sm btn-outline"
+            id="alerts-test"
+          >
+            {gettext("Send test alert")}
+          </button>
+          <button
+            :if={@can_manage}
+            type="button"
+            phx-click="toggle_alerts"
+            class={["btn btn-sm ml-auto", if(@site.alerts_enabled, do: "btn-ghost", else: "btn-primary")]}
+            id="alerts-switch"
+          >
+            {if(@site.alerts_enabled,
+              do: gettext("Switch alerts off for everyone"),
+              else: gettext("Switch alerts on")
+            )}
+          </button>
+        </div>
+      </div>
+    </details>
+    """
+  end
+
+  attr(:note, :string, default: nil)
+
+  # What the last check-in's payload came to, when not everything was stored.
+  defp payload_note(%{note: nil} = assigns), do: ~H""
+
+  defp payload_note(assigns) do
+    assigns = assign(assigns, :text, payload_note_text(assigns.note))
+
+    ~H"""
+    <div class="alert alert-warning text-sm" id="payload-note" role="status">
+      <span class="hero-exclamation-triangle w-5 h-5"></span>
+      <span>{@text}</span>
+    </div>
+    """
+  end
+
+  defp payload_note_text("deferred:" <> n) do
+    count = String.to_integer(n)
+
+    ngettext(
+      "The site's last check-in sent more than this console stores at once: %{count} item was left for later. The site sends it again with its next update, which for an hourly or daily item can take up to an hour or a day.",
+      "The site's last check-in sent more than this console stores at once: %{count} items were left for later. The site sends them again with their next update, which for hourly or daily items can take up to an hour or a day.",
+      count
+    )
+  end
+
+  # Not a fault of the site's list: the console doesn't hold the one the site has (a
+  # restored database, a list refused earlier), and the site sends it next time.
+  defp payload_note_text("manifest_refused:needed"),
+    do:
+      gettext(
+        "The console is waiting for the site's list of shared items, which the site sends with its next check-in. Until then nothing it shares is updated."
+      )
+
+  defp payload_note_text("manifest_refused:" <> _),
+    do:
+      gettext(
+        "The console refused the site's list of shared items (too many, or not well formed), so nothing it shares is updated. Its admin can switch some items off in the site's Settings → Console."
+      )
+
+  defp payload_note_text("failed:" <> _),
+    do:
+      gettext(
+        "The console couldn't store what the site's last check-in shared. The site sends it again with its next update, which for hourly or daily items can take up to an hour or a day."
+      )
+
+  defp payload_note_text(_), do: nil
+
+  attr(:key, :string, required: true)
+  attr(:period, :string, required: true)
+  attr(:series, :list, required: true)
+  attr(:items, :list, required: true)
+
+  defp history_chart(assigns) do
+    item = Enum.find(assigns.items, &(&1.key == assigns.key))
+    assigns = assign(assigns, title: item && item.title, unit: item && item.unit)
+
+    ~H"""
+    <div class="rounded-xl border border-base-300 bg-base-100 p-4 flex flex-col gap-3" id="history-chart">
+      <div class="flex items-center gap-2 flex-wrap">
+        <h3 class="font-semibold">{@title}</h3>
+        <div class="join ml-auto">
+          <button
+            :for={period <- PhoenixKitConsole.History.periods()}
+            type="button"
+            class={["join-item btn btn-xs", period == @period && "btn-active"]}
+            phx-click="history"
+            phx-value-key={@key}
+            phx-value-period={period}
+          >
+            {period_label(period)}
+          </button>
+        </div>
+        <button type="button" class="btn btn-ghost btn-xs btn-square" phx-click="history" phx-value-key={@key} aria-label={gettext("Close")}>
+          <span class="hero-x-mark w-4 h-4"></span>
+        </button>
+      </div>
+      <p :if={length(@series) < 2} class="text-sm text-base-content/60">
+        {gettext("No history for this period yet: the console keeps a number from the site's check-ins once it changes.")}
+      </p>
+      <div :if={length(@series) >= 2} class="flex gap-2">
+        <div class="flex flex-col justify-between text-xs text-base-content/60 tabular-nums text-right">
+          <span>{format(Enum.max(Enum.map(@series, &elem(&1, 1))))}</span>
+          <span>{format(Enum.min(Enum.map(@series, &elem(&1, 1))))}</span>
+        </div>
+        <.line_chart
+          id={"history-#{@key}"}
+          data={@series}
+          step={true}
+          height={160}
+          class="text-primary flex-1"
+          aria_label={@title}
+        />
+      </div>
+    </div>
+    """
+  end
+
+  defp period_label("24h"), do: gettext("24 h")
+  defp period_label("7d"), do: gettext("7 days")
+  defp period_label("30d"), do: gettext("30 days")
+  defp period_label("1y"), do: gettext("Year")
+
+  attr(:site, :map, required: true)
   attr(:state, :atom, required: true)
   attr(:live_state, :atom, default: nil)
   attr(:now, :any, required: true)
+  attr(:zone, :string, default: nil)
 
   defp summary(assigns) do
     assigns =
@@ -541,7 +1139,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
         </span>
         <span class="font-semibold">{mode_title(@mode, @state)}</span>
         <span class="text-sm text-base-content/70 [&_time]:pointer-events-none">
-          <.mode_detail mode={@mode} site={@site} delay={@delay} now={@now} />
+          <.mode_detail mode={@mode} site={@site} delay={@delay} now={@now} zone={@zone} />
         </span>
       </div>
 
@@ -609,6 +1207,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   attr(:site, :map, required: true)
   attr(:delay, :integer, required: true)
   attr(:now, :any, required: true)
+  attr(:zone, :string, default: nil)
 
   defp mode_detail(%{mode: :live} = assigns) do
     ~H"""
@@ -618,20 +1217,20 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   defp mode_detail(%{mode: :connecting} = assigns) do
     ~H"""
-    {gettext("showing the last check-in,")} <.ago datetime={@site.last_seen_at} now={@now} />
+    {gettext("showing the last check-in,")} <.ago datetime={@site.last_seen_at} now={@now} zone={@zone} />
     """
   end
 
   defp mode_detail(%{mode: :checking_in} = assigns) do
     ~H"""
     {gettext("updates about every %{n} s", n: @delay)} ·
-    {gettext("last check-in")} <.ago datetime={@site.last_seen_at} now={@now} />
+    {gettext("last check-in")} <.ago datetime={@site.last_seen_at} now={@now} zone={@zone} />
     """
   end
 
   defp mode_detail(%{mode: :silent} = assigns) do
     ~H"""
-    {gettext("last check-in")} <.ago datetime={@site.last_seen_at} now={@now} /> ·
+    {gettext("last check-in")} <.ago datetime={@site.last_seen_at} now={@now} zone={@zone} /> ·
     {gettext("the site may be down, or unable to reach the console")}
     """
   end
@@ -641,7 +1240,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   defp mode_detail(assigns) do
     ~H"""
-    {gettext("last check-in")} <.ago datetime={@site.last_seen_at} now={@now} />
+    {gettext("last check-in")} <.ago datetime={@site.last_seen_at} now={@now} zone={@zone} />
     """
   end
 
@@ -656,12 +1255,13 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   attr(:error, :any, default: nil)
   attr(:live_state, :atom, default: nil)
   attr(:now, :any, required: true)
+  attr(:zone, :string, default: nil)
 
   defp report_status(assigns) do
     ~H"""
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/60" id="report-status">
       <span :if={@at && @live_state != :live} class="[&_time]:pointer-events-none">
-        {gettext("Report from")} <.ago datetime={@at} now={@now} />
+        {gettext("Report from")} <.ago datetime={@at} now={@now} zone={@zone} />
       </span>
       <span :if={@asking and @at} class="flex items-center gap-1">
         <span class="loading loading-spinner loading-xs"></span> {gettext("Asking the site…")}
@@ -700,14 +1300,48 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   defp error_text(_), do: gettext("The site couldn't make the report.")
 
   attr(:state, :atom, required: true)
+  attr(:site, :map, required: true)
+  attr(:zone, :string, default: nil)
+  attr(:shared_kept, :boolean, default: false)
+  attr(:can_manage, :boolean, default: false)
 
   defp state_alerts(assigns) do
     ~H"""
+    <div :if={@state == :unlinked} class="alert text-sm" id="site-unlinked">
+      <.icon name="hero-no-symbol" class="w-5 h-5" />
+      <span :if={@shared_kept}>
+        {gettext(
+          "Unlinked since %{date}: its link was revoked here, or the site removed it. It no longer reports. What it shared is kept until an owner deletes it. Its admin can link it again from the site's Settings → Console.",
+          date: exact_time(@site.unlinked_at, @zone, seconds: false)
+        )}
+      </span>
+      <span :if={not @shared_kept}>
+        {gettext(
+          "Unlinked since %{date}: its link was revoked here, or the site removed it. It no longer reports, and what it shared is gone. Its admin can link it again from the site's Settings → Console.",
+          date: exact_time(@site.unlinked_at, @zone, seconds: false)
+        )}
+      </span>
+      <button
+        :if={@shared_kept and @can_manage}
+        type="button"
+        phx-click="delete_shared"
+        class="btn btn-sm btn-error btn-outline"
+        id="site-delete-shared"
+        {confirm_attrs(
+          gettext("Its snapshots and history are deleted for good."),
+          title: gettext("Delete what this site shared?"),
+          label: gettext("Delete"),
+          danger: true
+        )}
+      >
+        {gettext("Delete what this site shared")}
+      </button>
+    </div>
     <div :if={@state == :forked} class="alert alert-error text-sm" id="site-forked">
       <.icon name="hero-exclamation-triangle" class="w-5 h-5" />
       <span>
         {gettext(
-          "Two installations of this site checked in with the same link: its database was probably copied to another server (staging made from production). Nothing from it counts until you decide. Revoke the link in Settings, then link the copy you keep again."
+          "Two installations of this site checked in with the same link: its database was probably copied to another server (staging made from production). Nothing from it counts until you decide. First find the other installation and stop it, or switch its console link off, so it can't link again. Then revoke the link in Settings and link the copy you keep again. Revoking removes what this console kept for the site: its snapshots and history."
         )}
       </span>
     </div>
@@ -725,7 +1359,10 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   attr(:site, :map, required: true)
   attr(:link, :map, default: nil)
   attr(:state, :atom, required: true)
+  attr(:zone, :string, default: nil)
   attr(:can_manage, :boolean, required: true)
+  attr(:console_fingerprint, :string, default: nil)
+  attr(:history_rows, :integer, default: 0)
 
   defp settings_tab(assigns) do
     ~H"""
@@ -741,10 +1378,21 @@ defmodule PhoenixKitConsole.Web.SiteLive do
           <dt class="text-base-content/60">PhoenixKit</dt>
           <dd>{@site.phoenix_kit_version || "—"}</dd>
           <dt class="text-base-content/60">{gettext("Linked")}</dt>
-          <dd>{Context.when_text(@link && @link.activated_at)}</dd>
+          <dd>{exact_time(@link && @link.activated_at, @zone, seconds: false)}</dd>
           <dt class="text-base-content/60">{gettext("Site key")}</dt>
           <dd class="font-mono text-xs break-all">{fingerprint(@link && @link.public_key)}</dd>
+          <dt class="text-base-content/60">{gettext("Console key")}</dt>
+          <dd class="font-mono text-xs break-all" id="console-key-fingerprint">
+            {@console_fingerprint || "—"}
+          </dd>
+          <dt class="text-base-content/60">{gettext("History points")}</dt>
+          <dd id="site-history-rows">{@history_rows}</dd>
         </dl>
+        <p class="text-xs text-base-content/60">
+          {gettext(
+            "The site shows both key fingerprints on its Console settings page; they match these."
+          )}
+        </p>
         <p class="text-xs text-base-content/60">
           {gettext(
             "The site's name and what it shares are set on the site itself, in its Settings → Console."
@@ -784,9 +1432,14 @@ defmodule PhoenixKitConsole.Web.SiteLive do
           <button
             type="button"
             phx-click="revoke"
-            data-confirm={gettext("Revoke this site's link? It stops reporting until linked again.")}
             class="btn btn-sm btn-error btn-outline"
             id="site-revoke"
+            {confirm_attrs(
+              gettext("It stops reporting until its admin links it again."),
+              title: gettext("Revoke this site's link?"),
+              label: gettext("Revoke link"),
+              danger: true
+            )}
           >
             {gettext("Revoke link")}
           </button>

@@ -12,7 +12,9 @@ defmodule PhoenixKitConsole.Authz do
   | `:view_business` (items a site marks business: revenue, user counts) | ✓ | ✓ | ✓ |
   | `:send_commands` (actions on a site, once there are any) | ✓ | ✓ | |
   | `:approve_link` (link a site into the organisation) | ✓ | ✓ | |
+  | `:receive_alerts` (a site's alerts, `PhoenixKitConsole.Alerts`) | ✓ | ✓ | |
   | `:manage_sites` (revoke a link, accept a restored installation) | ✓ | | |
+  | `:manage_alerts` (a site's alerts on or off for everyone) | ✓ | | |
   | `:manage_members` | ✓ | | |
 
   `:view_business` stays a separate action so a narrower level can be added later
@@ -31,10 +33,12 @@ defmodule PhoenixKitConsole.Authz do
       :view_business,
       :send_commands,
       :approve_link,
+      :receive_alerts,
       :manage_sites,
+      :manage_alerts,
       :manage_members
     ],
-    "operator" => [:view, :view_business, :send_commands, :approve_link],
+    "operator" => [:view, :view_business, :send_commands, :approve_link, :receive_alerts],
     "viewer" => [:view, :view_business]
   }
 

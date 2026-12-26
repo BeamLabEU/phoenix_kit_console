@@ -13,13 +13,18 @@ defmodule PhoenixKitConsole.Web.LiveSocketController do
 
   alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
   alias PhoenixKit.Users.RateLimiter.Backend
+  alias PhoenixKit.Utils.IpAddress
   alias PhoenixKitConsole.{LiveSocket, Nonces}
   alias PhoenixKitConsole.Schemas.SiteLink
+  alias PhoenixKitConsole.Web.ApiController
 
   @max_frame 256 * 1024
 
   def connect(conn, params) do
-    with {:ok, fence} <- fence(params),
+    ip = client_ip(conn)
+
+    with :ok <- allow_ip(ip),
+         {:ok, fence} <- fence(params),
          {:ok, env} <- read(conn),
          {:ok, link} <- find(env.link),
          {:ok, key} <- key(link),
@@ -35,8 +40,34 @@ defmodule PhoenixKitConsole.Web.LiveSocketController do
       )
       |> halt()
     else
-      {:error, reason} -> refuse(conn, reason)
+      {:error, :too_many} = error ->
+        refuse(conn, elem(error, 1))
+
+      {:error, reason} ->
+        ApiController.count_failure(ip)
+        refuse(conn, reason)
     end
+  end
+
+  # Before the envelope is read: 120 upgrade attempts a minute from one address, and none
+  # once its protocol requests keep failing (the check-in route's counter).
+  defp allow_ip(ip) do
+    cond do
+      ApiController.failures_exceeded?(ip) ->
+        {:error, :too_many}
+
+      match?({:deny, _}, Backend.hit("console_live_ip:#{ip || "unknown"}", 60_000, 120)) ->
+        {:error, :too_many}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp client_ip(conn) do
+    IpAddress.extract_from_conn(conn)
+  rescue
+    _ -> nil
   end
 
   # At most 15 digits: always inside a bigint.

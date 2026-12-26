@@ -11,82 +11,77 @@
 msgid ""
 msgstr ""
 
-#: lib/phoenix_kit_console/team_notices.ex:28
+#: lib/phoenix_kit_console/team_notices.ex:37
 #, elixir-autogen, elixir-format
 msgid "%{actor} added you to the team of %{sites}, as %{level}."
 msgstr ""
 
-#: lib/phoenix_kit_console/team_notices.ex:77
+#: lib/phoenix_kit_console/team_notices.ex:101
 #, elixir-autogen, elixir-format
 msgid "%{actor} changed your access to %{sites} to %{level}."
 msgstr ""
 
-#: lib/phoenix_kit_console/team_notices.ex:44
-#, elixir-autogen, elixir-format
-msgid "%{actor} invited you to the team of %{sites}, as %{level}. Open the console to join."
-msgstr ""
-
-#: lib/phoenix_kit_console/team_notices.ex:92
+#: lib/phoenix_kit_console/team_notices.ex:116
 #, elixir-autogen, elixir-format
 msgid "%{actor} removed you from the team of %{sites}."
 msgstr ""
 
-#: lib/phoenix_kit_console/team_notices.ex:176
+#: lib/phoenix_kit_console/team_notices.ex:399
 #, elixir-autogen, elixir-format
 msgid "%{a} and %{b}"
 msgstr ""
 
-#: lib/phoenix_kit_console/team_notices.ex:177
+#: lib/phoenix_kit_console/team_notices.ex:400
 #, elixir-autogen, elixir-format
 msgid "%{a}, %{b} and %{count} more"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:410
+#: lib/phoenix_kit_console/web/team_live.ex:534
 #, elixir-autogen, elixir-format
 msgid "%{email} won't be able to join with it."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:361
+#: lib/phoenix_kit_console/web/team_live.ex:485
 #, elixir-autogen, elixir-format
 msgid "%{name} will no longer see these sites."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/components.ex:68
+#: lib/phoenix_kit_console/web/components.ex:150
 #, elixir-autogen, elixir-format
 msgid "%{n}d ago"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/components.ex:67
+#: lib/phoenix_kit_console/web/components.ex:149
 #, elixir-autogen, elixir-format
 msgid "%{n}h ago"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/components.ex:66
+#: lib/phoenix_kit_console/web/components.ex:148
 #, elixir-autogen, elixir-format
 msgid "%{n}m ago"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/components.ex:65
+#: lib/phoenix_kit_console/web/components.ex:147
 #, elixir-autogen, elixir-format
 msgid "%{n}s ago"
 msgstr ""
 
-#: lib/phoenix_kit_console/team_notices.ex:61
+#: lib/phoenix_kit_console/team_notices.ex:85
 #, elixir-autogen, elixir-format
 msgid "%{person} joined the team of %{sites}."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/item_cards.ex:194
+#: lib/phoenix_kit_console/web/item_cards.ex:220
 #, elixir-autogen, elixir-format
 msgid "A %{kind} item this console can't show yet."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:453
+#: lib/phoenix_kit_console/web/site_live.ex:743
 #, elixir-autogen, elixir-format
 msgid "A plain view of what the site sends. Install the %{module} module on this console for its full report, with periods to choose and proper charts. It doesn't need to be switched on here."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:193
+#: lib/phoenix_kit_console/web/link_live.ex:293
 #, elixir-autogen, elixir-format
 msgid "A separate group of sites with its own team, such as one for a client."
 msgstr ""
@@ -96,73 +91,73 @@ msgstr ""
 msgid "A site is linked from its own admin: it keeps its own key and decides what it shares. It takes a minute."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:762
+#: lib/phoenix_kit_console/web/site_live.ex:1410
 #, elixir-autogen, elixir-format
 msgid "Accept it if you know why the site came back with an older state."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:766
+#: lib/phoenix_kit_console/web/site_live.ex:1414
 #, elixir-autogen, elixir-format
 msgid "Accept this installation"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:401
+#: lib/phoenix_kit_console/web/site_live.ex:583
 #, elixir-autogen, elixir-format
 msgid "Accepted. The installation counts again from its next check-in."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:346
-#: lib/phoenix_kit_console/web/team_live.ex:395
-#: lib/phoenix_kit_console/web/team_live.ex:460
+#: lib/phoenix_kit_console/web/team_live.ex:470
+#: lib/phoenix_kit_console/web/team_live.ex:519
+#: lib/phoenix_kit_console/web/team_live.ex:586
 #, elixir-autogen, elixir-format
 msgid "Access level"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:143
-#: lib/phoenix_kit_console/web/team_live.ex:151
+#: lib/phoenix_kit_console/web/team_live.ex:162
+#: lib/phoenix_kit_console/web/team_live.ex:170
 #, elixir-autogen, elixir-format
 msgid "Access level changed."
 msgstr ""
 
-#: lib/phoenix_kit_console.ex:211
+#: lib/phoenix_kit_console.ex:315
 #: lib/phoenix_kit_console/web/add_site_live.ex:18
 #, elixir-autogen, elixir-format
 msgid "Add a site"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/sites_live.ex:258
-#: lib/phoenix_kit_console/web/sites_live.ex:263
+#: lib/phoenix_kit_console/web/sites_live.ex:375
+#: lib/phoenix_kit_console/web/sites_live.ex:380
 #, elixir-autogen, elixir-format
 msgid "Add site"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/sites_live.ex:136
+#: lib/phoenix_kit_console/web/sites_live.ex:173
 #, elixir-autogen, elixir-format
 msgid "Add your first site"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:496
+#: lib/phoenix_kit_console/web/team_live.ex:622
 #, elixir-autogen, elixir-format
 msgid "Adding…"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:161
-#: lib/phoenix_kit_console/web/site_live.ex:737
+#: lib/phoenix_kit_console/web/link_live.ex:263
+#: lib/phoenix_kit_console/web/site_live.ex:1374
 #, elixir-autogen, elixir-format
 msgid "Address"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:197
+#: lib/phoenix_kit_console/web/link_live.ex:297
 #, elixir-autogen, elixir-format
 msgid "Approve"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:677
+#: lib/phoenix_kit_console/web/site_live.ex:1277
 #, elixir-autogen, elixir-format
 msgid "Asking the site for its report…"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:667
+#: lib/phoenix_kit_console/web/site_live.ex:1267
 #, elixir-autogen, elixir-format
 msgid "Asking the site…"
 msgstr ""
@@ -172,45 +167,46 @@ msgstr ""
 msgid "Back to sites"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/components.ex:31
+#: lib/phoenix_kit_console/web/components.ex:36
 #, elixir-autogen, elixir-format
 msgid "Came back from a restore"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:412
+#: lib/phoenix_kit_console/web/team_live.ex:536
 #, elixir-autogen, elixir-format
 msgid "Cancel invitation"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:408
+#: lib/phoenix_kit_console/web/team_live.ex:532
 #, elixir-autogen, elixir-format
 msgid "Cancel the invitation"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:411
+#: lib/phoenix_kit_console/web/team_live.ex:535
 #, elixir-autogen, elixir-format
 msgid "Cancel the invitation?"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/sites_live.ex:185
+#: lib/phoenix_kit_console/web/sites_live.ex:261
 #, elixir-autogen, elixir-format
 msgid "Checked in"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:436
+#: lib/phoenix_kit_console/web/team_live.ex:560
 #, elixir-autogen, elixir-format
 msgid "Clear"
 msgstr ""
 
-#: lib/phoenix_kit_console.ex:210
-#: lib/phoenix_kit_console/web/context.ex:68
-#: lib/phoenix_kit_console/web/context.ex:73
-#: lib/phoenix_kit_console/web/link_live.ex:25
+#: lib/phoenix_kit_console.ex:314
+#: lib/phoenix_kit_console/team_notices.ex:243
+#: lib/phoenix_kit_console/web/context.ex:94
+#: lib/phoenix_kit_console/web/context.ex:99
+#: lib/phoenix_kit_console/web/link_live.ex:32
 #, elixir-autogen, elixir-format
 msgid "Console"
 msgstr ""
 
-#: lib/phoenix_kit_console/team_notices.ex:133
+#: lib/phoenix_kit_console/team_notices.ex:356
 #, elixir-autogen, elixir-format
 msgid "Console team"
 msgstr ""
@@ -220,27 +216,27 @@ msgstr ""
 msgid "Copy"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/components.ex:30
+#: lib/phoenix_kit_console/web/components.ex:35
 #, elixir-autogen, elixir-format
 msgid "Copy detected"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/core_overview.ex:77
+#: lib/phoenix_kit_console/web/core_overview.ex:82
 #, elixir-autogen, elixir-format
 msgid "Couldn't collect"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:199
+#: lib/phoenix_kit_console/web/link_live.ex:299
 #, elixir-autogen, elixir-format
 msgid "Deny"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:733
+#: lib/phoenix_kit_console/web/site_live.ex:1370
 #, elixir-autogen, elixir-format
 msgid "Details"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:446
+#: lib/phoenix_kit_console/web/team_live.ex:570
 #, elixir-autogen, elixir-format
 msgid "Email"
 msgstr ""
@@ -250,29 +246,21 @@ msgstr ""
 msgid "Enter this console's address"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/item_cards.ex:260
+#: lib/phoenix_kit_console/web/item_cards.ex:288
+#: lib/phoenix_kit_console/web/site_live.ex:879
 #, elixir-autogen, elixir-format
 msgid "Error"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:259
-#, elixir-autogen, elixir-format
-msgid "Everything, including the team and linking or removing sites."
-msgstr ""
-
-#: lib/phoenix_kit_console/web/core_overview.ex:267
+#: lib/phoenix_kit_console/web/core_overview.ex:275
 #, elixir-autogen, elixir-format
 msgid "Failed jobs, 24 h"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:99
+#: lib/phoenix_kit_console/web/link_live.ex:147
+#: lib/phoenix_kit_console/web/new_org_live.ex:46
 #, elixir-autogen, elixir-format
 msgid "Give the new organisation a name."
-msgstr ""
-
-#: lib/phoenix_kit_console/web/team_live.ex:455
-#, elixir-autogen, elixir-format
-msgid "If they have an account here, they get a notification. They join when they next open the console."
 msgstr ""
 
 #: lib/phoenix_kit_console/web/add_site_live.ex:43
@@ -280,115 +268,106 @@ msgstr ""
 msgid "In the site you want to add, go to its admin, then Settings → Console."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:159
+#: lib/phoenix_kit_console/web/team_live.ex:178
 #, elixir-autogen, elixir-format
 msgid "Invitation cancelled."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:497
+#: lib/phoenix_kit_console/web/team_live.ex:623
 #, elixir-autogen, elixir-format
 msgid "Invite"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:422
+#: lib/phoenix_kit_console/web/team_live.ex:546
 #, elixir-autogen, elixir-format
 msgid "Invite someone"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:127
-#, elixir-autogen, elixir-format
-msgid "Invited %{email}. They join when they next open the console."
-msgstr ""
-
-#: lib/phoenix_kit_console/web/team_live.ex:381
-#, elixir-autogen, elixir-format
-msgid "Invited · joins when they open the console"
-msgstr ""
-
-#: lib/phoenix_kit_console/web/core_overview.ex:269
+#: lib/phoenix_kit_console/web/core_overview.ex:277
 #, elixir-autogen, elixir-format
 msgid "Job queues"
 msgstr ""
 
-#: lib/phoenix_kit_console.ex:212
-#: lib/phoenix_kit_console/web/link_live.ex:24
+#: lib/phoenix_kit_console.ex:316
+#: lib/phoenix_kit_console/web/link_live.ex:31
 #, elixir-autogen, elixir-format
 msgid "Link a site"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/sites_live.ex:129
+#: lib/phoenix_kit_console/web/sites_live.ex:166
 #, elixir-autogen, elixir-format
 msgid "Link your PhoenixKit sites to see them in one place: whether they are up, their versions, and what each one chooses to share."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:743
+#: lib/phoenix_kit_console/web/site_live.ex:1380
 #, elixir-autogen, elixir-format
 msgid "Linked"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:602
+#: lib/phoenix_kit_console/web/site_live.ex:1200
 #, elixir-autogen, elixir-format
 msgid "Live"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/core_overview.ex:270
+#: lib/phoenix_kit_console/web/core_overview.ex:278
 #, elixir-autogen, elixir-format
 msgid "Migrations"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/core_overview.ex:151
+#: lib/phoenix_kit_console/web/core_overview.ex:158
 #, elixir-autogen, elixir-format
 msgid "Modules: %{on} on, %{off} off"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:735
+#: lib/phoenix_kit_console/web/site_live.ex:1372
 #, elixir-autogen, elixir-format
 msgid "Name"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:190
+#: lib/phoenix_kit_console/web/link_live.ex:290
+#: lib/phoenix_kit_console/web/new_org_live.ex:65
 #, elixir-autogen, elixir-format
 msgid "Name of the new organisation"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/sites_live.ex:271
+#: lib/phoenix_kit_console/web/sites_live.ex:388
 #, elixir-autogen, elixir-format
 msgid "Needs attention"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:185
+#: lib/phoenix_kit_console/web/link_live.ex:100
 #, elixir-autogen, elixir-format
 msgid "New organisation…"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:239
+#: lib/phoenix_kit_console/web/team_live.ex:305
 #, elixir-autogen, elixir-format
 msgid "No account here has that email address."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:589
+#: lib/phoenix_kit_console/web/site_live.ex:1187
 #, elixir-autogen, elixir-format
 msgid "No check-in has arrived for a while (they come about every %{n} seconds)."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:641
-#: lib/phoenix_kit_console/web/sites_live.ex:187
+#: lib/phoenix_kit_console/web/site_live.ex:1240
+#: lib/phoenix_kit_console/web/sites_live.ex:263
 #, elixir-autogen, elixir-format
 msgid "No check-in yet"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:442
+#: lib/phoenix_kit_console/web/team_live.ex:566
 #, elixir-autogen, elixir-format
 msgid "No matches"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/sites_live.ex:127
+#: lib/phoenix_kit_console/web/sites_live.ex:164
 #, elixir-autogen, elixir-format
 msgid "No sites yet"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/components.ex:28
-#: lib/phoenix_kit_console/web/site_live.ex:605
+#: lib/phoenix_kit_console/web/components.ex:33
+#: lib/phoenix_kit_console/web/site_live.ex:1203
 #, elixir-autogen, elixir-format
 msgid "Not checking in"
 msgstr ""
@@ -403,60 +382,62 @@ msgstr ""
 msgid "Nothing in this period"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:503
+#: lib/phoenix_kit_console/web/site_live.ex:823
 #, elixir-autogen, elixir-format
 msgid "Nothing shared yet"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/item_cards.ex:134
+#: lib/phoenix_kit_console/web/item_cards.ex:160
 #, elixir-autogen, elixir-format
 msgid "Nothing yet"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/item_cards.ex:26
+#: lib/phoenix_kit_console/web/item_cards.ex:36
 #, elixir-autogen, elixir-format
 msgid "Nothing yet. The site sends only a heartbeat until its admin switches items on, on the site's Settings → Console page."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/core_overview.ex:287
-#: lib/phoenix_kit_console/web/item_cards.ex:258
+#: lib/phoenix_kit_console/web/core_overview.ex:295
+#: lib/phoenix_kit_console/web/item_cards.ex:286
 #, elixir-autogen, elixir-format
 msgid "OK"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/components.ex:27
-#: lib/phoenix_kit_console/web/site_live.ex:604
+#: lib/phoenix_kit_console/web/components.ex:32
+#: lib/phoenix_kit_console/web/site_live.ex:1202
 #, elixir-autogen, elixir-format
 msgid "Online"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:603
+#: lib/phoenix_kit_console/web/site_live.ex:1201
 #, elixir-autogen, elixir-format
 msgid "Online, connecting live…"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:402
+#: lib/phoenix_kit_console/web/site_live.ex:584
 #, elixir-autogen, elixir-format
 msgid "Only an owner can accept an installation."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:238
+#: lib/phoenix_kit_console/web/team_live.ex:304
 #, elixir-autogen, elixir-format
 msgid "Only an owner can change the team."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:394
+#: lib/phoenix_kit_console/web/site_live.ex:564
 #, elixir-autogen, elixir-format
 msgid "Only an owner can revoke a site."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/sites_live.ex:217
-#: lib/phoenix_kit_console/web/sites_live.ex:223
+#: lib/phoenix_kit_console/web/sites_live.ex:293
+#: lib/phoenix_kit_console/web/sites_live.ex:299
 #, elixir-autogen, elixir-format
 msgid "Open"
 msgstr ""
 
-#: lib/phoenix_kit_console/team_notices.ex:141
+#: lib/phoenix_kit_console/alert_notify_worker.ex:338
+#: lib/phoenix_kit_console/alert_notify_worker.ex:395
+#: lib/phoenix_kit_console/team_notices.ex:364
 #, elixir-autogen, elixir-format
 msgid "Open the console"
 msgstr ""
@@ -466,29 +447,29 @@ msgstr ""
 msgid "Open the site's console settings"
 msgstr ""
 
-#: lib/phoenix_kit_console/team_notices.ex:182
-#: lib/phoenix_kit_console/web/team_live.ex:254
+#: lib/phoenix_kit_console/team_notices.ex:415
+#: lib/phoenix_kit_console/web/team_live.ex:348
 #, elixir-autogen, elixir-format
 msgid "Operator"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:181
+#: lib/phoenix_kit_console/web/link_live.ex:285
 #, elixir-autogen, elixir-format
 msgid "Organisation"
 msgstr ""
 
-#: lib/phoenix_kit_console/team_notices.ex:181
-#: lib/phoenix_kit_console/web/team_live.ex:253
+#: lib/phoenix_kit_console/team_notices.ex:414
+#: lib/phoenix_kit_console/web/team_live.ex:347
 #, elixir-autogen, elixir-format
 msgid "Owner"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:425
+#: lib/phoenix_kit_console/web/team_live.ex:549
 #, elixir-autogen, elixir-format
 msgid "Person"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:117
+#: lib/phoenix_kit_console/web/team_live.ex:135
 #, elixir-autogen, elixir-format
 msgid "Pick the person to add."
 msgstr ""
@@ -498,305 +479,288 @@ msgstr ""
 msgid "Press Connect, then approve here"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/core_overview.ex:289
+#: lib/phoenix_kit_console/web/core_overview.ex:297
 #, elixir-autogen, elixir-format
 msgid "Problem"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:363
+#: lib/phoenix_kit_console/web/team_live.ex:487
 #, elixir-autogen, elixir-format
 msgid "Remove"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:359
+#: lib/phoenix_kit_console/web/team_live.ex:483
 #, elixir-autogen, elixir-format
 msgid "Remove from the team"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:362
+#: lib/phoenix_kit_console/web/team_live.ex:486
 #, elixir-autogen, elixir-format
 msgid "Remove from the team?"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:167
+#: lib/phoenix_kit_console/web/team_live.ex:192
 #, elixir-autogen, elixir-format
 msgid "Removed from the team."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:664
+#: lib/phoenix_kit_console/web/site_live.ex:1264
 #, elixir-autogen, elixir-format
 msgid "Report from"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:757
+#: lib/phoenix_kit_console/web/site_live.ex:1405
 #, elixir-autogen, elixir-format
 msgid "Restored installation"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:791
+#: lib/phoenix_kit_console/web/site_live.ex:1440
+#: lib/phoenix_kit_console/web/site_live.ex:1444
 #, elixir-autogen, elixir-format
 msgid "Revoke link"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:773
+#: lib/phoenix_kit_console/web/site_live.ex:1421
 #, elixir-autogen, elixir-format
 msgid "Revoke the link"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:787
-#, elixir-autogen, elixir-format
-msgid "Revoke this site's link? It stops reporting until linked again."
-msgstr ""
-
-#: lib/phoenix_kit_console/web/components.ex:32
+#: lib/phoenix_kit_console/web/components.ex:37
 #, elixir-autogen, elixir-format
 msgid "Revoked"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:441
+#: lib/phoenix_kit_console/web/team_live.ex:565
 #, elixir-autogen, elixir-format
 msgid "Searching…"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:261
-#, elixir-autogen, elixir-format
-msgid "Sees everything and can send commands to the sites."
-msgstr ""
-
-#: lib/phoenix_kit_console/web/team_live.ex:262
+#: lib/phoenix_kit_console/web/team_live.ex:357
 #, elixir-autogen, elixir-format
 msgid "Sees everything, changes nothing."
 msgstr ""
 
-#: lib/phoenix_kit_console.ex:215
-#: lib/phoenix_kit_console/web/site_live.ex:126
-#: lib/phoenix_kit_console/web/sites_live.ex:227
-#: lib/phoenix_kit_console/web/sites_live.ex:233
+#: lib/phoenix_kit_console.ex:319
+#: lib/phoenix_kit_console/web/site_live.ex:293
+#: lib/phoenix_kit_console/web/sites_live.ex:303
+#: lib/phoenix_kit_console/web/sites_live.ex:309
 #, elixir-autogen, elixir-format
 msgid "Settings"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/item_cards.ex:24
+#: lib/phoenix_kit_console/web/item_cards.ex:34
 #, elixir-autogen, elixir-format
 msgid "Shared by the site"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:134
+#: lib/phoenix_kit_console/web/link_live.ex:218
 #, elixir-autogen, elixir-format
 msgid "Sign in to link a site."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/core_overview.ex:230
+#: lib/phoenix_kit_console/web/core_overview.ex:238
 #, elixir-autogen, elixir-format
 msgid "Sign-up closed"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/core_overview.ex:227
+#: lib/phoenix_kit_console/web/core_overview.ex:235
 #, elixir-autogen, elixir-format
 msgid "Sign-up open"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:163
-#: lib/phoenix_kit_console/web/site_live.ex:745
+#: lib/phoenix_kit_console/web/link_live.ex:265
+#: lib/phoenix_kit_console/web/site_live.ex:1382
 #, elixir-autogen, elixir-format
 msgid "Site key"
 msgstr ""
 
-#: lib/phoenix_kit_console/team_notices.ex:189
+#: lib/phoenix_kit_console/team_notices.ex:422
 #, elixir-autogen, elixir-format
 msgid "Someone"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:739
-#: lib/phoenix_kit_console/web/sites_live.ex:206
+#: lib/phoenix_kit_console/web/site_live.ex:1376
+#: lib/phoenix_kit_console/web/sites_live.ex:282
 #, elixir-autogen, elixir-format
 msgid "Status"
 msgstr ""
 
-#: lib/phoenix_kit_console.ex:214
-#: lib/phoenix_kit_console/web/team_live.ex:62
+#: lib/phoenix_kit_console.ex:318
+#: lib/phoenix_kit_console/web/sites_live.ex:196
+#: lib/phoenix_kit_console/web/team_live.ex:85
+#: lib/phoenix_kit_console/web/team_live.ex:87
 #, elixir-autogen, elixir-format
 msgid "Team"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:240
+#: lib/phoenix_kit_console/web/team_live.ex:306
 #, elixir-autogen, elixir-format
 msgid "That account is already in the team."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:250
+#: lib/phoenix_kit_console/web/team_live.ex:344
 #, elixir-autogen, elixir-format
 msgid "That didn't work."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:241
+#: lib/phoenix_kit_console/web/team_live.ex:307
 #, elixir-autogen, elixir-format
 msgid "That email is already invited."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:248
+#: lib/phoenix_kit_console/web/team_live.ex:329
 #, elixir-autogen, elixir-format
 msgid "That has changed in the meantime."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:242
+#: lib/phoenix_kit_console/web/team_live.ex:308
 #, elixir-autogen, elixir-format
 msgid "That isn't an email address."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/context.ex:44
+#: lib/phoenix_kit_console/web/context.ex:45
 #, elixir-autogen, elixir-format
 msgid "That site isn't in your console."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:495
+#: lib/phoenix_kit_console/web/site_live.ex:815
 #, elixir-autogen, elixir-format
 msgid "The console can't start live view for this site itself: its address isn't https, or wake-up calls get no answer (a firewall, a private network, a password in front of it, or the site is paused). It still goes live at its next check-in, within a few minutes. To make it instant, the site's admin can turn on \"Always stay connected\" in its Settings → Console."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:301
+#: lib/phoenix_kit_console/web/team_live.ex:423
 #, elixir-autogen, elixir-format
 msgid "The people who see the %{count} sites of %{org}. The same team sees all of them."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:306
+#: lib/phoenix_kit_console/web/team_live.ex:428
 #, elixir-autogen, elixir-format
 msgid "The people who see this site, and what each of them may do."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:296
+#: lib/phoenix_kit_console/web/team_live.ex:418
 #, elixir-autogen, elixir-format
 msgid "The people who see your %{count} sites. The same team sees all of them."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:575
+#: lib/phoenix_kit_console/web/site_live.ex:1173
 #, elixir-autogen, elixir-format
 msgid "The site checks in about every %{n} seconds. Live updates start once it opens a direct connection: within seconds if the console can reach it, otherwise at its next check-in."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:582
+#: lib/phoenix_kit_console/web/site_live.ex:1180
 #, elixir-autogen, elixir-format
 msgid "The site checks in with the console about every %{n} seconds; the figures here update then."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/item_cards.ex:69
+#: lib/phoenix_kit_console/web/item_cards.ex:94
 #, elixir-autogen, elixir-format
 msgid "The site couldn't collect this:"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:700
+#: lib/phoenix_kit_console/web/site_live.ex:1300
 #, elixir-autogen, elixir-format
 msgid "The site couldn't make the report."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:689
+#: lib/phoenix_kit_console/web/site_live.ex:1289
 #, elixir-autogen, elixir-format
 msgid "The site didn't answer in time."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:697
+#: lib/phoenix_kit_console/web/site_live.ex:1297
 #, elixir-autogen, elixir-format
 msgid "The site doesn't share this report now."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:698
+#: lib/phoenix_kit_console/web/site_live.ex:1298
 #, elixir-autogen, elixir-format
 msgid "The site is busy with other questions."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:505
+#: lib/phoenix_kit_console/web/site_live.ex:825
 #, elixir-autogen, elixir-format
 msgid "The site only sends a heartbeat until its admin switches items on, in the site's Settings → Console."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/add_site_live.ex:64
-#, elixir-autogen, elixir-format
-msgid "The site sends you back to this console to approve it (you choose which organisation it joins), then back to the site to confirm. It appears in your list at its first check-in."
-msgstr ""
-
-#: lib/phoenix_kit_console/web/site_live.ex:695
+#: lib/phoenix_kit_console/web/site_live.ex:1295
 #, elixir-autogen, elixir-format
 msgid "The site sent a report this console can't read (a different version)."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:135
+#: lib/phoenix_kit_console/web/link_live.ex:220
 #, elixir-autogen, elixir-format
 msgid "The site sent an invalid key."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:169
+#: lib/phoenix_kit_console/web/link_live.ex:271
 #, elixir-autogen, elixir-format
 msgid "The site shows the same key fingerprint on its Console settings page. Approve only a site you run."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:779
+#: lib/phoenix_kit_console/web/site_live.ex:1427
 #, elixir-autogen, elixir-format
 msgid "The site stops reporting to this console and the console forgets what it shared. Its admin can link it again later."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:138
+#: lib/phoenix_kit_console/web/link_live.ex:223
 #, elixir-autogen, elixir-format
 msgid "The site's address is not https. Only https sites can be linked."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:699
+#: lib/phoenix_kit_console/web/site_live.ex:1299
 #, elixir-autogen, elixir-format
 msgid "The site's answer was too large."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:390
+#: lib/phoenix_kit_console/web/site_live.ex:560
 #, elixir-autogen, elixir-format
 msgid "The site's link is revoked. It stops reporting."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:692
+#: lib/phoenix_kit_console/web/site_live.ex:1292
 #, elixir-autogen, elixir-format
 msgid "The site's link isn't active."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:749
+#: lib/phoenix_kit_console/web/site_live.ex:1397
 #, elixir-autogen, elixir-format
 msgid "The site's name and what it shares are set on the site itself, in its Settings → Console."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:141
+#: lib/phoenix_kit_console/web/link_live.ex:226
 #, elixir-autogen, elixir-format
 msgid "The site's return address is not on the site itself, so it is refused."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:249
+#: lib/phoenix_kit_console/web/team_live.ex:330
 #, elixir-autogen, elixir-format
 msgid "The team needs at least one owner."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:331
+#: lib/phoenix_kit_console/web/team_live.ex:455
 #, elixir-autogen, elixir-format
 msgid "The team needs at least one owner. Make someone else an owner first."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:403
+#: lib/phoenix_kit_console/web/site_live.ex:585
 #, elixir-autogen, elixir-format
 msgid "There is nothing to accept for this site now."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:143
+#: lib/phoenix_kit_console/web/link_live.ex:228
 #, elixir-autogen, elixir-format
 msgid "This linking request is incomplete or invalid."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:156
+#: lib/phoenix_kit_console/web/link_live.ex:258
 #, elixir-autogen, elixir-format
 msgid "This site asks to report to this console. It will send a heartbeat (that it is up, its address and its PhoenixKit version) and only what its admin switches on there."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:717
+#: lib/phoenix_kit_console/web/site_live.ex:1351
 #, elixir-autogen, elixir-format
 msgid "This site came back with an older state, as after a restore from backup (or a copy of a server that is gone). If you know why, accept the installation in Settings and it counts again."
-msgstr ""
-
-#: lib/phoenix_kit_console/web/link_live.ex:96
-#, elixir-autogen, elixir-format
-msgid "Too many links approved this hour."
 msgstr ""
 
 #: lib/phoenix_kit_console/web/generic_report.ex:83
@@ -804,134 +768,131 @@ msgstr ""
 msgid "Total"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:671
+#: lib/phoenix_kit_console/web/site_live.ex:1271
 #, elixir-autogen, elixir-format
 msgid "Try again"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:709
-#, elixir-autogen, elixir-format
-msgid "Two installations of this site checked in with the same link: its database was probably copied to another server (staging made from production). Nothing from it counts until you decide. Revoke the link in Settings, then link the copy you keep again."
-msgstr ""
-
-#: lib/phoenix_kit_console/web/team_live.ex:439
+#: lib/phoenix_kit_console/web/team_live.ex:563
 #, elixir-autogen, elixir-format
 msgid "Type a name or email…"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/components.ex:34
-#: lib/phoenix_kit_console/web/core_overview.ex:290
-#: lib/phoenix_kit_console/web/item_cards.ex:261
+#: lib/phoenix_kit_console/web/components.ex:39
+#: lib/phoenix_kit_console/web/core_overview.ex:298
+#: lib/phoenix_kit_console/web/item_cards.ex:289
 #, elixir-autogen, elixir-format
 msgid "Unknown"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/components.ex:33
+#: lib/phoenix_kit_console/web/components.ex:38
 #, elixir-autogen, elixir-format
 msgid "Unlinked"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/core_overview.ex:172
-#: lib/phoenix_kit_console/web/item_cards.ex:265
+#: lib/phoenix_kit_console/web/core_overview.ex:179
+#: lib/phoenix_kit_console/web/item_cards.ex:293
 #, elixir-autogen, elixir-format
 msgid "Updated %{at}"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/core_overview.ex:268
+#: lib/phoenix_kit_console/web/core_overview.ex:276
 #, elixir-autogen, elixir-format
 msgid "Users"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/core_overview.ex:139
+#: lib/phoenix_kit_console/web/core_overview.ex:146
 #, elixir-autogen, elixir-format
 msgid "Versions"
 msgstr ""
 
-#: lib/phoenix_kit_console/team_notices.ex:183
-#: lib/phoenix_kit_console/web/team_live.ex:255
+#: lib/phoenix_kit_console/team_notices.ex:416
+#: lib/phoenix_kit_console/web/team_live.ex:349
 #, elixir-autogen, elixir-format
 msgid "Viewer"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/sites_live.ex:245
+#: lib/phoenix_kit_console/web/sites_live.ex:321
 #, elixir-autogen, elixir-format
 msgid "Visit"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/sites_live.ex:239
+#: lib/phoenix_kit_console/web/sites_live.ex:315
 #, elixir-autogen, elixir-format
 msgid "Visit site"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/components.ex:29
+#: lib/phoenix_kit_console/web/components.ex:34
 #, elixir-autogen, elixir-format
 msgid "Waiting for first check-in"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:691
+#: lib/phoenix_kit_console/web/site_live.ex:1291
 #, elixir-autogen, elixir-format
 msgid "Waiting for the site to connect."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:681
+#: lib/phoenix_kit_console/web/site_live.ex:1281
 #, elixir-autogen, elixir-format
 msgid "Waiting for the site to connect. It does at its next check-in, within a few minutes, and the report appears then."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:685
+#: lib/phoenix_kit_console/web/site_live.ex:1285
 #, elixir-autogen, elixir-format
 msgid "Waiting for the site to connect…"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/core_overview.ex:288
-#: lib/phoenix_kit_console/web/item_cards.ex:259
+#: lib/phoenix_kit_console/web/core_overview.ex:296
+#: lib/phoenix_kit_console/web/item_cards.ex:287
+#: lib/phoenix_kit_console/web/site_live.ex:879
 #, elixir-autogen, elixir-format
 msgid "Warning"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:569
+#: lib/phoenix_kit_console/web/site_live.ex:1167
 #, elixir-autogen, elixir-format
 msgid "While someone has this site open here, it keeps a direct connection to the console and sends changes within a few seconds. The connection closes a couple of minutes after the last viewer leaves."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:103
+#: lib/phoenix_kit_console/web/link_live.ex:161
 #, elixir-autogen, elixir-format
 msgid "You can't link sites into that organisation."
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:246
+#: lib/phoenix_kit_console/web/team_live.ex:327
 #, elixir-autogen, elixir-format
 msgid "Your personal sites have one owner. To share ownership, use a team organisation."
 msgstr ""
 
-#: lib/phoenix_kit_console/team_notices.ex:174
+#: lib/phoenix_kit_console/team_notices.ex:407
+#: lib/phoenix_kit_console/team_notices.ex:412
 #, elixir-autogen, elixir-format
 msgid "a console organisation"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/item_cards.ex:64
+#: lib/phoenix_kit_console/web/item_cards.ex:84
 #, elixir-autogen, elixir-format
 msgid "business"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:615
+#: lib/phoenix_kit_console/web/site_live.ex:1214
 #, elixir-autogen, elixir-format
 msgid "changes arrive within a few seconds"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/components.ex:64
+#: lib/phoenix_kit_console/web/components.ex:146
 #, elixir-autogen, elixir-format
 msgid "just now"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:628
-#: lib/phoenix_kit_console/web/site_live.ex:634
-#: lib/phoenix_kit_console/web/site_live.ex:644
+#: lib/phoenix_kit_console/web/site_live.ex:1227
+#: lib/phoenix_kit_console/web/site_live.ex:1233
+#: lib/phoenix_kit_console/web/site_live.ex:1243
 #, elixir-autogen, elixir-format
 msgid "last check-in"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:451
+#: lib/phoenix_kit_console/web/team_live.ex:575
 #, elixir-autogen, elixir-format
 msgid "name@example.com"
 msgstr ""
@@ -941,17 +902,17 @@ msgstr ""
 msgid "no"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:621
+#: lib/phoenix_kit_console/web/site_live.ex:1220
 #, elixir-autogen, elixir-format
 msgid "showing the last check-in,"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:635
+#: lib/phoenix_kit_console/web/site_live.ex:1234
 #, elixir-autogen, elixir-format
 msgid "the site may be down, or unable to reach the console"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/site_live.ex:627
+#: lib/phoenix_kit_console/web/site_live.ex:1226
 #, elixir-autogen, elixir-format
 msgid "updates about every %{n} s"
 msgstr ""
@@ -961,22 +922,818 @@ msgstr ""
 msgid "yes"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/team_live.ex:322
+#: lib/phoenix_kit_console/web/team_live.ex:444
 #, elixir-autogen, elixir-format
 msgid "you"
 msgstr ""
 
-#: lib/phoenix_kit_console.ex:213
+#: lib/phoenix_kit_console.ex:317
 #, elixir-autogen, elixir-format
 msgid "Overview"
 msgstr ""
 
-#: lib/phoenix_kit_console.ex:216
+#: lib/phoenix_kit_console.ex:320
 #, elixir-autogen, elixir-format
 msgid "Shared"
 msgstr ""
 
-#: lib/phoenix_kit_console/web/link_live.ex:92
+#: lib/phoenix_kit_console/web/link_live.ex:140
 #, elixir-autogen, elixir-format
 msgid "The console needs a working encryption key to link a site."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1107
+#, elixir-autogen, elixir-format
+msgid "24 h"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1109
+#, elixir-autogen, elixir-format
+msgid "30 days"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1108
+#, elixir-autogen, elixir-format
+msgid "7 days"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1082
+#, elixir-autogen, elixir-format
+msgid "Close"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/item_cards.ex:312
+#: lib/phoenix_kit_console/web/settings_live.ex:105
+#, elixir-autogen, elixir-format
+msgid "History"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/item_cards.ex:315
+#, elixir-autogen, elixir-format
+msgid "Last 24 hours"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1087
+#, elixir-autogen, elixir-format
+msgid "No history for this period yet: the console keeps a number from the site's check-ins once it changes."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1045
+#, elixir-autogen, elixir-format
+msgid "The console refused the site's list of shared items (too many, or not well formed), so nothing it shares is updated. Its admin can switch some items off in the site's Settings → Console."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1110
+#, elixir-autogen, elixir-format
+msgid "Year"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:407
+#, elixir-autogen, elixir-format
+msgid "%{org} has no sites yet. The people here will see every site linked into it, and what each of them may do is set below."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/new_org_live.ex:28
+#, elixir-autogen, elixir-format
+msgid "%{org} is ready. Invite its team here."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/new_org_live.ex:58
+#, elixir-autogen, elixir-format
+msgid "A separate group of sites with its own team, such as one for a client. You own it; invite people on its Team page, and choose it when you approve a site."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/link_live.ex:245
+#, elixir-autogen, elixir-format
+msgid "Back to the console"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/new_org_live.ex:77
+#, elixir-autogen, elixir-format
+msgid "Create organisation"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/new_org_live.ex:78
+#, elixir-autogen, elixir-format
+msgid "Creating…"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:352
+#, elixir-autogen, elixir-format
+msgid "Everything: the team, and linking and revoking sites."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1438
+#, elixir-autogen, elixir-format
+msgid "It stops reporting until its admin links it again."
+msgstr ""
+
+#: lib/phoenix_kit_console.ex:321
+#: lib/phoenix_kit_console/web/new_org_live.ex:19
+#: lib/phoenix_kit_console/web/sites_live.ex:176
+#: lib/phoenix_kit_console/web/sites_live.ex:218
+#, elixir-autogen, elixir-format
+msgid "New organisation"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/sites_live.ex:200
+#, elixir-autogen, elixir-format
+msgid "No sites in this organisation yet. Choose it when you approve a site."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1439
+#, elixir-autogen, elixir-format
+msgid "Revoke this site's link?"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:355
+#, elixir-autogen, elixir-format
+msgid "Sees everything and can approve new sites into the organisation."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/context.ex:70
+#, elixir-autogen, elixir-format
+msgid "That organisation isn't in your console."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:414
+#, elixir-autogen, elixir-format
+msgid "The people who see the sites of %{org}, and what each of them may do."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:412
+#, elixir-autogen, elixir-format
+msgid "The people who see your sites, and what each of them may do."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/add_site_live.ex:64
+#, elixir-autogen, elixir-format
+msgid "The site sends you back to this console to approve it (you choose which organisation it joins), then back to the site to confirm. It appears in your list as soon as you are back on the site, as \"Waiting for first check-in\", and shows online once you confirm there and it checks in."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/link_live.ex:219
+#, elixir-autogen, elixir-format
+msgid "There is no linking request here."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/link_live.ex:240
+#, elixir-autogen, elixir-format
+msgid "To link a site, start on that site: in its admin, open Settings → Console, enter this console's address and press Connect. It brings you back here with everything filled in."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/sites_live.ex:359
+#, elixir-autogen, elixir-format
+msgid "Unlinked %{date}"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1319
+#, elixir-autogen, elixir-format
+msgid "Unlinked since %{date}: its link was revoked here, or the site removed it. It no longer reports, and what it shared is gone. Its admin can link it again from the site's Settings → Console."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/sites_live.ex:346
+#, elixir-autogen, elixir-format
+msgid "Unlinked sites (%{count})"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/link_live.ex:211
+#, elixir-autogen, elixir-format
+msgid "You can approve up to %{limit} links an hour. You can approve the next one in %{minutes} min."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/link_live.ex:154
+#: lib/phoenix_kit_console/web/new_org_live.ex:37
+#, elixir-autogen, elixir-format
+msgid "You can start up to %{limit} organisations an hour. Try again later."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/sites_live.ex:364
+#, elixir-autogen, elixir-format
+msgid "The %{shown} most recent are shown."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:681
+#, elixir-autogen, elixir-format
+msgid "%{org} and its team and invitations go. It has no sites."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:221
+#, elixir-autogen, elixir-format
+msgid "%{org} was deleted."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:337
+#, elixir-autogen, elixir-format
+msgid "A site was approved into this organisation in the last hour. It can be deleted an hour after the last approval."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1333
+#: lib/phoenix_kit_console/web/team_live.ex:683
+#, elixir-autogen, elixir-format
+msgid "Delete"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:687
+#, elixir-autogen, elixir-format
+msgid "Delete the organisation"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:682
+#, elixir-autogen, elixir-format
+msgid "Delete the organisation?"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:666
+#, elixir-autogen, elixir-format
+msgid "Leave"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:670
+#, elixir-autogen, elixir-format
+msgid "Leave the organisation"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:665
+#, elixir-autogen, elixir-format
+msgid "Leave the organisation?"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:333
+#, elixir-autogen, elixir-format
+msgid "Only an organisation without sites can be deleted. Revoke its sites first."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:234
+#, elixir-autogen, elixir-format
+msgid "You left %{org}."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:664
+#, elixir-autogen, elixir-format
+msgid "You will no longer see the sites of %{org}."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:342
+#, elixir-autogen, elixir-format
+msgid "Your personal organisation can't be left or deleted."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1039
+#, elixir-autogen, elixir-format
+msgid "The console is waiting for the site's list of shared items, which the site sends with its next check-in. Until then nothing it shares is updated."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/link_live.ex:106
+#, elixir-autogen, elixir-format
+msgid "%{org} (you are %{role})"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1384
+#, elixir-autogen, elixir-format
+msgid "Console key"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:835
+#, elixir-autogen, elixir-format
+msgid "The site shares nothing from PhoenixKit itself. What it shares is under its module tabs."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1392
+#, elixir-autogen, elixir-format
+msgid "The site shows both key fingerprints on its Console settings page; they match these."
+msgstr ""
+
+#: lib/phoenix_kit_console/team_notices.ex:153
+#, elixir-autogen, elixir-format
+msgid "%{actor} deleted the console organisation %{org}."
+msgstr ""
+
+#: lib/phoenix_kit_console/team_notices.ex:133
+#, elixir-autogen, elixir-format
+msgid "%{person} left the team of %{sites}."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:505
+#, elixir-autogen, elixir-format
+msgid "Invited · joins when they open the console with this email confirmed"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:631
+#: lib/phoenix_kit_console/web/team_live.ex:636
+#, elixir-autogen, elixir-format
+msgid "Organisation name"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:647
+#, elixir-autogen, elixir-format
+msgid "Rename"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:646
+#, elixir-autogen, elixir-format
+msgid "Saving…"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1051
+#, elixir-autogen, elixir-format
+msgid "The console couldn't store what the site's last check-in shared. The site sends it again with its next update, which for hourly or daily items can take up to an hour or a day."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:208
+#, elixir-autogen, elixir-format
+msgid "The organisation is now called %{org}."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:323
+#, elixir-autogen, elixir-format
+msgid "The organisation needs a name."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1028
+#, elixir-autogen, elixir-format
+msgid "The site's last check-in sent more than this console stores at once: %{count} item was left for later. The site sends it again with its next update, which for an hourly or daily item can take up to an hour or a day."
+msgid_plural "The site's last check-in sent more than this console stores at once: %{count} items were left for later. The site sends them again with their next update, which for hourly or daily items can take up to an hour or a day."
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:312
+#, elixir-autogen, elixir-format
+msgid "This organisation already has %{count} open invitations. Cancel some before inviting more."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1343
+#, elixir-autogen, elixir-format
+msgid "Two installations of this site checked in with the same link: its database was probably copied to another server (staging made from production). Nothing from it counts until you decide. First find the other installation and stop it, or switch its console link off, so it can't link again. Then revoke the link in Settings and link the copy you keep again. Revoking removes what this console kept for the site: its snapshots and history."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:319
+#, elixir-autogen, elixir-format
+msgid "You have sent %{count} invitations in the last hour. Try again later."
+msgstr ""
+
+#: lib/phoenix_kit_console/team_notices.ex:70
+#, elixir-autogen, elixir-format
+msgid "%{actor} invited you to the team of %{sites}, as %{level}. Open the console to accept."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/components.ex:93
+#, elixir-autogen, elixir-format
+msgid "%{person} invited you to %{org}, as %{level}."
+msgstr ""
+
+#: lib/phoenix_kit_console/team_notices.ex:175
+#, elixir-autogen, elixir-format
+msgid "%{site} removed its link to this console. What it shared is kept until an owner deletes it on the site's page."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/components.ex:73
+#, elixir-autogen, elixir-format
+msgid "Accept"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/link_live.ex:251
+#, elixir-autogen, elixir-format
+msgid "Accept an invitation to link this site into that team's organisation; then choose it below."
+msgstr ""
+
+#: lib/phoenix_kit_console/team_notices.ex:207
+#, elixir-autogen, elixir-format
+msgid "An unlink notice for %{site} came from another copy of its database; the site stays linked."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/settings_live.ex:29
+#, elixir-autogen, elixir-format
+msgid "Console settings"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/settings_live.ex:139
+#, elixir-autogen, elixir-format
+msgid "Daily after (days)"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/settings_live.ex:151
+#: lib/phoenix_kit_console/web/settings_live.ex:164
+#, elixir-autogen, elixir-format
+msgid "Days"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/components.ex:82
+#, elixir-autogen, elixir-format
+msgid "Decline"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/settings_live.ex:160
+#, elixir-autogen, elixir-format
+msgid "Delete an item a site stopped sending once it is this old"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1337
+#, elixir-autogen, elixir-format
+msgid "Delete what this site shared"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1332
+#, elixir-autogen, elixir-format
+msgid "Delete what this site shared?"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/settings_live.ex:64
+#, elixir-autogen, elixir-format
+msgid "Each age is a whole number of days from 1 to 36500."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/settings_live.ex:135
+#, elixir-autogen, elixir-format
+msgid "Hourly after (days)"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:579
+#, elixir-autogen, elixir-format
+msgid "If they have an account here, they get a notification. They join when they accept the invitation in the console, once that email address is confirmed."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/components.ex:114
+#, elixir-autogen, elixir-format
+msgid "Invitation declined."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/team_live.ex:145
+#, elixir-autogen, elixir-format
+msgid "Invited %{email}. They join when they accept it in the console, with that email address confirmed."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1331
+#, elixir-autogen, elixir-format
+msgid "Its snapshots and history are deleted for good."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/settings_live.ex:148
+#: lib/phoenix_kit_console/web/settings_live.ex:161
+#, elixir-autogen, elixir-format
+msgid "Off by default: nothing is deleted unless ticked."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/settings_live.ex:156
+#, elixir-autogen, elixir-format
+msgid "Old snapshots"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/settings_live.ex:36
+#, elixir-autogen, elixir-format
+msgid "Only an admin of this site can change the console's settings."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:572
+#, elixir-autogen, elixir-format
+msgid "Only an owner can delete what a site shared."
+msgstr ""
+
+#: lib/phoenix_kit_console/team_notices.ex:246
+#, elixir-autogen, elixir-format
+msgid "Open the site"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/components.ex:55
+#, elixir-autogen, elixir-format
+msgid "Pending invitations"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:573
+#, elixir-autogen, elixir-format
+msgid "Revoke the site's link first."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/settings_live.ex:173
+#, elixir-autogen, elixir-format
+msgid "Save"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/settings_live.ex:57
+#, elixir-autogen, elixir-format
+msgid "Settings saved."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/components.ex:115
+#, elixir-autogen, elixir-format
+msgid "That invitation is no longer open."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1313
+#, elixir-autogen, elixir-format
+msgid "Unlinked since %{date}: its link was revoked here, or the site removed it. It no longer reports. What it shared is kept until an owner deletes it. Its admin can link it again from the site's Settings → Console."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:571
+#, elixir-autogen, elixir-format
+msgid "What this site shared is deleted."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/components.ex:112
+#, elixir-autogen, elixir-format
+msgid "You are already in that team."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/components.ex:101
+#, elixir-autogen, elixir-format
+msgid "You are invited to %{org}, as %{level}."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/components.ex:109
+#, elixir-autogen, elixir-format
+msgid "You joined the team."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/settings_live.ex:107
+#, elixir-autogen, elixir-format
+msgid "By default every change is kept at full precision: a number is stored only when it changes (and once a day while it doesn't), so one that changes at every check-in grows by one row per check-in. Nothing is grouped, made coarser or deleted unless ticked here."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/settings_live.ex:147
+#, elixir-autogen, elixir-format
+msgid "Delete daily points older than this"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/settings_live.ex:168
+#, elixir-autogen, elixir-format
+msgid "Deleting a site's data by hand stays on the site's page."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/settings_live.ex:115
+#, elixir-autogen, elixir-format
+msgid "Group changes into 5-minute points"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1388
+#, elixir-autogen, elixir-format
+msgid "History points"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/settings_live.ex:126
+#, elixir-autogen, elixir-format
+msgid "Make old history coarser"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/settings_live.ex:117
+#, elixir-autogen, elixir-format
+msgid "Off by default. Changes within the same 5 minutes become one point (last value, minimum, maximum, average). Applies to new points."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/settings_live.ex:128
+#, elixir-autogen, elixir-format
+msgid "Off by default. Points older than the first age become hourly ones, hourly ones older than the second become daily ones, keeping the last value, minimum, maximum and average. Charts show the same lines, with less detail for old periods."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/sites_live.ex:257
+#, elixir-autogen, elixir-format
+msgid "%{count} alert"
+msgid_plural "%{count} alerts"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/phoenix_kit_console/alert_notify_worker.ex:163
+#, elixir-autogen, elixir-format
+msgid "%{site} is checking in again."
+msgstr ""
+
+#: lib/phoenix_kit_console/alert_notify_worker.ex:160
+#, elixir-autogen, elixir-format
+msgid "%{site} stopped checking in (last seen %{when})."
+msgstr ""
+
+#: lib/phoenix_kit_console/alert_notify_worker.ex:167
+#, elixir-autogen, elixir-format
+msgid "%{title} on %{site} hasn't been reported since %{when}."
+msgstr ""
+
+#: lib/phoenix_kit_console/alert_notify_worker.ex:157
+#, elixir-autogen, elixir-format
+msgid "%{title} on %{site} is back to normal."
+msgstr ""
+
+#: lib/phoenix_kit_console/alert_notify_worker.ex:174
+#, elixir-autogen, elixir-format
+msgid "%{title} on %{site} is reported again."
+msgstr ""
+
+#: lib/phoenix_kit_console/alert_notify_worker.ex:154
+#, elixir-autogen, elixir-format
+msgid "%{title} on %{site} needs attention."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:901
+#, elixir-autogen, elixir-format
+msgid "%{title}: not reported"
+msgstr ""
+
+#: lib/phoenix_kit_console.ex:325
+#, elixir-autogen, elixir-format
+msgid "A site's item needs attention or is back to normal, or a site stopped checking in"
+msgstr ""
+
+#: lib/phoenix_kit_console/alert_notify_worker.ex:391
+#, elixir-autogen, elixir-format
+msgid "A test alert for %{site}: alerts reach you here."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:617
+#, elixir-autogen, elixir-format
+msgid "A test alert was sent less than 10 minutes ago."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:934
+#, elixir-autogen, elixir-format
+msgid "Alerts"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:620
+#: lib/phoenix_kit_console/web/site_live.ex:637
+#, elixir-autogen, elixir-format
+msgid "Alerts for this site are off, for everyone."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:638
+#, elixir-autogen, elixir-format
+msgid "Alerts for this site are on."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:945
+#, elixir-autogen, elixir-format
+msgid "An owner switched this site's alerts off: nobody is told."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:969
+#, elixir-autogen, elixir-format
+msgid "As a viewer you don't receive this site's alerts."
+msgstr ""
+
+#: lib/phoenix_kit_console/items.ex:77
+#, elixir-autogen, elixir-format
+msgid "Custom"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:964
+#, elixir-autogen, elixir-format
+msgid "Email, Telegram and other channels send alerts only once you turn them on for Console → Site alerts in your notification settings."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/item_cards.ex:90
+#, elixir-autogen, elixir-format
+msgid "Last collected %{at}"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:980
+#, elixir-autogen, elixir-format
+msgid "Mute alerts from this site"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:960
+#, elixir-autogen, elixir-format
+msgid "Notification settings"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:643
+#, elixir-autogen, elixir-format
+msgid "Only an owner can switch alerts."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:606
+#: lib/phoenix_kit_console/web/site_live.ex:623
+#, elixir-autogen, elixir-format
+msgid "Only owners and operators receive alerts."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:940
+#, elixir-autogen, elixir-format
+msgid "Owners and operators are told when an item the site marks for alerts needs attention, when it is back to normal, and when the site stops checking in. Viewers aren't."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:989
+#, elixir-autogen, elixir-format
+msgid "Send test alert"
+msgstr ""
+
+#: lib/phoenix_kit_console.ex:329
+#, elixir-autogen, elixir-format
+msgid "Shelly sign-in on nordswitch.eu needs attention."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:891
+#, elixir-autogen, elixir-format
+msgid "Show"
+msgstr ""
+
+#: lib/phoenix_kit_console/alert_notify_worker.ex:335
+#: lib/phoenix_kit_console/alert_notify_worker.ex:392
+#, elixir-autogen, elixir-format
+msgid "Site alert"
+msgstr ""
+
+#: lib/phoenix_kit_console.ex:324
+#, elixir-autogen, elixir-format
+msgid "Site alerts"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:898
+#, elixir-autogen, elixir-format
+msgid "Site stopped checking in"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:914
+#, elixir-autogen, elixir-format
+msgid "Site stopped checking in. Last seen"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:999
+#, elixir-autogen, elixir-format
+msgid "Switch alerts off for everyone"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:1000
+#, elixir-autogen, elixir-format
+msgid "Switch alerts on"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:614
+#, elixir-autogen, elixir-format
+msgid "Test alert sent. It arrives wherever your Site alerts go."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/item_cards.ex:79
+#, elixir-autogen, elixir-format
+msgid "The console alerts when this needs attention"
+msgstr ""
+
+#: lib/phoenix_kit_console.ex:323
+#, elixir-autogen, elixir-format
+msgid "The sites you follow in PhoenixKit Console"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:602
+#, elixir-autogen, elixir-format
+msgid "This site's alerts are muted for you."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:980
+#, elixir-autogen, elixir-format
+msgid "Unmute alerts from this site"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:916
+#, elixir-autogen, elixir-format
+msgid "Values below may be out of date."
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:949
+#, elixir-autogen, elixir-format
+msgid "You get these alerts:"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:601
+#, elixir-autogen, elixir-format
+msgid "You get this site's alerts again."
+msgstr ""
+
+#: lib/phoenix_kit_console/alert_notify_worker.ex:180
+#, elixir-autogen, elixir-format
+msgid "a site"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/item_cards.ex:81
+#, elixir-autogen, elixir-format
+msgid "alerts"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:951
+#, elixir-autogen, elixir-format
+msgid "in the console"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:884
+#, elixir-autogen, elixir-format
+msgid "last reading"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:936
+#, elixir-autogen, elixir-format
+msgid "muted"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:888
+#, elixir-autogen, elixir-format
+msgid "notice not sent: limit reached"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:935
+#, elixir-autogen, elixir-format
+msgid "off"
+msgstr ""
+
+#: lib/phoenix_kit_console/web/site_live.ex:882
+#, elixir-autogen, elixir-format
+msgid "since"
+msgstr ""
+
+#: lib/phoenix_kit_console/alert_notify_worker.ex:111
+#, elixir-autogen, elixir-format
+msgid "An item"
 msgstr ""

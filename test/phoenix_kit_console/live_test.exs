@@ -12,6 +12,7 @@ defmodule PhoenixKitConsole.LiveTest do
   import Plug.Conn
 
   alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
+  alias PhoenixKit.Users.RateLimiter.Backend
   alias PhoenixKitConsole.{Egress, Identity, Live, LiveSocket}
   alias PhoenixKitConsole.Schemas.{Site, SiteLink, Snapshot}
 
@@ -107,6 +108,30 @@ defmodule PhoenixKitConsole.LiveTest do
       shift_wake(ctx, -3_700)
       Live.want(site_row(ctx), ctx.site.user)
       assert_receive {:wake, _, _}
+    end
+
+    test "a socket a check-in brought doesn't make the wake before it a success", ctx do
+      ago = fn s -> DateTime.utc_now() |> DateTime.add(-s) |> DateTime.truncate(:second) end
+      Live.want(site_row(ctx), ctx.site.user)
+
+      for fence <- 1..3 do
+        # The wake went unanswered; a check-in after it was told `go_live`, and the site
+        # connected, inside the time a socket would otherwise be put down to the wake.
+        repo().update_all(from(l in SiteLink, where: l.uuid == ^ctx.site.link_id),
+          set: [wake_sent_at: ago.(12), last_check_in_at: ago.(5)]
+        )
+
+        assert :ok = Live.connected(link(ctx), fence)
+        assert link(ctx).wake_ok_at == nil
+
+        # The viewer leaves and comes back: the next wake counts the last one as failed.
+        Live.closed(ctx.site.link_id, fence)
+        Live.want(site_row(ctx), ctx.site.user)
+        assert link(ctx).wake_failures == fence
+      end
+
+      assert Live.gave_up?(link(ctx))
+      assert Live.live_state(site_row(ctx)) == :unreachable
     end
 
     test "a socket arriving after a wake marks wakes as working", ctx do
@@ -360,6 +385,26 @@ defmodule PhoenixKitConsole.LiveTest do
       assert upgrade_conn(ctx, fence: "x").status == 400
       assert upgrade_conn(ctx, link_id: Ecto.UUID.generate()).status == 404
       assert get(build_conn(), "/console/api/v1/live?fence=1").status == 401
+    end
+
+    test "an address whose protocol requests keep failing is refused before the envelope", ctx do
+      steady_minute()
+      Application.put_env(:phoenix_kit_console, :failed_requests_per_minute, 2)
+      Backend.set("console_api_fail:127.0.0.1", 60_000, 0)
+
+      on_exit(fn ->
+        Application.put_env(:phoenix_kit_console, :failed_requests_per_minute, 100_000)
+        Backend.set("console_api_fail:127.0.0.1", 60_000, 0)
+      end)
+
+      other = key_pair()
+      assert upgrade_conn(ctx, private: other.private).status == 401
+      assert upgrade_conn(ctx, private: other.private).status == 401
+
+      # A correctly signed upgrade from that address waits now too.
+      conn = upgrade_conn(ctx, [])
+      assert conn.status == 429
+      assert JSON.decode!(conn.resp_body)["reason"] == "too_many"
     end
   end
 

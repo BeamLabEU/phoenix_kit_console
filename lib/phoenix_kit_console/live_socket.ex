@@ -137,7 +137,8 @@ defmodule PhoenixKitConsole.LiveSocket do
       repo().transaction(fn ->
         with {:ok, link} <- current_link(state, lock: true) do
           items = values |> Map.reject(&tombstone?/1) |> declared(link)
-          Snapshots.store(link, %{"items" => items})
+          # History is written by check-ins only: a frame a second would be churn.
+          Snapshots.store(link, %{"items" => items}, history: false)
           Live.seen(state.link_uuid, state.fence)
           {:ok, link}
         end

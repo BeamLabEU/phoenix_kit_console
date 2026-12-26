@@ -1,10 +1,11 @@
 defmodule PhoenixKitConsole.Web.ConsolePagesTest do
   use PhoenixKitConsole.LiveCase, async: false
 
+  import Ecto.Query, only: [from: 2]
   import PhoenixKitConsole.ProtocolHelpers, only: [linked_site: 1, check_in: 5, token: 0]
 
   alias PhoenixKitConsole.Orgs
-  alias PhoenixKitConsole.Schemas.{Membership, Org}
+  alias PhoenixKitConsole.Schemas.{Membership, Org, Site, SiteLink}
   alias PhoenixKitConsole.Test.Repo
   alias PhoenixKitConsole.Web.{SiteLive, TeamLive}
 
@@ -87,9 +88,17 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       refute html =~ "site-facts"
       assert %{page_title: "Shop", page_section: "Console", page_crumbs: []} = assigns(view)
 
+      PhoenixKitConsole.History.record(s.site_id, [{"x", 1}, {"y", 2}], DateTime.utc_now())
+
       {:ok, view, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}/settings")
       assert html =~ "site-settings"
+      # How many history points the site has stored.
+      assert view |> element("#site-history-rows") |> render() =~ ">2<"
       assert html =~ "Revoke link"
+      # The console's own key, which the site shows as "Console key" to compare.
+      assert view |> element("#console-key-fingerprint") |> render() =~
+               PhoenixKitConsole.Identity.fingerprint()
+
       assert %{page_title: "Settings", page_crumbs: [%{label: "Shop"}]} = assigns(view)
     end
 
@@ -180,7 +189,7 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
         |> form("#console-add-member-form", %{"email" => member.email, "role" => "viewer"})
         |> render_submit()
 
-      # An invitation: the email alone, until they open the console.
+      # An invitation: the email alone, until they accept it.
       assert html =~ "Invited"
       assert html =~ String.downcase(member.email)
       assert Orgs.role(org.uuid, member.uuid) == nil
@@ -194,8 +203,14 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
         |> Ecto.Changeset.change(confirmed_at: DateTime.utc_now() |> DateTime.truncate(:second))
         |> PhoenixKit.RepoHelper.repo().update!()
 
-      {:ok, _view, _} = live(sign_in(build_conn(), member), "/admin/console")
+      # Opening the console lists the invitation; it joins only when accepted.
+      {:ok, view, html} = live(sign_in(build_conn(), member), "/admin/console")
+      assert html =~ "pending-invites"
+      assert Orgs.role(org.uuid, member.uuid) == nil
+      [%{uuid: invite_uuid}] = Orgs.invites(org.uuid)
+      render_click(view, "accept_invite", %{"invite" => invite_uuid})
       assert Orgs.role(org.uuid, member.uuid) == "viewer"
+      refute render(view) =~ "pending-invite-#{invite_uuid}"
 
       {:ok, _view, html} =
         live(sign_in(build_conn(), member), "/admin/console/sites/#{s.site_id}/team")
@@ -236,7 +251,8 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       {:ok, _} = Orgs.add_member(org, member.email, "operator", owner)
 
       {:ok, _view, html} = live(sign_in(conn, owner), "/admin/console/sites/#{s.site_id}/team")
-      assert html =~ "can send commands"
+      assert html =~ "can approve new sites"
+      refute html =~ "commands"
       assert html =~ "Sees everything, changes nothing."
       assert html =~ "Remove from the team?"
 
@@ -404,11 +420,189 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       "x.huge" => %{"kind" => "stat", "data" => %{"value" => Integer.pow(10, 320)}}
     }
 
-    {200, _} = check_in(s.link_id, s.keys, s.token, token(), extra: %{"items" => items})
+    manifest = for {key, %{"kind" => kind}} <- items, do: %{"key" => key, "kind" => kind}
 
-    # An owner sees business (unlisted) items.
+    {200, _} =
+      check_in(s.link_id, s.keys, s.token, token(),
+        extra: %{"items" => items, "manifest" => manifest, "manifest_hash" => "big"}
+      )
+
+    # An owner sees business items.
     {:ok, _view, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
     assert html =~ "console-item-x-big"
     assert html =~ "…"
+  end
+
+  describe "history and the payload note (2026-12-22)" do
+    test "a number with history shows a sparkline that opens its chart", %{conn: conn} do
+      user = user_fixture()
+      s = linked_site(user)
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+      for {v, ago} <- [{3, 7200}, {5, 3600}],
+          do:
+            PhoenixKitConsole.History.record(
+              s.site_id,
+              [{"core.users", v}],
+              DateTime.add(now, -ago)
+            )
+
+      {200, _} =
+        check_in(s.link_id, s.keys, s.token, token(),
+          extra: %{
+            "items" => %{"core.users" => %{"kind" => "stat", "data" => %{"value" => 5}}},
+            "manifest" => [%{"key" => "core.users", "kind" => "stat"}],
+            "manifest_hash" => "u"
+          }
+        )
+
+      {:ok, view, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
+      assert html =~ "spark-core-users"
+      refute html =~ ~s(id="history-chart")
+
+      html = view |> element("#spark-core-users") |> render_click()
+      assert html =~ ~s(id="history-chart")
+      assert html =~ "history-core.users"
+
+      html = render_click(view, "history", %{"key" => "core.users", "period" => "1y"})
+      assert html =~ ~s(id="history-chart")
+
+      # Only keys among the page's items: nothing opens for any other name.
+      render_click(view, "history", %{"key" => "core.users"})
+      html = render_click(view, "history", %{"key" => "x.secret", "period" => "24h"})
+      refute html =~ ~s(id="history-chart")
+    end
+
+    test "an open chart follows the number as the site checks in", %{conn: conn} do
+      user = user_fixture()
+      s = linked_site(user)
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+      PhoenixKitConsole.History.record(s.site_id, [{"core.users", 3}], DateTime.add(now, -7200))
+
+      shares = fn value ->
+        %{
+          "items" => %{"core.users" => %{"kind" => "stat", "data" => %{"value" => value}}},
+          "manifest" => [%{"key" => "core.users", "kind" => "stat"}],
+          "manifest_hash" => "u"
+        }
+      end
+
+      n2 = token()
+      {200, _} = check_in(s.link_id, s.keys, s.token, n2, extra: shares.(5))
+
+      {:ok, view, _html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
+      render_click(view, "history", %{"key" => "core.users", "period" => "24h"})
+      opened = view |> element("#history-chart") |> render()
+
+      {200, _} = check_in(s.link_id, s.keys, n2, token(), extra: shares.(4_321))
+
+      # The page reloads on the check-in's event; the chart is read again with it.
+      changed? =
+        Enum.any?(1..40, fn _ ->
+          Process.sleep(50)
+          view |> element("#history-chart") |> render() != opened
+        end)
+
+      assert changed?
+    end
+
+    test "a console still waiting for the site's item list says that, not that it is wrong",
+         %{conn: conn} do
+      user = user_fixture()
+      s = linked_site(user)
+
+      {200, %{"refused" => %{"manifest" => "needed"}}} =
+        check_in(s.link_id, s.keys, s.token, token(), extra: %{"manifest_hash" => "unknown"})
+
+      {:ok, _view, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
+      assert html =~ ~s(id="payload-note")
+      assert html =~ "waiting for the site"
+      refute html =~ "not well formed"
+    end
+
+    test "an open chart closes when the site is revoked", %{conn: conn} do
+      user = user_fixture()
+      s = linked_site(user)
+
+      {200, _} =
+        check_in(s.link_id, s.keys, s.token, token(),
+          extra: %{
+            "items" => %{"core.users" => %{"kind" => "stat", "data" => %{"value" => 5}}},
+            "manifest" => [%{"key" => "core.users", "kind" => "stat"}],
+            "manifest_hash" => "u"
+          }
+        )
+
+      {:ok, view, _html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
+
+      assert render_click(view, "history", %{"key" => "core.users", "period" => "24h"}) =~
+               ~s(id="history-chart")
+
+      html = render_click(view, "revoke", %{})
+      refute html =~ ~s(id="history-chart")
+    end
+
+    test "the history event on a tab with no items does nothing", %{conn: conn} do
+      user = user_fixture()
+      s = linked_site(user)
+      {:ok, view, _html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}/settings")
+      assert render_hook(view, "history", %{"key" => "core.users"}) =~ "site-"
+      assert render_hook(view, "history", %{"key" => "core.users", "period" => "nope"})
+    end
+
+    test "values the console deferred are said on the site page", %{conn: conn} do
+      user = user_fixture()
+      s = linked_site(user)
+
+      {200, %{"deferred" => ["x.extra"]}} =
+        check_in(s.link_id, s.keys, s.token, token(),
+          extra: %{
+            "items" => %{"x.extra" => %{"kind" => "stat", "data" => %{"value" => 1}}},
+            "manifest" => [],
+            "manifest_hash" => "empty"
+          }
+        )
+
+      {:ok, _view, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
+      assert html =~ ~s(id="payload-note")
+      assert html =~ "1 item was left for later"
+      # A core that ignores `deferred` sends it with its next turn, not at once.
+      assert html =~ "up to an hour or a day"
+    end
+
+    test "a forked site's banner says to stop the other copy first, and what revoking removes",
+         %{conn: conn} do
+      user = user_fixture()
+      s = linked_site(user)
+
+      for schema <- [SiteLink, Site] do
+        id = if schema == Site, do: s.site_id, else: s.link_id
+
+        Repo.update_all(
+          from(x in schema, where: x.uuid == ^id),
+          set: [status: "forked"]
+        )
+      end
+
+      {:ok, view, _html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
+      banner = view |> element("#site-forked") |> render()
+      assert banner =~ "find the other installation and stop it"
+      assert banner =~ "snapshots and history"
+    end
+
+    test "a payload the console couldn't store says when the site sends it again",
+         %{conn: conn} do
+      user = user_fixture()
+      s = linked_site(user)
+
+      Repo.update_all(
+        from(l in SiteLink, where: l.uuid == ^s.link_id),
+        set: [payload_note: "failed:2", payload_note_at: DateTime.utc_now(:second)]
+      )
+
+      {:ok, _view, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
+      assert html =~ "couldn&#39;t store" or html =~ "couldn't store"
+      assert html =~ "up to an hour or a day"
+    end
   end
 end
