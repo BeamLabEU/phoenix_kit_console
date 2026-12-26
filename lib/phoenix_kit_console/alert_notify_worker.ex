@@ -50,8 +50,12 @@ defmodule PhoenixKitConsole.AlertNotifyWorker do
         args: %{"alert_uuid" => uuid, "generation" => generation, "transition" => transition}
       })
       when transition in ["firing", "resolved"] do
-    repo().transaction(fn -> deliver(uuid, generation, transition) end)
-    :ok
+    # A transaction rolled back without raising is a failed job (Oban retries it), not a
+    # notice sent.
+    case repo().transaction(fn -> deliver(uuid, generation, transition) end) do
+      {:ok, _} -> :ok
+      {:error, reason} -> {:error, reason}
+    end
   end
 
   def perform(_job), do: :ok

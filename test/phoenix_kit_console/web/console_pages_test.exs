@@ -587,7 +587,7 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       {:ok, view, _html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
       banner = view |> element("#site-forked") |> render()
       assert banner =~ "find the other installation and stop it"
-      assert banner =~ "snapshots and history"
+      assert banner =~ "snapshots, history and notices"
     end
 
     test "a payload the console couldn't store says when the site sends it again",

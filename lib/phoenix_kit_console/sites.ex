@@ -377,8 +377,8 @@ defmodule PhoenixKitConsole.Sites do
   end
 
   @doc """
-  Whether an unlinked site still has what it shared (snapshots or history), kept because
-  the site unlinked itself.
+  Whether an unlinked site still has what it shared (snapshots, history or notices), kept
+  because the site unlinked itself.
   """
   @spec shared_data?(String.t()) :: boolean()
   def shared_data?(site_uuid) do
@@ -387,11 +387,14 @@ defmodule PhoenixKitConsole.Sites do
     ) or
       repo().exists?(
         from(h in PhoenixKitConsole.Schemas.HistoryPoint, where: h.site_uuid == ^site_uuid)
+      ) or
+      repo().exists?(
+        from(e in PhoenixKitConsole.Schemas.NoticeEvent, where: e.site_uuid == ^site_uuid)
       )
   end
 
   @doc """
-  Deletes what an **unlinked** site shared (its snapshots and history), at an owner's
+  Deletes what an **unlinked** site shared (its snapshots, history and notices), at an owner's
   request: a site that unlinks itself leaves them in place. `{:error, :forbidden}` for
   anyone but an owner, `{:error, :not_unlinked}` while the site is still linked (revoke it
   first).

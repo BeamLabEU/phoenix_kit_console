@@ -73,13 +73,6 @@ defmodule PhoenixKitConsole.Web.ItemCards do
             <p :if={@item.description} class="text-xs text-base-content/60">{@item.description}</p>
           </div>
           <span class="flex gap-1 shrink-0">
-            <span
-              :if={@item[:notify]}
-              class="badge badge-info badge-xs"
-              title={gettext("The console alerts when this needs attention")}
-            >
-              {gettext("alerts")}
-            </span>
             <span :if={@item.sensitivity == "business"} class="badge badge-ghost badge-xs">
               {gettext("business")}
             </span>

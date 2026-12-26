@@ -124,21 +124,28 @@ defmodule PhoenixKitConsole.Retention do
     with ages when is_list(ages) <- parsed do
       module = PhoenixKitConsole.module_key()
 
-      on =
-        Map.new(@switches, fn {name, key} ->
-          value = params[Atom.to_string(name)] == "true"
-          {:ok, _} = Settings.update_boolean_setting_with_module(key, value, module)
-          {name, value}
-        end)
+      {on, off} =
+        Enum.split_with(@switches, fn {name, _} -> params[Atom.to_string(name)] == "true" end)
+
+      # Off, then the ages, then on: the prune job may run in between, and must never delete
+      # by an age the admin replaced, or by a new one under a switch being turned off.
+      store_switches(off, false, module)
 
       for {step, n} <- ages do
         {key, _, _} = @ages[step]
         {:ok, _} = Settings.update_setting_with_module(key, Integer.to_string(n), module)
       end
 
-      log(actor, on, Map.new(ages))
+      store_switches(on, true, module)
+
+      log(actor, Map.new(@switches, &{elem(&1, 0), &1 in on}), Map.new(ages))
       :ok
     end
+  end
+
+  defp store_switches(switches, value, module) do
+    for {_name, key} <- switches,
+        do: {:ok, _} = Settings.update_boolean_setting_with_module(key, value, module)
   end
 
   defp log(actor, on, ages) do

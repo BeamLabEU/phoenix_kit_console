@@ -24,7 +24,7 @@ defmodule PhoenixKitConsole.Migrations do
     * `4`: the three team levels: `admin` memberships become `operator`, `member` ones
       `viewer` (owner unchanged)
     * `5`: invitations (`phoenix_kit_console_invites`): an email and a level, until the
-      account with that confirmed email opens the console and joins
+      account with that confirmed email accepts it in the console
     * `6`: indexes for the periodic clean-up and the approval limit: snapshots by
       `updated_at`, sites by `(status, inserted_at)`, link requests by
       `(approved_by_uuid, inserted_at)`
@@ -40,15 +40,15 @@ defmodule PhoenixKitConsole.Migrations do
       marks `notify`, or one of the console's own, with its state and current incident),
       `phoenix_kit_console_alert_mutes` (a person who muted a site's alerts),
       `alerts_enabled` on sites (the owners' switch), and every link's
-      `manifest_hash` cleared, so each site sends its manifest once more and `notify`,
-      which an older console dropped, reaches this one. The owner-deletion trigger deletes
-      alerts and mutes too
+      `manifest_hash` cleared, so each site sends its manifest once more (made for
+      `notify`, which V11 retired; harmless). The owner-deletion trigger deletes alerts and
+      mutes too
     * `11`: notices a site sends (`PhoenixKitConsole.Notices`):
       `phoenix_kit_console_notices` (one row per incident, at most one open per site and
       key) and `phoenix_kit_console_notice_events` (every event applied, unique per link and
       event id); `notices_mode`, `notices_min_level` and `notices_held_until` on sites; a
       `kind` on mutes (`alerts` or `notices`). The alerts of `notify` items and "not
-      reported" are gone, and their rows with them (only "stopped checking in" stays). The
+      reported" are gone; their rows are kept, closed as `retired`. The
       owner-deletion trigger deletes notices too
 
   Every statement is schema-qualified with the prefix, index names are bare, and existence

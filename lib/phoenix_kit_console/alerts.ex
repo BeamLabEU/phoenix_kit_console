@@ -179,13 +179,24 @@ defmodule PhoenixKitConsole.Alerts do
 
   defp quiet(delay), do: max(3 * (delay || 60), @min_quiet)
 
-  # Active links of active sites that alert, checked in at least once.
-  defp candidates(_now) do
+  # Active links of active sites that alert, checked in at least once, and either quiet for
+  # the shortest time that can fire or with an alert to end: a site that is checking in
+  # costs the sweep no transaction and no lock.
+  defp candidates(now) do
+    quiet_since = DateTime.add(now, -@min_quiet)
+
+    firing =
+      from(a in Alert,
+        where: a.alert_key == @stale_key and a.state == "firing",
+        select: a.site_uuid
+      )
+
     repo().all(
       from(l in SiteLink,
         join: s in Site,
         on: s.uuid == l.site_uuid,
         where: l.status == "active" and s.status == "active" and s.alerts_enabled == true,
+        where: l.last_check_in_at < ^quiet_since or l.site_uuid in subquery(firing),
         where: not is_nil(l.last_check_in_at),
         select: l.uuid
       )

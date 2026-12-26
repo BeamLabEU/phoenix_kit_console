@@ -232,10 +232,24 @@ defmodule PhoenixKitConsole.NoticesTest do
       assert String.length(Notices.for_notification(String.duplicate("é ", 300))) == 200
       assert Notices.for_notification(nil) == nil
 
+      # Punctuation after a word that only mentions someone isn't an address.
+      assert Notices.for_notification("ping bob@home. Done") == "ping bob@home. Done"
+
       out = Notices.for_notification("Go to пример.рф, evil｡com or call tel:+12025550123")
       refute out =~ "пример"
       refute out =~ "evil"
       refute out =~ "2025550123"
+    end
+
+    test "removing links takes no time to speak of on a hostile message" do
+      for word <- [String.duplicate("@", 980), String.duplicate("a@", 490)] do
+        {us, out} =
+          :timer.tc(fn -> Notices.for_notification("https://evil.example " <> word, 1_000) end)
+
+        refute out =~ "evil"
+        # It took 1 to 3 seconds, once per recipient.
+        assert us < 300_000
+      end
     end
 
     test "the host a notice is from: as linked, its end kept when long" do
@@ -488,6 +502,16 @@ defmodule PhoenixKitConsole.NoticesTest do
       {s, _} = send_notices(s, [event("k.d")])
       refute Notices.held?(site(s), DateTime.utc_now())
       assert Repo.get_by!(Notice, event_key: "k.d").delivery == "sent"
+    end
+
+    test "an incident already told that rises is no new one: it doesn't hold the site" do
+      set_limit(:notices_notified_per_site_hour, 2)
+      s = linked_site()
+      {s, _} = send_notices(s, [event("k.a", level: "warning"), event("k.b")])
+      {s, _} = send_notices(s, [event("k.a", level: "critical")])
+
+      refute Notices.held?(site(s), DateTime.utc_now())
+      assert Repo.get_by!(Notice, event_key: "k.a").notified_level == "critical"
     end
 
     test "a rise while held keeps what people were told" do

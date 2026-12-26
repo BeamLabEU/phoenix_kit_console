@@ -17,7 +17,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
   reload, so someone removed meanwhile is sent back too.
 
   Adding someone is an invitation (`PhoenixKitConsole.Orgs.invite/4`): it shows as the email
-  alone and becomes a membership, with name and picture, when that account opens the console.
+  alone and becomes a membership, with name and picture, when that account accepts it in the console.
   Someone who may see this website's users (Owner, or the Users permission) picks the
   account by name or email (core's `<.search_picker>`); anyone else types an email, so a
   customer of a public console can neither browse its accounts nor learn whether an email
@@ -502,7 +502,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
               <div class="min-w-0 flex-1">
                 <p class="text-sm font-medium truncate">{invite.email}</p>
                 <p class="text-xs text-base-content/60">
-                  {gettext("Invited · joins when they open the console with this email confirmed")}
+                  {gettext("Invited · joins when they accept it in the console, with this email confirmed")}
                 </p>
               </div>
               <form

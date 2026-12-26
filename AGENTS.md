@@ -305,8 +305,7 @@ cascade so it rolls back if the account deletion fails. V8 adds `history`, the l
 foreign key), which the hourly limit on new organisations counts. V10 adds `alerts`,
 `alert_mutes` and `sites.alerts_enabled` (default true), makes the retire trigger delete
 alerts and mutes too, and clears the active links' `manifest_hash`, so every site sends its
-manifest again and its `notify` fields are read (a site that never declared one is
-unaffected: core adds the key only when set). V11 adds `notices` and `notice_events`,
+manifest again (made for its `notify` fields, which nothing reads since V11). V11 adds `notices` and `notice_events`,
 `notices_mode` / `notices_min_level` / `notices_held_until` on sites and a `kind` on mutes,
 closes the alert rows other than `console.stale` as `retired` (item alerts are gone; the
 rows are kept), and makes the

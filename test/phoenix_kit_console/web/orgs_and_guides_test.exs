@@ -8,7 +8,8 @@ defmodule PhoenixKitConsole.Web.OrgsAndGuidesTest do
 
   import Ecto.Query, only: [from: 2]
 
-  import PhoenixKitConsole.ProtocolHelpers, only: [linked_site: 1, key_pair: 0, site_params: 1]
+  import PhoenixKitConsole.ProtocolHelpers,
+    only: [check_in: 5, linked_site: 1, key_pair: 0, site_params: 1, token: 0]
 
   alias PhoenixKit.Users.Auth.User
   alias PhoenixKitConsole.{Linking, Orgs, Sites}
@@ -225,6 +226,30 @@ defmodule PhoenixKitConsole.Web.OrgsAndGuidesTest do
 
       :ok = Sites.revoke(site, %{uuid: user.uuid})
       assert Repo.get(Site, s.site_id).unlinked_at == ~U[2026-01-01 00:00:00Z]
+    end
+
+    test "notices alone count as kept data, and go with it", %{conn: conn} do
+      user = user_fixture()
+      s = linked_site(user)
+
+      notice = %{
+        "id" => "evt_1_abcdefgh",
+        "seq" => 1,
+        "key" => "k.a",
+        "state" => "open",
+        "title" => "Pump off"
+      }
+
+      {200, _} =
+        check_in(s.link_id, s.keys, s.token, token(), extra: %{"notices" => [notice]})
+
+      :ok = Sites.unlink_site(s.site_id, :site)
+      assert Sites.shared_data?(s.site_id)
+
+      {:ok, view, _html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
+      view |> element("#site-delete-shared") |> render_click()
+      refute Sites.shared_data?(s.site_id)
+      assert PhoenixKitConsole.Notices.list(s.site_id) == []
     end
 
     test "a site that unlinked itself keeps what it shared until an owner deletes it",

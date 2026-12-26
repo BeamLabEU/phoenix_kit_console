@@ -83,7 +83,7 @@ defmodule PhoenixKitConsole.Notices do
 
   require Logger
 
-  alias PhoenixKitConsole.{Authz, Limits, NoticeNotifyWorker}
+  alias PhoenixKitConsole.{Authz, Limits, NoticeNotifyWorker, Orgs}
   alias PhoenixKitConsole.Schemas.{Notice, NoticeEvent, Site, SiteLink}
 
   @levels ~w(info warning critical)
@@ -470,7 +470,7 @@ defmodule PhoenixKitConsole.Notices do
       held?(site, now) ->
         held(notice)
 
-      flooding?(site, now) ->
+      flooding?(notice, site, now) ->
         hold(site, now)
         held(notice)
 
@@ -514,8 +514,9 @@ defmodule PhoenixKitConsole.Notices do
   def held?(%Site{notices_held_until: until}, now), do: DateTime.compare(until, now) == :gt
 
   # Counted since the last hold ended (or was released), at most an hour back: what was
-  # told before a hold doesn't start the next one.
-  defp flooding?(site, now) do
+  # told before a hold doesn't start the next one. The notice itself isn't counted: one that
+  # rises is the incident already told, not one more.
+  defp flooding?(notice, site, now) do
     since = DateTime.add(now, -3_600)
 
     since =
@@ -526,7 +527,8 @@ defmodule PhoenixKitConsole.Notices do
 
     repo().aggregate(
       from(n in Notice,
-        where: n.site_uuid == ^site.uuid and n.notified_at > ^since
+        where: n.site_uuid == ^site.uuid and n.uuid != ^notice.uuid,
+        where: n.notified_at > ^since
       ),
       :count
     ) >= Limits.config(:notices_notified_per_site_hour, 10)
@@ -753,7 +755,7 @@ defmodule PhoenixKitConsole.Notices do
   @doc "Dismisses an open notice (owners and operators). A later notice of its key opens a new one."
   @spec dismiss(Site.t(), String.t(), map()) :: :ok | {:error, :forbidden | :not_found}
   def dismiss(%Site{} = site, notice_uuid, actor) do
-    if Authz.can?(actor, :receive_alerts, site) do
+    allowed_to(site, actor, :receive_alerts, fn ->
       {count, _} =
         repo().update_all(
           from(n in Notice,
@@ -769,48 +771,45 @@ defmodule PhoenixKitConsole.Notices do
         )
 
       if count == 1, do: :ok, else: {:error, :not_found}
-    else
-      {:error, :forbidden}
-    end
+    end)
+  end
+
+  # The right is checked under the organisation's lock, which every team change takes: an
+  # owner demoted a moment ago can't finish a change they had started.
+  defp allowed_to(site, actor, action, fun) do
+    Orgs.with_lock(site.org_uuid, fn ->
+      if Authz.can?(actor, action, site), do: fun.(), else: {:error, :forbidden}
+    end)
   end
 
   @doc "Deletes one notice with its events (owners only)."
   @spec delete(Site.t(), String.t(), map()) :: :ok | {:error, :forbidden}
   def delete(%Site{} = site, notice_uuid, actor) do
-    if Authz.can?(actor, :manage_alerts, site) do
+    allowed_to(site, actor, :manage_alerts, fn ->
       repo().delete_all(
         from(n in Notice, where: n.uuid == ^notice_uuid and n.site_uuid == ^site.uuid)
       )
 
       :ok
-    else
-      {:error, :forbidden}
-    end
+    end)
   end
 
   @doc "Deletes every closed notice of a site, with its events (owners only). `{:ok, count}`."
   @spec delete_closed(Site.t(), map()) :: {:ok, non_neg_integer()} | {:error, :forbidden}
   def delete_closed(%Site{} = site, actor) do
-    if Authz.can?(actor, :manage_alerts, site) do
-      {:ok, n} =
-        repo().transaction(fn ->
-          {n, _} =
-            repo().delete_all(
-              from(n in Notice, where: n.site_uuid == ^site.uuid and n.state != "open")
-            )
+    allowed_to(site, actor, :manage_alerts, fn ->
+      {n, _} =
+        repo().delete_all(
+          from(n in Notice, where: n.site_uuid == ^site.uuid and n.state != "open")
+        )
 
-          # Resolves of nothing open belong to no incident.
-          repo().delete_all(
-            from(e in NoticeEvent, where: e.site_uuid == ^site.uuid and is_nil(e.notice_uuid))
-          )
-
-          n
-        end)
+      # Resolves of nothing open belong to no incident.
+      repo().delete_all(
+        from(e in NoticeEvent, where: e.site_uuid == ^site.uuid and is_nil(e.notice_uuid))
+      )
 
       {:ok, n}
-    else
-      {:error, :forbidden}
-    end
+    end)
   end
 
   @doc "Deletes every notice of a site (its data went: an owner's revoke, a purge)."
@@ -836,25 +835,25 @@ defmodule PhoenixKitConsole.Notices do
         _ -> [:invalid]
       end)
 
-    cond do
-      :invalid in set or set == [] ->
-        {:error, :invalid}
-
-      not Authz.can?(actor, :manage_alerts, site) ->
-        {:error, :forbidden}
-
-      true ->
+    if :invalid in set or set == [] do
+      {:error, :invalid}
+    else
+      allowed_to(site, actor, :manage_alerts, fn ->
         repo().update_all(from(s in Site, where: s.uuid == ^site.uuid),
           set: Keyword.put(set, :updated_at, now())
         )
 
         :ok
+      end)
     end
   end
 
   # ── text for notifications ─────────────────────────────────────────────
 
-  @url ~r<\S*://\S*|\bwww\.\S*|\bmailto:\S*|\S+@\S+\.\S+|\b[\w\-]+([.．。｡][\w\-]+)+/\S*|\b\d{1,3}(\.\d{1,3}){3}\b|\btel:\S*|\b[\w\-]+([.．。｡][\w\-]+)*[.．。｡]\p{L}{2,}\b>iu
+  # Whole-word links (`scheme://…`, an address) are found by `link_word?/1`, not here: as
+  # `\S*://\S*` and `\S+@\S+\.\S+` they backtrack over a long word, and a 1,000-character
+  # message of "@" took seconds for each recipient.
+  @url ~r<\bwww\.\S*|\bmailto:\S*|\b[\w\-]+([.．。｡][\w\-]+)+/\S*|\b\d{1,3}(\.\d{1,3}){3}\b|\btel:\S*|\b[\w\-]+([.．。｡][\w\-]+)*[.．。｡]\p{L}{2,}\b>iu
 
   @doc """
   A site's text as a notification carries it: one line, every URL-, address- or
@@ -866,15 +865,27 @@ defmodule PhoenixKitConsole.Notices do
   def for_notification(nil, _max), do: nil
 
   def for_notification(text, max) when is_binary(text) do
+    removed = gettext("[link removed]")
+
     cleaned =
-      text
-      |> String.replace(@url, gettext("[link removed]"))
+      ~r/\S+/u
+      |> Regex.replace(text, &if(link_word?(&1), do: removed, else: &1))
+      |> String.replace(@url, removed)
       |> String.replace(~r/\s+/u, " ")
       |> String.trim()
 
     if String.length(cleaned) > max,
       do: (cleaned |> String.slice(0, max - 1) |> String.trim_trailing()) <> "…",
       else: cleaned
+  end
+
+  # A word that holds a URL or an email address, in time linear in its length.
+  defp link_word?(word) do
+    String.contains?(word, "://") or
+      case String.split(word, "@", parts: 2) do
+        [_, rest] -> rest |> String.trim_trailing(".") |> String.contains?(".")
+        _ -> false
+      end
   end
 
   defp now, do: DateTime.utc_now() |> DateTime.truncate(:second)

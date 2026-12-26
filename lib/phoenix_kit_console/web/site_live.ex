@@ -1430,7 +1430,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
         class="btn btn-sm btn-error btn-outline"
         id="site-delete-shared"
         {confirm_attrs(
-          gettext("Its snapshots and history are deleted for good."),
+          gettext("Its snapshots, history and notices are deleted for good."),
           title: gettext("Delete what this site shared?"),
           label: gettext("Delete"),
           danger: true
@@ -1443,7 +1443,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
       <.icon name="hero-exclamation-triangle" class="w-5 h-5" />
       <span>
         {gettext(
-          "Two installations of this site checked in with the same link: its database was probably copied to another server (staging made from production). Nothing from it counts until you decide. First find the other installation and stop it, or switch its console link off, so it can't link again. Then revoke the link in Settings and link the copy you keep again. Revoking removes what this console kept for the site: its snapshots and history."
+          "Two installations of this site checked in with the same link: its database was probably copied to another server (staging made from production). Nothing from it counts until you decide. First find the other installation and stop it, or switch its console link off, so it can't link again. Then revoke the link in Settings and link the copy you keep again. Revoking removes what this console kept for the site: its snapshots, history and notices."
         )}
       </span>
     </div>

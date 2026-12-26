@@ -122,7 +122,6 @@ defmodule PhoenixKitConsole.Items do
           else: "business"
         ),
       attention: snapshot.attention,
-      notify: meta["notify"],
       error: snapshot.error || Snapshots.clean(item["error"], 200),
       collected_at: snapshot.collected_at,
       data: item["data"]
