@@ -272,6 +272,15 @@ defmodule PhoenixKitConsole.AlertsTest do
       assert jobs() == []
     end
 
+    test "a value too large to keep is no reading" do
+      s = linked_site()
+      big = Map.put(status("error"), "pad", String.duplicate("x", 70_000))
+      {s, _} = check(s, %{"app.shelly_sign_in" => big})
+      {_s, _} = check(s, %{"app.shelly_sign_in" => big})
+      assert alert(s).state == "ok"
+      assert jobs() == []
+    end
+
     test "a warning reaches a warning alert but not an error one" do
       s = linked_site()
       warn = %{"kind" => "stat", "v" => 1, "data" => %{"value" => 3}, "attention" => "warning"}
@@ -625,6 +634,8 @@ defmodule PhoenixKitConsole.AlertsTest do
       site = Repo.get!(Site, s.site_id)
       :ok = Alerts.set_enabled(site, s.user, false)
       assert {:error, :disabled} = Alerts.send_test(Repo.get!(Site, s.site_id), s.user)
+      # A page still holding the site from before the switch.
+      assert {:error, :disabled} = Alerts.send_test(site, s.user)
     end
 
     test "nothing fires while the console has just started" do
@@ -672,6 +683,42 @@ defmodule PhoenixKitConsole.AlertsTest do
       :ok = Alerts.sweep(uptime: 100_000)
       assert %Alert{state: "ok"} = alert(s, Alerts.stale_key())
       refute alert(s, Alerts.unreported_key("app.shelly_sign_in"))
+    end
+
+    test "the sweep sends a held-back opening notice once due, though readings stopped" do
+      s = fire(linked_site())
+      past = DateTime.utc_now() |> DateTime.add(-60) |> DateTime.truncate(:second)
+
+      Repo.update_all(from(a in Alert, where: a.site_uuid == ^s.site_id),
+        set: [pending_notice_after: past, notified_generation: 0]
+      )
+
+      before = length(jobs())
+      :ok = Alerts.sweep(uptime: 100_000)
+      assert length(jobs()) == before + 1
+      assert alert(s).pending_notice_after == nil
+      assert alert(s).notified_generation == alert(s).generation
+    end
+
+    test "a site whose heartbeats land but payloads fail is no longer \"stopped checking in\"" do
+      s = linked_site()
+      {s, _} = check(s, %{})
+      age(s, 3_600)
+      :ok = Alerts.sweep(uptime: 100_000)
+      assert %Alert{state: "firing"} = alert(s, Alerts.stale_key())
+
+      # The heartbeat step committed; the payload step never reached checked_in/1.
+      age(s, 0)
+      :ok = Alerts.sweep(uptime: 100_000)
+      assert %Alert{state: "ok"} = alert(s, Alerts.stale_key())
+    end
+
+    test "the sweep makes the rows an armed item is missing" do
+      s = linked_site()
+      {s, _} = check(s, %{})
+      Repo.delete_all(Alert)
+      :ok = Alerts.sweep(uptime: 100_000)
+      assert %Alert{state: "ok"} = alert(s)
     end
 
     test "never for an unlinked or forked site" do

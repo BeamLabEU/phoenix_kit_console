@@ -238,17 +238,22 @@ defmodule PhoenixKitConsole.AlertNotifyWorker do
       site
       |> recipients()
       |> told_it_fired(notice)
-      |> Enum.reject(&already_sent?(&1, notice.key))
       |> Enum.sort()
       |> Enum.count(fn user_uuid ->
-        # In order, so two jobs never wait on each other's people.
+        # In order, so two jobs never wait on each other's people; whether it was sent
+        # already is read under the lock.
         lock_recipient(user_uuid)
 
-        if within_recipient_cap?(user_uuid) do
-          log(site, user_uuid, notice)
-          false
-        else
-          true
+        cond do
+          already_sent?(user_uuid, notice.key) ->
+            false
+
+          within_recipient_cap?(user_uuid) ->
+            log(site, user_uuid, notice)
+            false
+
+          true ->
+            true
         end
       end)
 

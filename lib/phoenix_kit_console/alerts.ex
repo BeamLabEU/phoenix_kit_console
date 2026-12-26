@@ -210,8 +210,9 @@ defmodule PhoenixKitConsole.Alerts do
   defp observe_one(link, key, threshold, item, now) do
     alert = link |> ensure_row(key, threshold) |> reopen()
 
-    if is_map(item) and item["error"] != nil do
-      # A collector that failed: no observation of the condition.
+    if not is_map(item) or item["error"] != nil or too_large?(item) do
+      # A collector that failed, or a value too large to keep (its card says "not stored"):
+      # no observation of the condition.
       alert |> Ecto.Changeset.change(last_attempt_at: now) |> repo().update!()
     else
       bad? = rank(item["attention"]) >= rank(threshold)
@@ -228,6 +229,8 @@ defmodule PhoenixKitConsole.Alerts do
       reported(link, key, now)
     end
   end
+
+  defp too_large?(item), do: byte_size(JSON.encode!(item)) > Limits.item()
 
   # A closed alert (the site unlinked itself, alerts were switched off) starts afresh.
   defp reopen(%Alert{state: "closed"} = alert),
@@ -439,20 +442,42 @@ defmodule PhoenixKitConsole.Alerts do
 
   defp later(a, b), do: if(DateTime.compare(a, b) == :lt, do: b, else: a)
 
+  # The site checks in: its "stopped checking in" ends even if its payloads keep failing
+  # (`checked_in/1` runs in the payload step), its armed items get the rows a failed
+  # `sync/2` left out, a held-back opening notice that is due goes (readings may have
+  # stopped), and an item not reported for its quiet time raises "not reported".
   defp sweep_items(link, quiet, now, booted) do
+    checked_in(link)
     armed = armed(link.manifest)
 
-    repo().all(
-      from(a in Alert,
-        where: a.site_uuid == ^link.site_uuid and a.source == "item",
-        where: a.alert_key in ^Map.keys(armed)
+    rows =
+      repo().all(
+        from(a in Alert,
+          where: a.site_uuid == ^link.site_uuid and a.source == "item",
+          where: a.alert_key in ^Map.keys(armed)
+        )
       )
-    )
+
+    have = MapSet.new(rows, & &1.alert_key)
+    for {key, threshold} <- armed, key not in have, do: ensure_row(link, key, threshold)
+
+    Enum.each(rows, &send_due(&1, now))
+
+    rows
     |> Enum.filter(
       &(&1.last_observed_at && DateTime.diff(now, later(&1.last_observed_at, booted)) > quiet)
     )
     |> Enum.each(&fire_console(link, unreported_key(&1.alert_key), now, &1.last_observed_at))
   end
+
+  defp send_due(%Alert{state: state} = alert, now) when state in ["firing", "resolving"] do
+    if due?(alert.pending_notice_after, now) do
+      alert = alert |> Ecto.Changeset.change(sent(alert.generation, now)) |> repo().update!()
+      enqueue(alert, "firing")
+    end
+  end
+
+  defp send_due(_alert, _now), do: :ok
 
   defp fire_console(link, key, now, since) do
     alert = ensure_row(link, key, "error", "console")
@@ -642,7 +667,8 @@ defmodule PhoenixKitConsole.Alerts do
       not PhoenixKitConsole.Authz.can?(user, :receive_alerts, site) ->
         {:error, :forbidden}
 
-      not site.alerts_enabled ->
+      # Read now: the page's copy of the site may predate an owner's switch.
+      not alerts_enabled?(site.uuid) ->
         {:error, :disabled}
 
       AlertNotifyWorker.recent_test?(user_uuid) ->
