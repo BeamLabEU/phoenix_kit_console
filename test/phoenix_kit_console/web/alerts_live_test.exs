@@ -5,6 +5,7 @@ defmodule PhoenixKitConsole.Web.AlertsLiveTest do
   import Ecto.Query, only: [from: 2]
   import PhoenixKitConsole.ProtocolHelpers, only: [linked_site: 1, check_in: 5, token: 0]
 
+  alias PhoenixKit.ConsoleAgent.Items
   alias PhoenixKitConsole.{Alerts, Orgs}
   alias PhoenixKitConsole.Schemas.{Membership, SiteLink}
   alias PhoenixKitConsole.Test.Repo
@@ -44,7 +45,7 @@ defmodule PhoenixKitConsole.Web.AlertsLiveTest do
         extra: %{
           "items" => items,
           "manifest" => manifest,
-          "manifest_hash" => PhoenixKit.ConsoleAgent.Items.manifest_hash(manifest)
+          "manifest_hash" => Items.manifest_hash(manifest)
         }
       )
 

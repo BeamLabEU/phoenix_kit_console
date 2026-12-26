@@ -109,9 +109,7 @@ defmodule PhoenixKitConsole.Snapshots do
       skipped_set = MapSet.new(skipped)
       stored = Enum.reject(kept, fn {key, _} -> MapSet.member?(skipped_set, key) end)
       History.record(link.site_uuid, history_values(stored, personal))
-
-      if Keyword.get(opts, :alerts, true),
-        do: Alerts.safely(fn -> Alerts.observe(link, stored) end)
+      maybe_observe(link, stored, opts)
     end
 
     refresh_attention(link.site_uuid)
@@ -121,6 +119,12 @@ defmodule PhoenixKitConsole.Snapshots do
       |> Enum.take(@max_deferred)
 
     {link, %{deferred: deferred, refused: nil}}
+  end
+
+  # A resent check-in (`alerts: false`) is no new reading.
+  defp maybe_observe(link, stored, opts) do
+    if Keyword.get(opts, :alerts, true),
+      do: Alerts.safely(fn -> Alerts.observe(link, stored) end)
   end
 
   # The numbers of the stat values just stored, for their history.

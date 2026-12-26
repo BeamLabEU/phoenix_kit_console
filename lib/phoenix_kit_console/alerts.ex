@@ -386,14 +386,17 @@ defmodule PhoenixKitConsole.Alerts do
   defp sweep_link(link_uuid, now) do
     repo().transaction(fn ->
       with %SiteLink{status: "active"} = link <-
-             repo().one(from(l in SiteLink, where: l.uuid == ^link_uuid, lock: "FOR UPDATE")) do
-        quiet = quiet(link.last_delay)
-
-        if DateTime.diff(now, link.last_check_in_at) > quiet,
-          do: fire_console(link, @stale_key, now, link.last_check_in_at),
-          else: sweep_items(link, quiet, now)
-      end
+             repo().one(from(l in SiteLink, where: l.uuid == ^link_uuid, lock: "FOR UPDATE")),
+           do: sweep_locked(link, now)
     end)
+  end
+
+  defp sweep_locked(link, now) do
+    quiet = quiet(link.last_delay)
+
+    if DateTime.diff(now, link.last_check_in_at) > quiet,
+      do: fire_console(link, @stale_key, now, link.last_check_in_at),
+      else: sweep_items(link, quiet, now)
   end
 
   defp sweep_items(link, quiet, now) do
@@ -549,17 +552,19 @@ defmodule PhoenixKitConsole.Alerts do
   @spec set_enabled(Site.t(), map(), boolean()) :: :ok | {:error, :forbidden}
   def set_enabled(%Site{} = site, actor, on?) when is_boolean(on?) do
     PhoenixKitConsole.Orgs.with_lock(site.org_uuid, fn ->
-      if PhoenixKitConsole.Authz.can?(actor, :manage_alerts, site) do
-        repo().update_all(from(s in Site, where: s.uuid == ^site.uuid),
-          set: [alerts_enabled: on?, updated_at: now()]
-        )
-
-        unless on?, do: close_site(site.uuid, "disabled")
-        :ok
-      else
-        {:error, :forbidden}
-      end
+      if PhoenixKitConsole.Authz.can?(actor, :manage_alerts, site),
+        do: switch(site, on?),
+        else: {:error, :forbidden}
     end)
+  end
+
+  defp switch(site, on?) do
+    repo().update_all(from(s in Site, where: s.uuid == ^site.uuid),
+      set: [alerts_enabled: on?, updated_at: now()]
+    )
+
+    unless on?, do: close_site(site.uuid, "disabled")
+    :ok
   end
 
   @doc """

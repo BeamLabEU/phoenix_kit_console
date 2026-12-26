@@ -44,7 +44,7 @@ defmodule PhoenixKitConsole.CheckIns do
 
   alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
   alias PhoenixKit.Users.RateLimiter.Backend
-  alias PhoenixKitConsole.{Events, Limits, Nonces, Snapshots}
+  alias PhoenixKitConsole.{Alerts, Events, Limits, Nonces, Snapshots}
   alias PhoenixKitConsole.Schemas.{Site, SiteLink}
 
   require Logger
@@ -162,6 +162,13 @@ defmodule PhoenixKitConsole.CheckIns do
     end
   end
 
+  # A check-in that reached the payload step is the site being back: its stale alert ends.
+  defp store_locked(locked, body, opts) do
+    {locked, outcome} = Snapshots.store(locked, body, opts)
+    Alerts.safely(fn -> Alerts.checked_in(locked) end)
+    {note(locked, outcome), outcome}
+  end
+
   # The second step: what the site shares, under the link's lock again, and only while the
   # link is still active at the head the first step wrote. Never raises.
   defp store_payload(link, body, opts) do
@@ -171,9 +178,7 @@ defmodule PhoenixKitConsole.CheckIns do
       repo().transaction(fn ->
         case lock_link(link.uuid) do
           %SiteLink{status: "active", head_hash: ^head} = locked ->
-            {locked, outcome} = Snapshots.store(locked, body, opts)
-            PhoenixKitConsole.Alerts.safely(fn -> PhoenixKitConsole.Alerts.checked_in(locked) end)
-            {note(locked, outcome), outcome}
+            store_locked(locked, body, opts)
 
           _ ->
             repo().rollback(:superseded)

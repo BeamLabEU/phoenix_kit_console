@@ -10,6 +10,7 @@ defmodule PhoenixKitConsole.AlertsTest do
   import PhoenixKitConsole.ProtocolHelpers
 
   alias PhoenixKit.Activity.Entry
+  alias PhoenixKit.ConsoleAgent.Items
   alias PhoenixKitConsole.{AlertNotifyWorker, Alerts, Orgs, Sites, Snapshots}
   alias PhoenixKitConsole.Schemas.{Alert, Site, SiteLink}
 
@@ -48,7 +49,7 @@ defmodule PhoenixKitConsole.AlertsTest do
   # A check-in carrying `items`, with the manifest (sent when `send_manifest`).
   defp check(s, items, manifest \\ manifest()) do
     next = token()
-    hash = PhoenixKit.ConsoleAgent.Items.manifest_hash(manifest)
+    hash = Items.manifest_hash(manifest)
 
     {200, %{"status" => "ok"} = reply} =
       check_in(s.link_id, s.keys, s.token, next,
@@ -204,7 +205,7 @@ defmodule PhoenixKitConsole.AlertsTest do
       assert alert(s).state == "pending"
 
       next = token()
-      hash = PhoenixKit.ConsoleAgent.Items.manifest_hash(manifest())
+      hash = Items.manifest_hash(manifest())
 
       extra = %{
         "items" => %{"app.shelly_sign_in" => status("error")},
@@ -575,7 +576,7 @@ defmodule PhoenixKitConsole.AlertsTest do
       for sql <- PhoenixKitConsole.Migrations.up_v10_statements("public"), do: Repo.query!(sql)
       assert Repo.get!(SiteLink, s.link_id).manifest_hash == nil
 
-      hash = PhoenixKit.ConsoleAgent.Items.manifest_hash(manifest())
+      hash = Items.manifest_hash(manifest())
       next = token()
 
       assert {200, %{"refused" => %{"manifest" => "needed"}}} =

@@ -25,6 +25,8 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   import PhoenixKitConsole.Web.CoreOverview
 
   alias PhoenixKit.ConsoleAgent.Crypto
+  alias PhoenixKit.Notifications.{Channels, Prefs, Routing}
+  alias PhoenixKit.Users.Auth
 
   alias PhoenixKitConsole.{
     Alerts,
@@ -38,7 +40,6 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     Snapshots
   }
 
-  alias PhoenixKit.Notifications.{Channels, Prefs, Routing}
   alias PhoenixKitConsole.Web.{Context, GenericReport}
 
   @tick_ms 30_000
@@ -155,7 +156,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
         socket
         |> reset_report()
         |> assign(:items, with_history(items, site))
-        |> then(&if(source == "app", do: assign_alert_prefs(&1), else: &1))
+        |> assign_alert_prefs(source)
         |> drop_stale_chart()
       end
     end
@@ -213,29 +214,28 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     manifest = (link && link.manifest) || []
     by_key = Map.new(manifest, &{&1["key"], &1})
 
-    for alert <- Alerts.firing(site.uuid) do
-      {kind, key} =
-        case alert.alert_key do
-          "console.stale" -> {:stale, nil}
-          "console.unreported:" <> key -> {:unreported, key}
-          key -> {:item, key}
-        end
-
-      entry = key && by_key[key]
-      title = (entry && entry["title"]) || key
-
-      %{
-        uuid: alert.uuid,
-        kind: kind,
-        title: title,
-        threshold: alert.threshold,
-        since: alert.confirmed_at,
-        last: alert.last_observed_at,
-        suppressed: alert.suppressed_count > 0,
-        href: alert_href(site, entry)
-      }
-    end
+    for alert <- Alerts.firing(site.uuid), do: strip_item(alert, by_key, site)
   end
+
+  defp strip_item(alert, by_key, site) do
+    {kind, key} = alert_kind(alert.alert_key)
+    entry = key && by_key[key]
+
+    %{
+      uuid: alert.uuid,
+      kind: kind,
+      title: (entry && entry["title"]) || key,
+      threshold: alert.threshold,
+      since: alert.confirmed_at,
+      last: alert.last_observed_at,
+      suppressed: alert.suppressed_count > 0,
+      href: alert_href(site, entry)
+    }
+  end
+
+  defp alert_kind("console.stale"), do: {:stale, nil}
+  defp alert_kind("console.unreported:" <> key), do: {:unreported, key}
+  defp alert_kind(key), do: {:item, key}
 
   defp alert_href(site, %{"key" => key, "source" => source})
        when is_binary(source) and source != "core" do
@@ -247,14 +247,18 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   defp alert_href(_site, _entry), do: nil
 
-  # What this person gets: in-app, and each channel on for Site alerts.
+  # What this person gets: in-app, and each channel on for Site alerts (on the Custom tab
+  # and Settings, where the Alerts panel is).
+  defp assign_alert_prefs(socket, "app"), do: assign_alert_prefs(socket)
+  defp assign_alert_prefs(socket, _source), do: socket
+
   defp assign_alert_prefs(socket) do
     assign(socket, :alert_prefs, alert_prefs(socket.assigns.user))
   end
 
   defp alert_prefs(%{uuid: uuid}) do
     action = "console.alert_firing"
-    user = PhoenixKit.Users.Auth.get_user(uuid)
+    user = Auth.get_user(uuid)
     targets = user |> Routing.targets_for_action(action) |> Enum.map(&elem(&1, 0))
 
     %{
