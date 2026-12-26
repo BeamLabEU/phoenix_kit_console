@@ -124,9 +124,61 @@ defmodule PhoenixKitConsole.Orgs do
         {:error, :org_name}
 
       name ->
-        repo().transaction(fn -> start_team_org(user, name) end)
+        repo().transaction(fn -> start_team_org(user, name) end) |> recorded_start(user)
     end
   end
+
+  defp recorded_start({:ok, org}, user) do
+    TeamNotices.recorded(org, "console.org_created", user, %{"name" => org.name})
+    {:ok, org}
+  end
+
+  defp recorded_start(error, _user), do: error
+
+  @doc """
+  Renames the team organisation `org`, for one of its owners (`{:error, :forbidden}`
+  otherwise). The name is cleaned like `create_team_org/2`'s (trimmed, cut to what the
+  column holds; a blank one is `{:error, :org_name}`). A personal organisation goes by its
+  owner's name (`{:error, :personal_org}`). Under the organisation's lock, so an owner
+  removed meanwhile can't finish it.
+  """
+  @spec rename(Org.t(), term(), map()) :: {:ok, Org.t()} | {:error, atom()}
+  def rename(%Org{type: "personal"}, _name, _actor), do: {:error, :personal_org}
+
+  def rename(%Org{} = org, name, actor) do
+    case Snapshots.clean(trimmed(name), 200) do
+      blank when blank in [nil, ""] ->
+        {:error, :org_name}
+
+      name ->
+        org |> locked(fn -> rename_locked(org, name, actor) end) |> renamed(org, actor)
+    end
+  end
+
+  defp rename_locked(org, name, actor) do
+    with :ok <- authorize(actor, :manage_members, org) do
+      case repo().update_all(
+             from(o in Org, where: o.uuid == ^org.uuid and is_nil(o.deleted_at)),
+             set: [name: name, updated_at: now()]
+           ) do
+        {1, _} -> {:ok, %{org | name: name}}
+        _ -> {:error, :not_found}
+      end
+    end
+  end
+
+  defp renamed({:ok, %Org{} = renamed}, org, actor) do
+    Events.broadcast(:members_changed, %{org_uuid: org.uuid})
+
+    TeamNotices.recorded(renamed, "console.org_renamed", actor, %{
+      "from" => org.name,
+      "to" => renamed.name
+    })
+
+    {:ok, renamed}
+  end
+
+  defp renamed(other, _org, _actor), do: other
 
   # Inside the transaction, under the person's lock: the count and the insert can't
   # interleave with another tab's.
@@ -330,20 +382,71 @@ defmodule PhoenixKitConsole.Orgs do
     end
   end
 
+  @doc """
+  How many open invitations an organisation may hold at once: 50, or
+  `config :phoenix_kit_console, open_invites_per_org: n`.
+  """
+  def open_invites_per_org, do: PhoenixKitConsole.Limits.config(:open_invites_per_org, 50)
+
+  @doc """
+  How many invitations one person may send in an hour, across organisations (cancelled
+  ones count): 20, or `config :phoenix_kit_console, invites_per_hour: n`.
+  """
+  def invites_per_hour, do: PhoenixKitConsole.Limits.config(:invites_per_hour, 20)
+
   defp insert_invite(org, email, role, actor) do
     with :ok <- authorize(actor, :manage_members, org),
          :ok <- level_allowed(org, role),
          :ok <- if(member_email?(org.uuid, email), do: {:error, :already_member}, else: :ok),
-         :ok <- if(invited?(org.uuid, email), do: {:error, :already_invited}, else: :ok) do
-      %Invite{}
-      |> Invite.changeset(%{
-        org_uuid: org.uuid,
-        email: email,
-        role: role,
-        invited_by_uuid: actor.uuid
+         :ok <- if(invited?(org.uuid, email), do: {:error, :already_invited}, else: :ok),
+         :ok <- open_invites_left(org),
+         :ok <- invites_left_this_hour(actor),
+         {:ok, invite} <-
+           %Invite{}
+           |> Invite.changeset(%{
+             org_uuid: org.uuid,
+             email: email,
+             role: role,
+             invited_by_uuid: actor.uuid
+           })
+           |> repo().insert() do
+      # Inside the transaction and under the person's lock: the next invitation counts it.
+      TeamNotices.recorded(org, "console.invite_sent", actor, %{
+        "invite_uuid" => invite.uuid,
+        "role" => invite.role
       })
-      |> repo().insert()
+
+      {:ok, invite}
     end
+  end
+
+  # Under the organisation's lock: two invitations at once can't both take the last place.
+  defp open_invites_left(org) do
+    count = repo().aggregate(from(i in Invite, where: i.org_uuid == ^org.uuid), :count)
+    if count >= open_invites_per_org(), do: {:error, :too_many_invites}, else: :ok
+  end
+
+  # Counted from the activity entries of the invitations sent, which cancelling one does
+  # not remove, under a per-person lock (a person invites into several organisations, each
+  # with its own lock).
+  defp invites_left_this_hour(%{uuid: actor_uuid}) do
+    repo().query!("SELECT pg_advisory_xact_lock(hashtext($1))", [
+      "phoenix_kit_console_invites:" <> actor_uuid
+    ])
+
+    since = DateTime.add(now(), -3600)
+
+    sent =
+      repo().aggregate(
+        from(e in PhoenixKit.Activity.Entry,
+          where:
+            e.actor_uuid == ^actor_uuid and e.action == "console.invite_sent" and
+              e.inserted_at > ^since
+        ),
+        :count
+      )
+
+    if sent >= invites_per_hour(), do: {:error, :too_many_invites_sent}, else: :ok
   end
 
   defp notify_invited(org, email, invite, actor) do
@@ -589,16 +692,37 @@ defmodule PhoenixKitConsole.Orgs do
   (`{:error, :personal_org}`); a person invited into someone else's can.
   """
   @spec leave(Org.t(), %{uuid: String.t()}) :: :ok | {:error, term()}
-  def leave(%Org{} = org, %{uuid: user_uuid}) do
-    locked(org, fn ->
-      case repo().get_by(Membership, org_uuid: org.uuid, user_uuid: user_uuid) do
-        %Membership{role: "owner"} when org.type == "personal" -> {:error, :personal_org}
-        %Membership{} = m -> drop(org, m)
-        nil -> {:error, :not_found}
-      end
-    end)
-    |> notify(org, fn _m -> :ok end)
+  def leave(%Org{} = org, %{uuid: user_uuid} = user) do
+    org
+    |> locked(fn -> leave_locked(org, user_uuid) end)
+    |> notify(org, fn {_m, owners} -> TeamNotices.left(org, owners, person(user)) end)
   end
+
+  defp leave_locked(org, user_uuid) do
+    case repo().get_by(Membership, org_uuid: org.uuid, user_uuid: user_uuid) do
+      %Membership{role: "owner"} when org.type == "personal" -> {:error, :personal_org}
+      %Membership{} = m -> org |> drop(m) |> with_owners(org)
+      nil -> {:error, :not_found}
+    end
+  end
+
+  # The membership that went, and the owners left to tell.
+  defp with_owners({:done, m}, org), do: {:done, {m, owners(org)}}
+  defp with_owners(other, _org), do: other
+
+  # The owners left after a change, read inside the lock.
+  defp owners(org) do
+    repo().all(
+      from(m in Membership,
+        where: m.org_uuid == ^org.uuid and m.role == "owner",
+        select: m.user_uuid
+      )
+    )
+  end
+
+  # Who to name in a notice: the account as it is now (a bare `%{uuid: _}` names nobody).
+  defp person(%User{} = user), do: user
+  defp person(%{uuid: uuid} = user), do: Auth.get_user(uuid) || user
 
   @doc """
   Deletes the team organisation `org`, for one of its owners. Only an empty one: no site
@@ -616,16 +740,24 @@ defmodule PhoenixKitConsole.Orgs do
     locked(org, fn ->
       with :ok <- authorize(actor, :manage_members, org),
            :ok <- empty(org),
-           {count, _} when count > 0 <-
-             repo().delete_all(from(m in Membership, where: m.org_uuid == ^org.uuid)) do
-        {:done, nil}
+           {count, members} when count > 0 <-
+             repo().delete_all(
+               from(m in Membership, where: m.org_uuid == ^org.uuid, select: m.user_uuid)
+             ) do
+        {:done, members}
       else
         {0, _} -> {:error, :not_found}
         error -> error
       end
     end)
-    |> notify(org, fn _ -> :ok end)
+    |> notify(org, fn members ->
+      TeamNotices.recorded(org, "console.org_deleted", actor, %{"name" => org.name})
+      TeamNotices.org_deleted(org, members -- [actor_uuid(actor)], actor)
+    end)
   end
+
+  defp actor_uuid(%{uuid: uuid}), do: uuid
+  defp actor_uuid(_), do: nil
 
   defp empty(org) do
     hour_ago = DateTime.add(now(), -3600)

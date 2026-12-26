@@ -44,14 +44,19 @@ Sites belong to an organisation; everyone gets a personal one. Three levels:
 People are invited by email and join when they next open the console with that
 (confirmed) address. Admins of the console's own site (Owner, or the Users permission)
 pick people from a search; everyone else types an email and is never told whether it has
-an account. Every check goes through `PhoenixKitConsole.Authz.can?/4`.
+an account. An organisation holds at most 50 open invitations, a person sends at most 20
+an hour, and the invited account gets at most 5 invitation notices a day across all
+organisations (and one a day per organisation); `open_invites_per_org`,
+`invites_per_hour` and `invite_notices_per_day` change those numbers. Team notices are written in the
+recipient's language. Every check goes through `PhoenixKitConsole.Authz.can?/4`.
 
 On a public console, give the role new accounts get the `console` permission.
 
-Anyone but a team organisation's last owner can leave it from its Team page. An owner
-can delete one there once it has no linked site left (revoke them first) and no link was
+Anyone but a team organisation's last owner can leave it from its Team page (its owners
+are told). An owner can rename a team organisation there, and can delete one once it has no linked site left (revoke them first) and no link was
 approved into it in the last hour. A personal organisation can't be deleted, and its owner
-can't leave it; someone invited into another person's can.
+can't leave it; someone invited into another person's can. Deleting one tells the people
+who were in its team.
 
 Before deleting a team owner's account, make sure another owner can take over.
 When account deletion removes the last owner, the console retires the organisation,
@@ -136,9 +141,16 @@ config :phoenix_kit_console,
   history_max_keys: 50,
   # Item values stored from one check-in (sites are told; never below 10).
   items_per_check_in: 200,
-  # Check-ins a minute from one link, and failed requests a minute from one address.
+  # Check-ins a minute from one link; protocol requests, and failed ones, a minute from
+  # one address.
   check_ins_per_minute: 6,
+  requests_per_minute: 600,
   failed_requests_per_minute: 60,
+  # Invitations: open ones per organisation, sent per person an hour, notices per
+  # invited account a day.
+  open_invites_per_org: 50,
+  invites_per_hour: 20,
+  invite_notices_per_day: 5,
   # Extra report renderers, by name.
   renderers: %{}
 ```

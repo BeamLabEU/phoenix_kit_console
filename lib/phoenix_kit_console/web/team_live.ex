@@ -200,6 +200,19 @@ defmodule PhoenixKitConsole.Web.TeamLive do
     end
   end
 
+  def handle_event("rename_org", %{"name" => name}, socket) do
+    case Orgs.rename(socket.assigns.org, name, socket.assigns.user) do
+      {:ok, org} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, gettext("The organisation is now called %{org}.", org: org.name))
+         |> load()}
+
+      error ->
+        result(socket, error, nil)
+    end
+  end
+
   def handle_event("delete_org", _params, socket) do
     case Orgs.delete_org(socket.assigns.org, socket.assigns.user) do
       :ok ->
@@ -293,6 +306,21 @@ defmodule PhoenixKitConsole.Web.TeamLive do
   defp member_error(:already_member), do: gettext("That account is already in the team.")
   defp member_error(:already_invited), do: gettext("That email is already invited.")
   defp member_error(:invalid_email), do: gettext("That isn't an email address.")
+
+  defp member_error(:too_many_invites),
+    do:
+      gettext(
+        "This organisation already has %{count} open invitations. Cancel some before inviting more.",
+        count: Orgs.open_invites_per_org()
+      )
+
+  defp member_error(:too_many_invites_sent),
+    do:
+      gettext("You have sent %{count} invitations in the last hour. Try again later.",
+        count: Orgs.invites_per_hour()
+      )
+
+  defp member_error(:org_name), do: gettext("The organisation needs a name.")
 
   defp member_error(:personal_owner),
     do:
@@ -595,6 +623,29 @@ defmodule PhoenixKitConsole.Web.TeamLive do
                 <.icon name="hero-envelope" class="h-4 w-4" /> {gettext("Invite")}
               </button>
             </div>
+          </form>
+        </.form_section>
+
+        <.form_section
+          :if={@org.type == "team" and @can_manage}
+          title={gettext("Organisation name")}
+          icon="hero-pencil-square"
+        >
+          <form id="rename-org-form" phx-submit="rename_org" class="flex flex-wrap items-end gap-2">
+            <label class="min-w-0 flex-1">
+              <span class="sr-only">{gettext("Organisation name")}</span>
+              <input
+                type="text"
+                name="name"
+                value={@org.name}
+                required
+                maxlength="200"
+                class="input input-sm w-full"
+              />
+            </label>
+            <button type="submit" class="btn btn-sm" phx-disable-with={gettext("Saving…")}>
+              {gettext("Rename")}
+            </button>
           </form>
         </.form_section>
 
