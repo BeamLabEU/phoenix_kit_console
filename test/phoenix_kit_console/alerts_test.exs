@@ -113,6 +113,22 @@ defmodule PhoenixKitConsole.AlertsTest do
       refute alert(s, "app.devices_online")
     end
 
+    test "a key too long for its \"not reported\" row doesn't alert" do
+      long = Map.put(@sign_in, "key", "app." <> String.duplicate("k", 137))
+      assert Alerts.armed([long]) == %{}
+      assert Alerts.armed([Map.put(long, "key", "app." <> String.duplicate("k", 136))]) != %{}
+    end
+
+    test "a title that cleans to nothing reads \"An item\", never the key" do
+      s = linked_site()
+      bare = Map.put(@sign_in, "title", "https://evil.example/x")
+      {s, _} = check(s, %{"app.shelly_sign_in" => status("error")}, [bare])
+      {_s, _} = check(s, %{"app.shelly_sign_in" => status("error")}, [bare])
+      for job <- jobs(), do: :ok = perform_job(AlertNotifyWorker, job.args)
+      [entry] = notices("console.alert_firing")
+      assert entry.metadata["notification_text"] == "An item on Shop needs attention."
+    end
+
     test "only the first ten notify items of a site alert, by priority then key" do
       s = linked_site()
 
@@ -299,8 +315,10 @@ defmodule PhoenixKitConsole.AlertsTest do
       refute alert(s, "app.devices_online")
 
       site = Repo.get!(Site, s.site_id)
+      :ok = Alerts.set_muted(site, s.user, true)
       :ok = Sites.revoke(site, s.user)
       refute alert(s)
+      refute Alerts.muted?(s.site_id, s.user.uuid)
       assert [_only_the_first] = jobs()
     end
 
@@ -527,6 +545,8 @@ defmodule PhoenixKitConsole.AlertsTest do
       assert Alerts.clean_title(nil) == nil
       assert Alerts.clean_title("call evil.example or mailto:x@y now") == "call or now"
       assert Alerts.clean_title("nordswitch.eu", domains: true) == "nordswitch.eu"
+      assert Alerts.clean_title("1https://evil.com", domains: true) == nil
+      assert Alerts.clean_title("see 10.0.0.1 now") == "see now"
     end
 
     test "a test alert reaches the person who pressed it, once per 10 minutes" do
@@ -633,6 +653,25 @@ defmodule PhoenixKitConsole.AlertsTest do
       {_s, _} = check(s, %{})
       assert %Alert{state: "ok"} = alert(s, Alerts.stale_key())
       assert Enum.any?(jobs(), &(&1.args["transition"] == "resolved"))
+    end
+
+    test "back from being silent, its items aren't \"not reported\" before their next reading" do
+      s = fire(linked_site())
+      old = DateTime.utc_now() |> DateTime.add(-3_600) |> DateTime.truncate(:second)
+      age(s, 3_600)
+
+      Repo.update_all(from(a in Alert, where: a.site_uuid == ^s.site_id),
+        set: [last_observed_at: old]
+      )
+
+      :ok = Alerts.sweep(uptime: 100_000)
+      assert %Alert{state: "firing"} = alert(s, Alerts.stale_key())
+
+      # Back, but this check-in carries no value of the item.
+      {_s, _} = check(s, %{})
+      :ok = Alerts.sweep(uptime: 100_000)
+      assert %Alert{state: "ok"} = alert(s, Alerts.stale_key())
+      refute alert(s, Alerts.unreported_key("app.shelly_sign_in"))
     end
 
     test "never for an unlinked or forked site" do

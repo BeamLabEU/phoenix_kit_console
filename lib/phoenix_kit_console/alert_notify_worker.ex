@@ -107,7 +107,8 @@ defmodule PhoenixKitConsole.AlertNotifyWorker do
       transition: transition,
       key: "#{alert.uuid}:#{alert.generation}:#{transition}",
       action: action(kind, transition),
-      title: (entry && Alerts.clean_title(entry["title"])) || Alerts.clean_title(item_key) || "",
+      # Never the bare key: "app.shelly" reads as a domain, and it is the site's text too.
+      title: (entry && Alerts.clean_title(entry["title"])) || gettext("An item"),
       link: link(site, kind, entry),
       when: alert.opened_at || alert.last_observed_at
     }
@@ -308,29 +309,35 @@ defmodule PhoenixKitConsole.AlertNotifyWorker do
     )
   end
 
+  # A notice that couldn't be written raises, so the job rolls back and Oban retries it
+  # (nobody gets it twice: each entry names its notice).
   defp log(site, user_uuid, notice) do
     TeamNotices.in_recipient_locale(user_uuid, fn ->
-      PhoenixKit.Activity.log(%{
-        action: notice.action,
-        module: "console",
-        mode: "auto",
-        # No actor: core skips a notification whose target is its actor.
-        actor_uuid: nil,
-        target_uuid: user_uuid,
-        resource_type: "console_site",
-        resource_uuid: site.uuid,
-        metadata: %{
-          "org_uuid" => site.org_uuid,
-          "site_uuid" => site.uuid,
-          "notice_key" => notice.key,
-          "notification_text" => text(notice, site_name(site)),
-          "notification_title" => gettext("Site alert"),
-          "notification_icon" => icon(notice),
-          "notification_link" => notice.link,
-          "notification_action" => gettext("Open the console")
-        }
-      })
+      {:ok, _} = log_entry(site, user_uuid, notice)
     end)
+  end
+
+  defp log_entry(site, user_uuid, notice) do
+    PhoenixKit.Activity.log(%{
+      action: notice.action,
+      module: "console",
+      mode: "auto",
+      # No actor: core skips a notification whose target is its actor.
+      actor_uuid: nil,
+      target_uuid: user_uuid,
+      resource_type: "console_site",
+      resource_uuid: site.uuid,
+      metadata: %{
+        "org_uuid" => site.org_uuid,
+        "site_uuid" => site.uuid,
+        "notice_key" => notice.key,
+        "notification_text" => text(notice, site_name(site)),
+        "notification_title" => gettext("Site alert"),
+        "notification_icon" => icon(notice),
+        "notification_link" => notice.link,
+        "notification_action" => gettext("Open the console")
+      }
+    })
   end
 
   defp icon(%{transition: "resolved"}), do: "hero-check-circle"
@@ -349,6 +356,19 @@ defmodule PhoenixKitConsole.AlertNotifyWorker do
         where: e.inserted_at >= ^since
       )
     )
+  end
+
+  @doc false
+  # At most once per person in 10 minutes, under the person's lock (two clicks at once
+  # send one).
+  def send_test_once(%Site{} = site, user_uuid) do
+    {:ok, result} =
+      repo().transaction(fn ->
+        lock_recipient(user_uuid)
+        if recent_test?(user_uuid), do: {:error, :too_soon}, else: send_test(site, user_uuid)
+      end)
+
+    result
   end
 
   @doc false

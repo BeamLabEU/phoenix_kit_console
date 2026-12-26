@@ -47,8 +47,8 @@ defmodule PhoenixKitConsole.Alerts do
   ## Deletion
 
   Nothing here is deleted on a timer. An alert row goes with what it is about: its item
-  (switched off, withdrawn from the manifest, no longer `notify`, its snapshot pruned by
-  the opt-in snapshot retention) and the site's data (an owner's revoke, a purge, the
+  (switched off, withdrawn from the manifest, no longer `notify`, tombstoned) and the
+  site's data (an owner's revoke, a purge, the
   organisation retired). A site that unlinks itself keeps its data, and its alerts are
   closed (`unlinked`). Withdrawing never sends a "resolved" notice.
 
@@ -107,7 +107,9 @@ defmodule PhoenixKitConsole.Alerts do
   # with the console's alerts.
   defp armable?(%{"key" => key, "notify" => n} = entry)
        when is_binary(key) and n in ["error", "warning"] do
-    not String.starts_with?(key, "console.") and entry["kind"] != "report" and
+    # 140 bytes leaves room for the "not reported" row's prefix in `alert_key` (160).
+    byte_size(key) <= 140 and not String.starts_with?(key, "console.") and
+      entry["kind"] != "report" and
       entry["personal_data"] != true and entry["every"] in [nil, "check_in"]
   end
 
@@ -319,8 +321,17 @@ defmodule PhoenixKitConsole.Alerts do
   @spec checked_in(SiteLink.t()) :: :ok
   def checked_in(%SiteLink{} = link) do
     case repo().get_by(Alert, site_uuid: link.site_uuid, alert_key: @stale_key) do
-      %Alert{state: "firing"} = alert -> resolve_console(alert, "resolved", now())
-      _ -> :ok
+      %Alert{state: "firing"} = alert ->
+        resolve_console(alert, "resolved", now())
+        # Its items weren't reported while it was silent, which "stopped checking in"
+        # said already: their quiet time starts again now.
+        repo().update_all(
+          from(a in Alert, where: a.site_uuid == ^link.site_uuid and a.source == "item"),
+          set: [last_observed_at: now()]
+        )
+
+      _ ->
+        :ok
     end
 
     :ok
@@ -414,9 +425,16 @@ defmodule PhoenixKitConsole.Alerts do
     quiet = quiet(link.last_delay)
     since = later(link.last_check_in_at, booted)
 
-    if DateTime.diff(now, since) > quiet,
-      do: fire_console(link, @stale_key, now, link.last_check_in_at),
-      else: sweep_items(link, quiet, now, booted)
+    cond do
+      not alerts_enabled?(link.site_uuid) ->
+        :ok
+
+      DateTime.diff(now, since) > quiet ->
+        fire_console(link, @stale_key, now, link.last_check_in_at)
+
+      true ->
+        sweep_items(link, quiet, now, booted)
+    end
   end
 
   defp later(a, b), do: if(DateTime.compare(a, b) == :lt, do: b, else: a)
@@ -504,10 +522,11 @@ defmodule PhoenixKitConsole.Alerts do
     :ok
   end
 
-  @doc "Deletes every alert of a site (its data went: an owner's revoke, a purge)."
+  @doc "Deletes every alert and mute of a site (its data went: an owner's revoke, a purge)."
   @spec delete_for_site(String.t()) :: :ok
   def delete_for_site(site_uuid) do
     repo().delete_all(from(a in Alert, where: a.site_uuid == ^site_uuid))
+    repo().delete_all(from(m in AlertMute, where: m.site_uuid == ^site_uuid))
     :ok
   end
 
@@ -630,13 +649,13 @@ defmodule PhoenixKitConsole.Alerts do
         {:error, :too_soon}
 
       true ->
-        AlertNotifyWorker.send_test(site, user_uuid)
+        AlertNotifyWorker.send_test_once(site, user_uuid)
     end
   end
 
   # ── text ───────────────────────────────────────────────────────────────
 
-  @url ~r{\b[a-z][a-z0-9+.\-]*://\S*|\bwww\.\S*|\bmailto:\S*|\b[\w\-]+(\.[\w\-]+)+/\S*}iu
+  @url ~r<\S*://\S*|\bwww\.\S*|\bmailto:\S*|\b[\w\-]+(\.[\w\-]+)+/\S*|\b\d{1,3}(\.\d{1,3}){3}\b>iu
   # A bare domain (`evil.example`): out of an item's title, kept in a site's name.
   @domain ~r/\b[\w\-]+(\.[\w\-]+)*\.[a-z]{2,}\b/iu
   # C0/C1 controls, and the bidirectional marks and isolates a hostile name could use to

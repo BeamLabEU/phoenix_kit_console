@@ -156,6 +156,8 @@ defmodule PhoenixKitConsole.Web.AlertsLiveTest do
     refute has_element?(view, "#alerts-mute")
     refute has_element?(view, "#alerts-test")
     assert render_click(view, "send_test_alert", %{}) =~ "Only owners and operators"
+    assert render_click(view, "toggle_mute", %{}) =~ "Only owners and operators"
+    refute Alerts.muted?(s.site_id, viewer.uuid)
     assert Repo.aggregate(Membership, :count) == 3
   end
 

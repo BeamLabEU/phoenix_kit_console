@@ -224,7 +224,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     %{
       uuid: alert.uuid,
       kind: kind,
-      title: (entry && entry["title"]) || key,
+      title: Alerts.clean_title(entry && entry["title"], domains: true) || key,
       threshold: alert.threshold,
       since: alert.confirmed_at,
       last: alert.last_observed_at,
@@ -591,14 +591,20 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   def handle_event("toggle_mute", _params, socket) do
     %{site: site, user: user, muted: muted} = socket.assigns
-    :ok = Alerts.set_muted(site, user, not muted)
 
-    text =
-      if muted,
-        do: gettext("You get this site's alerts again."),
-        else: gettext("This site's alerts are muted for you.")
+    # Only someone who receives alerts has anything to mute (an unmute always works).
+    if muted or Context.can?(socket.assigns, :receive_alerts) do
+      :ok = Alerts.set_muted(site, user, not muted)
 
-    {:noreply, socket |> put_flash(:info, text) |> load()}
+      text =
+        if muted,
+          do: gettext("You get this site's alerts again."),
+          else: gettext("This site's alerts are muted for you.")
+
+      {:noreply, socket |> put_flash(:info, text) |> load()}
+    else
+      {:noreply, put_flash(socket, :error, gettext("Only owners and operators receive alerts."))}
+    end
   end
 
   def handle_event("send_test_alert", _params, socket) do

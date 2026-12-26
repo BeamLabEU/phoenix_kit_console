@@ -532,15 +532,12 @@ defmodule PhoenixKitConsole.Snapshots do
     cutoff = DateTime.utc_now() |> DateTime.add(-days * 86_400) |> DateTime.truncate(:second)
 
     {n, rows} =
-      repo().delete_all(
-        from(s in Snapshot, where: s.updated_at < ^cutoff, select: {s.site_uuid, s.item_key})
-      )
+      repo().delete_all(from(s in Snapshot, where: s.updated_at < ^cutoff, select: s.site_uuid))
 
     # Alerts stay: an alert lives with its declared item (`Alerts.sync/2` drops the rows
     # of items no longer declared), and a pruned snapshot of an item still declared is
     # what its "not reported" alert is about.
     rows
-    |> Enum.map(&elem(&1, 0))
     |> Enum.uniq()
     |> Enum.each(&refresh_attention/1)
 

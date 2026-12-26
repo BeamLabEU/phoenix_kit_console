@@ -39,7 +39,7 @@ defmodule PhoenixKitConsole.Migrations do
     * `10`: alerts. `phoenix_kit_console_alerts` (one row per site and alert: an item a site
       marks `notify`, or one of the console's own, with its state and current incident),
       `phoenix_kit_console_alert_mutes` (a person who muted a site's alerts),
-      `alerts_enabled` on sites (the owners' switch), and every active link's
+      `alerts_enabled` on sites (the owners' switch), and every link's
       `manifest_hash` cleared, so each site sends its manifest once more and `notify`,
       which an older console dropped, reaches this one. The owner-deletion trigger deletes
       alerts and mutes too
