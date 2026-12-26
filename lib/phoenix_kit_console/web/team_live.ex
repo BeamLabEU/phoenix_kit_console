@@ -142,7 +142,8 @@ defmodule PhoenixKitConsole.Web.TeamLive do
              |> assign(add_user: nil, add_role: "viewer")
              |> put_flash(
                :info,
-               gettext("Invited %{email}. They join when they next open the console.",
+               gettext(
+                 "Invited %{email}. They join when they next open the console with that email address confirmed.",
                  email: String.downcase(String.trim(email))
                )
              )
@@ -473,7 +474,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
               <div class="min-w-0 flex-1">
                 <p class="text-sm font-medium truncate">{invite.email}</p>
                 <p class="text-xs text-base-content/60">
-                  {gettext("Invited · joins when they open the console")}
+                  {gettext("Invited · joins when they open the console with this email confirmed")}
                 </p>
               </div>
               <form
@@ -547,7 +548,9 @@ defmodule PhoenixKitConsole.Web.TeamLive do
                 class="input input-sm w-full"
               />
               <span class="mt-1 block text-xs text-base-content/60">
-                {gettext("If they have an account here, they get a notification. They join when they next open the console.")}
+                {gettext(
+                  "If they have an account here, they get a notification. They join when they next open the console, once that email address is confirmed."
+                )}
               </span>
             </label>
 
