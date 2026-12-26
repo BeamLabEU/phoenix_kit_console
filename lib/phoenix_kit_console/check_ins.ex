@@ -569,7 +569,8 @@ defmodule PhoenixKitConsole.CheckIns do
 
   @doc """
   An unlink notice from the site (signed by the link's key): the link is revoked and the
-  site kept as a tombstone. Returns `{http_status, reply_map}`.
+  site kept as a tombstone, unless the link is forked or quarantined
+  (`Sites.unlink_by_site/1`). Returns `{http_status, reply_map}`.
   """
   @spec unlink(Plug.Conn.t(), binary()) :: {pos_integer(), map()}
   def unlink(conn, raw) do
@@ -578,14 +579,24 @@ defmodule PhoenixKitConsole.CheckIns do
          {:ok, key} <- link_key(link),
          {:ok, env} <- verify_type(conn, raw, key, "unlink"),
          :ok <- claim(link, env.nonce) do
-      # A revoked link's key (an old installation, a key since replaced) unlinks nothing:
-      # the site may have been linked again since, and that link isn't this key's to end.
-      if link.status != "revoked", do: PhoenixKitConsole.Sites.unlink_site(link.site_uuid, :site)
-      {200, %{"status" => "ok"}}
+      # A revoked link's key (an old installation, a key since replaced) unlinks nothing, and
+      # neither does a forked or quarantined one, whose notice may come from a copy of the
+      # site's database: it is answered like that link's check-ins, so the copy stops.
+      link |> PhoenixKitConsole.Sites.unlink_by_site() |> unlink_answer(link)
     else
       {:error, reason} -> error(reason)
     end
   end
+
+  defp unlink_answer({:held, status}, link) do
+    Logger.warning(
+      "[PhoenixKitConsole] unlink notice for #{status} link #{link.uuid} ignored; its owner resolves it"
+    )
+
+    answer(if(status == "forked", do: :forked, else: :quarantined), link)
+  end
+
+  defp unlink_answer(_result, _link), do: {200, %{"status" => "ok"}}
 
   defp verify_type(conn, raw, key, type) do
     case Envelope.verify(conn, raw, key, type) do

@@ -240,6 +240,37 @@ defmodule PhoenixKitConsole.Sites do
   defp candidate(_link), do: {:error, :not_quarantined}
 
   @doc """
+  A site's signed notice that it forgot `link`: the site is unlinked as `unlink_site/2`
+  does, except while that link is `forked` or `quarantined` (`{:held, status}`): then a
+  copy of the site's database (a staging clone, a restored backup) holds the same key, and
+  the notice may come from the copy, not the site the owner keeps. The owner resolves those
+  links. A revoked link unlinks nothing (`:ignored`): the site may have been linked again
+  since, and that link isn't this key's to end. The link is read again under the
+  organisation's lock, the one revoking takes.
+  """
+  @spec unlink_by_site(SiteLink.t()) :: :ok | :ignored | {:held, String.t()}
+  def unlink_by_site(%SiteLink{} = link) do
+    case repo().get(Site, link.site_uuid) do
+      %Site{org_uuid: org_uuid} ->
+        org_uuid |> Orgs.with_lock(fn -> unlink_locked(link) end) |> announce_by_site()
+
+      nil ->
+        :ignored
+    end
+  end
+
+  defp announce_by_site({:ok, site}), do: announce_unlinked(site, :site)
+  defp announce_by_site(other), do: other
+
+  defp unlink_locked(link) do
+    case repo().get(SiteLink, link.uuid) do
+      %SiteLink{status: status} when status in ["forked", "quarantined"] -> {:held, status}
+      %SiteLink{status: status} when status != "revoked" -> {:ok, revoke_links(link.site_uuid)}
+      _ -> :ignored
+    end
+  end
+
+  @doc """
   Revokes every link of a site and marks it unlinked (a tombstone). `by` is `:owner` or
   `:site` (the site said it forgot the link).
   """

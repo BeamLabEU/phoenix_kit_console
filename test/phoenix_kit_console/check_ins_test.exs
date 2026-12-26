@@ -488,6 +488,25 @@ defmodule PhoenixKitConsole.CheckInsTest do
       assert Repo.get!(Site, s.site_id).status == "active"
     end
 
+    test "a forked or quarantined link's unlink notice unlinks nothing: it may be a copy's" do
+      for status <- ["forked", "quarantined"] do
+        s = linked_site()
+
+        Repo.update_all(from(l in SiteLink, where: l.uuid == ^s.link_id), set: [status: status])
+        Repo.update_all(from(x in Site, where: x.uuid == ^s.site_id), set: [status: status])
+
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert {200, %{"status" => ^status}} =
+                   signed_post("/console/api/v1/unlink", "unlink", %{}, s.keys,
+                     link_id: s.link_id
+                   )
+        end)
+
+        assert Repo.get!(SiteLink, s.link_id).status == status
+        assert Repo.get!(Site, s.site_id).status == status
+      end
+    end
+
     test "a wake path with anything but plain path characters is not used" do
       link = fn path ->
         %SiteLink{bound_url: "https://shop.example", capabilities: %{"wake_path" => path}}
