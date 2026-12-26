@@ -564,12 +564,21 @@ defmodule PhoenixKitConsole.SnapshotsTest do
     assert %{site: %{links: [%SiteLink{uuid: ^uuid}]}} = Sites.get_for_user(s.user, s.site_id)
   end
 
-  test "unlinking deletes the snapshots; old ones are pruned" do
+  test "an owner's unlink deletes the snapshots; old ones are pruned only when configured" do
     s = linked_site()
     {200, _} = check_in(s.link_id, s.keys, s.token, token(), items(%{"core.users" => stat(5)}))
 
     old = DateTime.utc_now() |> DateTime.add(-40 * 86_400) |> DateTime.truncate(:second)
     Repo.update_all(Snapshot, set: [updated_at: old])
+
+    # Off by default: an old snapshot stays.
+    assert Snapshots.retention_days() == nil
+    assert Snapshots.prune() == 0
+    assert PhoenixKitConsole.PruneWorker.perform(%Oban.Job{}) == :ok
+    assert [_] = Snapshots.for_site(s.site_id)
+
+    Application.put_env(:phoenix_kit_console, :snapshot_retention_days, 30)
+    on_exit(fn -> Application.delete_env(:phoenix_kit_console, :snapshot_retention_days) end)
     assert Snapshots.prune() == 1
 
     {200, _} = check_in(s.link_id, s.keys, token(), token())

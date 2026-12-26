@@ -484,12 +484,28 @@ defmodule PhoenixKitConsole.Snapshots do
   end
 
   @doc """
-  Deletes snapshots not updated for the retention period (30 days by default): an item a
-  site stopped sending without a tombstone, a site that went quiet.
+  Deletes snapshots not updated for `config :phoenix_kit_console, snapshot_retention_days:`
+  days: an item a site stopped sending without a tombstone, a site that went quiet. **Off by
+  default**: without a positive number of days nothing is deleted (`0`).
   """
   @spec prune() :: non_neg_integer()
   def prune do
-    days = Application.get_env(:phoenix_kit_console, :snapshot_retention_days, 30)
+    case retention_days() do
+      nil -> 0
+      days -> prune_older_than(days)
+    end
+  end
+
+  @doc "The configured snapshot retention in days, or nil (kept until deleted by hand)."
+  @spec retention_days() :: pos_integer() | nil
+  def retention_days do
+    case Application.get_env(:phoenix_kit_console, :snapshot_retention_days) do
+      n when is_integer(n) and n > 0 -> n
+      _ -> nil
+    end
+  end
+
+  defp prune_older_than(days) do
     cutoff = DateTime.utc_now() |> DateTime.add(-days * 86_400) |> DateTime.truncate(:second)
 
     {n, rows} =

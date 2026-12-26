@@ -14,6 +14,16 @@ defmodule PhoenixKitConsole.HistoryTest do
   defp points(site),
     do: Repo.all(from(h in HistoryPoint, where: h.site_uuid == ^site, order_by: h.bucket))
 
+  # Thinning and deleting are off unless configured: these tests switch them on.
+  defp retention(settings) do
+    for {key, days} <- settings do
+      Application.put_env(:phoenix_kit_console, key, days)
+      on_exit(fn -> Application.delete_env(:phoenix_kit_console, key) end)
+    end
+  end
+
+  @retention [history_raw_days: 7, history_hourly_days: 90, history_daily_days: 730]
+
   defp stat(v), do: %{"kind" => "stat", "v" => 1, "data" => %{"value" => v}}
 
   defp declared(keys, personal \\ []) do
@@ -67,7 +77,26 @@ defmodule PhoenixKitConsole.HistoryTest do
     assert Enum.sort(History.keys(site)) == ["a", "b"]
   end
 
+  test "by default nothing is thinned or deleted, however old" do
+    site = linked_site().site_id
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+    History.record(site, [{"x", 1}], DateTime.add(now, -1_000 * 86_400))
+    History.record(site, [{"x", 2}], DateTime.add(now, -100 * 86_400))
+    History.record(site, [{"x", 3}], DateTime.add(now, -10 * 86_400))
+    before = points(site)
+
+    assert %{hourly: 0, daily: 0, deleted: 0} = History.compact(now)
+    assert PhoenixKitConsole.PruneWorker.perform(%Oban.Job{}) == :ok
+    assert points(site) == before
+
+    # A value that isn't a positive number of days is "not configured", never a default.
+    retention(history_raw_days: 0, history_hourly_days: "90", history_daily_days: -1)
+    assert %{hourly: 0, daily: 0, deleted: 0} = History.compact(now)
+    assert points(site) == before
+  end
+
   test "compaction rolls closed buckets up and deletes the oldest" do
+    retention(@retention)
     site = linked_site().site_id
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
@@ -113,14 +142,7 @@ defmodule PhoenixKitConsole.HistoryTest do
   end
 
   test "a chart keeps the points compaction already made coarser than its own resolution" do
-    previous = Application.get_env(:phoenix_kit_console, :history_hourly_days)
-    Application.put_env(:phoenix_kit_console, :history_hourly_days, 14)
-
-    on_exit(fn ->
-      if previous,
-        do: Application.put_env(:phoenix_kit_console, :history_hourly_days, previous),
-        else: Application.delete_env(:phoenix_kit_console, :history_hourly_days)
-    end)
+    retention(Keyword.put(@retention, :history_hourly_days, 14))
 
     site = linked_site().site_id
     now = DateTime.utc_now() |> DateTime.truncate(:second)
@@ -157,6 +179,7 @@ defmodule PhoenixKitConsole.HistoryTest do
   end
 
   test "compaction keeps going past one batch in a run" do
+    retention(@retention)
     site = linked_site().site_id
     now = DateTime.utc_now() |> DateTime.truncate(:second)
     start = DateTime.from_unix!(div(DateTime.to_unix(now) - 40 * 86_400, 86_400) * 86_400)

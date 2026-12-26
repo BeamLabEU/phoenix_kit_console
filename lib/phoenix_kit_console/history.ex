@@ -8,17 +8,20 @@ defmodule PhoenixKitConsole.History do
   **console's** clock (one upsert each: `last`, `min`, `max`, `sum`, `count` of the
   changes), so a busy number is at most one row per 5 minutes.
 
-  **Thinned with age** (`compact/1`, from the 5-minute prune job): 5-minute buckets older
-  than `history_raw_days` (7) become hourly ones, hourly ones older than
-  `history_hourly_days` (90) daily ones, and daily ones older than `history_daily_days`
-  (730) are deleted. Only closed buckets are touched, so compaction never races a write.
-  All three are `config :phoenix_kit_console, …` days.
+  **Kept until deleted, unless thinning is configured** (`compact/1`, from the 5-minute
+  prune job). Each step is off by default and runs only when its
+  `config :phoenix_kit_console, …` number of days is set: `history_raw_days` turns
+  5-minute buckets older than it into hourly ones, `history_hourly_days` hourly ones into
+  daily ones, and `history_daily_days` deletes daily ones older than it (so it deletes
+  only what the two thinning steps made daily). Only closed buckets are touched, so
+  compaction never races a write. Charts fold finer rows to their own resolution when
+  they are read, so nothing has to be thinned for them.
 
   **Bounded per site:** at most `history_max_keys` (50) keys have history; a key the
   manifest no longer declares, or now marks as personal data, loses its history
-  (`delete_undeclared/2`); unlinking and
-  purging a site delete it (`delete_for_site/1`), as does retiring its organisation (the
-  V8 trigger).
+  (`delete_undeclared/2`); an owner revoking a site, or deleting what an unlinked site
+  shared, deletes it (`delete_for_site/1`), as does retiring its organisation (the V8
+  trigger). A site that unlinks itself leaves it in place.
 
   Read with `series/3`, one resolution per period.
   """
@@ -33,6 +36,8 @@ defmodule PhoenixKitConsole.History do
   @bucket_seconds 300
   @keep_alive 86_400
   @batch 5_000
+
+  @resolution_seconds %{@raw => @bucket_seconds, @hour => 3_600, @day => 86_400}
 
   @periods %{
     "24h" => {86_400, @raw},
@@ -188,10 +193,15 @@ defmodule PhoenixKitConsole.History do
 
     # Every resolution: with a short `history_hourly_days` part of the window is daily
     # rows already. Finer rows are folded to the chart's bucket, a coarser one is one point.
+    # The database keeps only the latest row of each chart bucket: history is kept forever
+    # unless thinning is configured, so a year of 5-minute rows must not reach the page.
+    seconds = @resolution_seconds[resolution]
+
     points =
       from(h in HistoryPoint,
         where: h.site_uuid == ^site_uuid and h.item_key == ^item_key and h.bucket >= ^since,
-        order_by: h.bucket,
+        distinct: [asc: fragment("floor(extract(epoch from ?) / ?)", h.bucket, ^seconds)],
+        order_by: [desc: h.bucket],
         select: {h.bucket, h.resolution, h.last}
       )
       |> repo().all()
@@ -266,7 +276,7 @@ defmodule PhoenixKitConsole.History do
   # Finer points inside the window are folded to the chart's resolution: the latest value
   # of each coarser bucket.
   defp thin(rows, resolution) do
-    seconds = %{@raw => @bucket_seconds, @hour => 3_600, @day => 86_400}[resolution]
+    seconds = @resolution_seconds[resolution]
 
     rows
     |> Enum.chunk_by(fn {at, _res, _v} -> div(DateTime.to_unix(at), seconds) end)
@@ -290,24 +300,37 @@ defmodule PhoenixKitConsole.History do
         }
   def compact(now \\ nil) do
     now = (now || DateTime.utc_now()) |> DateTime.truncate(:second)
-    raw_days = days(:history_raw_days, 7)
-    hourly_days = days(:history_hourly_days, 90)
-    daily_days = days(:history_daily_days, 730)
 
     # Only buckets that are closed for good: older than the window, by whole target buckets.
+    # Each step runs only when its number of days is configured: unset, nothing is thinned
+    # or deleted.
     hourly =
-      drain(fn ->
-        roll_up(@raw, @hour, "hour", bucket_of(DateTime.add(now, -raw_days * 86_400), 3_600))
+      when_configured(:history_raw_days, fn days ->
+        drain(fn ->
+          roll_up(@raw, @hour, "hour", bucket_of(DateTime.add(now, -days * 86_400), 3_600))
+        end)
       end)
 
     daily =
-      drain(fn ->
-        roll_up(@hour, @day, "day", bucket_of(DateTime.add(now, -hourly_days * 86_400), 86_400))
+      when_configured(:history_hourly_days, fn days ->
+        drain(fn ->
+          roll_up(@hour, @day, "day", bucket_of(DateTime.add(now, -days * 86_400), 86_400))
+        end)
       end)
 
-    deleted = drain(fn -> expire_daily(DateTime.add(now, -daily_days * 86_400)) end)
+    deleted =
+      when_configured(:history_daily_days, fn days ->
+        drain(fn -> expire_daily(DateTime.add(now, -days * 86_400)) end)
+      end)
 
     %{hourly: hourly, daily: daily, deleted: deleted}
+  end
+
+  defp when_configured(key, fun) do
+    case days(key) do
+      nil -> 0
+      days -> fun.(days)
+    end
   end
 
   # Daily points past the window, a batch at a time like the roll-ups: after a long
@@ -419,10 +442,12 @@ defmodule PhoenixKitConsole.History do
     DateTime.from_unix!(unix - rem(unix, seconds))
   end
 
-  defp days(key, default) do
-    case Application.get_env(:phoenix_kit_console, key, default) do
+  # A positive number of days, or nil: not configured (or not a usable number) means the
+  # step is off, never a default that deletes.
+  defp days(key) do
+    case Application.get_env(:phoenix_kit_console, key) do
       n when is_integer(n) and n > 0 -> n
-      _ -> default
+      _ -> nil
     end
   end
 
