@@ -531,7 +531,7 @@ defmodule PhoenixKitConsole.Migrations do
       """,
       "CREATE UNIQUE INDEX IF NOT EXISTS phoenix_kit_console_alert_mutes_index ON #{p}phoenix_kit_console_alert_mutes (site_uuid, user_uuid)",
       "ALTER TABLE #{p}phoenix_kit_console_sites ADD COLUMN IF NOT EXISTS alerts_enabled boolean NOT NULL DEFAULT true",
-      "UPDATE #{p}phoenix_kit_console_site_links SET manifest_hash = NULL WHERE status = 'active'",
+      "UPDATE #{p}phoenix_kit_console_site_links SET manifest_hash = NULL WHERE manifest_hash IS NOT NULL",
       retire_function(prefix, true, true)
     ]
   end

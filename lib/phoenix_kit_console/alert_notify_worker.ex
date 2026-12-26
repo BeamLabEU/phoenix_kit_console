@@ -1,8 +1,8 @@
 defmodule PhoenixKitConsole.AlertNotifyWorker do
   @moduledoc """
   Sends one alert notice (`PhoenixKitConsole.Alerts`): a transition of one alert, in one
-  generation. Inserted in the check-in's own transaction, unique on
-  `{alert_uuid, generation, transition}`.
+  generation. Inserted in the check-in's own transaction (a plain insert, see
+  `Alerts`); a duplicate or a retry sends nobody anything twice.
 
   When it runs it reads the alert again and sends nothing if the alert went (its item
   was withdrawn), closed, moved to another generation, or the site's alerts were switched
@@ -21,14 +21,7 @@ defmodule PhoenixKitConsole.AlertNotifyWorker do
   notice is counted on the alert (`suppressed_count`) and dropped. A retry never sends a
   person the same notice twice (each entry names its notice).
   """
-  use Oban.Worker,
-    queue: :default,
-    max_attempts: 5,
-    unique: [
-      period: :infinity,
-      keys: [:alert_uuid, :generation, :transition],
-      states: [:available, :scheduled, :executing, :retryable, :completed]
-    ]
+  use Oban.Worker, queue: :default, max_attempts: 5
 
   use Gettext, backend: PhoenixKitConsole.Gettext
 
@@ -42,7 +35,11 @@ defmodule PhoenixKitConsole.AlertNotifyWorker do
   alias PhoenixKitConsole.Schemas.{Alert, AlertMute, Site, SiteLink}
 
   @item_actions ~w(console.alert_firing console.alert_resolved)
-  @console_actions ~w(console.site_stale console.site_back console.alert_unreported console.alert_reported)
+  @unreported_actions ~w(console.alert_unreported console.alert_reported)
+  @stale_actions ~w(console.site_stale console.site_back)
+  @console_actions @unreported_actions ++ @stale_actions
+  # What a site's own items can make happen: counted under the site's caps.
+  @site_actions @item_actions ++ @unreported_actions
   @test_action "console.alert_test"
 
   @doc "Every action an alert notice is logged with (the notification type's)."
@@ -60,12 +57,18 @@ defmodule PhoenixKitConsole.AlertNotifyWorker do
 
   def perform(_job), do: :ok
 
+  # The organisation's lock first, then the alert read under a share lock: a check-in that
+  # resolves it meanwhile waits for this to commit, so nothing is sent about a state that
+  # already passed.
   defp deliver(uuid, generation, transition) do
-    with %Alert{} = alert <- repo().get(Alert, uuid),
+    with %Alert{site_uuid: site_uuid} <- repo().get(Alert, uuid),
+         %Site{org_uuid: org_uuid} <- repo().get(Site, site_uuid),
+         _ <- lock(org_uuid),
+         %Alert{} = alert <-
+           repo().one(from(a in Alert, where: a.uuid == ^uuid, lock: "FOR SHARE")),
          true <- current?(alert, generation, transition),
          %Site{alerts_enabled: true, status: status} = site when status != "unlinked" <-
-           repo().get(Site, alert.site_uuid) do
-      lock(site.org_uuid)
+           repo().get(Site, site_uuid) do
       notice = notice(alert, site, transition)
 
       if within_site_caps?(alert, site, notice.key),
@@ -137,7 +140,7 @@ defmodule PhoenixKitConsole.AlertNotifyWorker do
         Routes.path(base)
 
       {_, source} when is_binary(source) and source != "core" ->
-        if source =~ ~r/^[a-z0-9_]{1,60}$/,
+        if source =~ ~r/\A[a-z0-9_]{1,60}\z/,
           do: Routes.path(base <> "/m/" <> source),
           else: Routes.path(base)
 
@@ -172,7 +175,8 @@ defmodule PhoenixKitConsole.AlertNotifyWorker do
   defp time(nil), do: "—"
   defp time(%DateTime{} = at), do: Calendar.strftime(at, "%d %b %H:%M UTC")
 
-  defp site_name(site), do: Alerts.clean_title(Sites.display_name(site)) || gettext("a site")
+  defp site_name(site),
+    do: Alerts.clean_title(Sites.display_name(site), domains: true) || gettext("a site")
 
   # ── who, and how many ─────────────────────────────────────────────────
 
@@ -189,15 +193,18 @@ defmodule PhoenixKitConsole.AlertNotifyWorker do
         do: m.user_uuid
   end
 
-  defp within_site_caps?(%Alert{source: "console"}, site, key),
+  # "Stopped checking in" has its own organisation cap, so a flood of a site's alerts
+  # can't starve it; everything a site's items cause (their alerts, "not reported") counts
+  # under the site's caps.
+  defp within_site_caps?(%Alert{alert_key: "console.stale"}, site, key),
     do:
-      sent(org_query(site.org_uuid, @console_actions), key) <
+      sent(org_query(site.org_uuid, @stale_actions), key) <
         Limits.config(:console_alert_notices_per_org_hour, 50)
 
   defp within_site_caps?(_alert, site, key) do
-    sent(site_query(site.uuid, @item_actions), key) <
+    sent(site_query(site.uuid, @site_actions), key) <
       Limits.config(:alert_notices_per_site_hour, 10) and
-      sent(org_query(site.org_uuid, @item_actions), key) <
+      sent(org_query(site.org_uuid, @site_actions), key) <
         Limits.config(:alert_notices_per_org_hour, 50)
   end
 
@@ -229,9 +236,14 @@ defmodule PhoenixKitConsole.AlertNotifyWorker do
     skipped =
       site
       |> recipients()
+      |> told_it_fired(notice)
       |> Enum.reject(&already_sent?(&1, notice.key))
+      |> Enum.sort()
       |> Enum.count(fn user_uuid ->
-        if within_recipient_cap?(alert, user_uuid) do
+        # In order, so two jobs never wait on each other's people.
+        lock_recipient(user_uuid)
+
+        if within_recipient_cap?(user_uuid) do
           log(site, user_uuid, notice)
           false
         else
@@ -240,6 +252,31 @@ defmodule PhoenixKitConsole.AlertNotifyWorker do
       end)
 
     if skipped > 0, do: suppressed(alert)
+  end
+
+  # "Back to normal" goes only to the people who were told it needed attention (a firing
+  # notice not sent, or sent before someone was promoted or unmuted, tells nobody this).
+  defp told_it_fired(user_uuids, %{transition: "resolved", key: key}) do
+    firing = String.replace_suffix(key, ":resolved", ":firing")
+
+    told =
+      repo().all(
+        from(e in Entry,
+          where: e.target_uuid in ^user_uuids and e.resource_type == "console_site",
+          where: fragment("?->>'notice_key'", e.metadata) == ^firing,
+          select: e.target_uuid
+        )
+      )
+
+    Enum.filter(user_uuids, &(&1 in told))
+  end
+
+  defp told_it_fired(user_uuids, _notice), do: user_uuids
+
+  defp lock_recipient(user_uuid) do
+    repo().query!("SELECT pg_advisory_xact_lock(hashtext($1))", [
+      "phoenix_kit_console_alerts_user:" <> user_uuid
+    ])
   end
 
   defp already_sent?(user_uuid, key) do
@@ -251,14 +288,14 @@ defmodule PhoenixKitConsole.AlertNotifyWorker do
     )
   end
 
-  defp within_recipient_cap?(%Alert{source: "console"}, _user_uuid), do: true
-
-  defp within_recipient_cap?(_alert, user_uuid) do
+  # Every alert notice counts, the console's own too (the test alert doesn't): no site, and
+  # no several organisations together, send one person more than the cap.
+  defp within_recipient_cap?(user_uuid) do
     since = DateTime.utc_now() |> DateTime.add(-3_600, :second)
 
     repo().aggregate(
       from(e in Entry,
-        where: e.target_uuid == ^user_uuid and e.action in ^@item_actions,
+        where: e.target_uuid == ^user_uuid and e.action in ^(@item_actions ++ @console_actions),
         where: e.inserted_at >= ^since
       ),
       :count
@@ -351,8 +388,9 @@ defmodule PhoenixKitConsole.AlertNotifyWorker do
   person left or was made a viewer, it goes out with its line only.
   """
   @spec visible?(map(), map()) :: boolean()
-  def visible?(notification, %{uuid: user_uuid}) do
-    with org_uuid when is_binary(org_uuid) <- org_of(notification),
+  def visible?(notification, %{uuid: user_uuid} = user) do
+    with true <- Map.get(user, :is_active) != false,
+         org_uuid when is_binary(org_uuid) <- org_of(notification),
          role when is_binary(role) <- Orgs.role(org_uuid, user_uuid) do
       :receive_alerts in Authz.grants(role)
     else

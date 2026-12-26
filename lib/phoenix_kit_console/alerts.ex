@@ -103,10 +103,12 @@ defmodule PhoenixKitConsole.Alerts do
     |> Map.new(&{&1["key"], &1["notify"]})
   end
 
+  # A key in the console's own namespace never alerts: it would share a row (and its caps)
+  # with the console's alerts.
   defp armable?(%{"key" => key, "notify" => n} = entry)
        when is_binary(key) and n in ["error", "warning"] do
-    entry["kind"] != "report" and entry["personal_data"] != true and
-      entry["every"] in [nil, "check_in"]
+    not String.starts_with?(key, "console.") and entry["kind"] != "report" and
+      entry["personal_data"] != true and entry["every"] in [nil, "check_in"]
   end
 
   defp armable?(_entry), do: false
@@ -253,6 +255,7 @@ defmodule PhoenixKitConsole.Alerts do
       confirmed_at: now,
       closed_at: nil,
       close_reason: nil,
+      suppressed_count: 0,
       incidents_total: a.incidents_total + 1
     }
 
@@ -352,14 +355,30 @@ defmodule PhoenixKitConsole.Alerts do
     now = Keyword.get(opts, :now, now())
     uptime = Keyword.get_lazy(opts, :uptime, &uptime/0)
 
+    # A site that was silent while the console was down hasn't missed a check-in until
+    # its quiet time has passed since the console came back.
+    booted = DateTime.add(now, -uptime)
+
     if uptime >= quiet(PhoenixKitConsole.CheckIns.default_delay()) do
-      Enum.each(candidates(now), &sweep_link(&1, now))
+      Enum.each(candidates(now), &sweep_link_safely(&1, now, booted))
     end
 
     :ok
   rescue
     e ->
       Logger.warning("[PhoenixKitConsole] the alert sweep failed: #{inspect(e.__struct__)}")
+      :ok
+  end
+
+  # One site's failure doesn't skip the others.
+  defp sweep_link_safely(link_uuid, now, booted) do
+    sweep_link(link_uuid, now, booted)
+  rescue
+    e ->
+      Logger.warning(
+        "[PhoenixKitConsole] the alert sweep of a link failed: #{inspect(e.__struct__)}"
+      )
+
       :ok
   end
 
@@ -383,23 +402,26 @@ defmodule PhoenixKitConsole.Alerts do
     )
   end
 
-  defp sweep_link(link_uuid, now) do
+  defp sweep_link(link_uuid, now, booted) do
     repo().transaction(fn ->
       with %SiteLink{status: "active"} = link <-
              repo().one(from(l in SiteLink, where: l.uuid == ^link_uuid, lock: "FOR UPDATE")),
-           do: sweep_locked(link, now)
+           do: sweep_locked(link, now, booted)
     end)
   end
 
-  defp sweep_locked(link, now) do
+  defp sweep_locked(link, now, booted) do
     quiet = quiet(link.last_delay)
+    since = later(link.last_check_in_at, booted)
 
-    if DateTime.diff(now, link.last_check_in_at) > quiet,
+    if DateTime.diff(now, since) > quiet,
       do: fire_console(link, @stale_key, now, link.last_check_in_at),
-      else: sweep_items(link, quiet, now)
+      else: sweep_items(link, quiet, now, booted)
   end
 
-  defp sweep_items(link, quiet, now) do
+  defp later(a, b), do: if(DateTime.compare(a, b) == :lt, do: b, else: a)
+
+  defp sweep_items(link, quiet, now, booted) do
     armed = armed(link.manifest)
 
     repo().all(
@@ -408,7 +430,9 @@ defmodule PhoenixKitConsole.Alerts do
         where: a.alert_key in ^Map.keys(armed)
       )
     )
-    |> Enum.filter(&(&1.last_observed_at && DateTime.diff(now, &1.last_observed_at) > quiet))
+    |> Enum.filter(
+      &(&1.last_observed_at && DateTime.diff(now, later(&1.last_observed_at, booted)) > quiet)
+    )
     |> Enum.each(&fire_console(link, unreported_key(&1.alert_key), now, &1.last_observed_at))
   end
 
@@ -425,6 +449,7 @@ defmodule PhoenixKitConsole.Alerts do
         confirmed_at: now,
         closed_at: nil,
         close_reason: nil,
+        suppressed_count: 0,
         incidents_total: alert.incidents_total + 1
       }
 
@@ -465,8 +490,17 @@ defmodule PhoenixKitConsole.Alerts do
   def delete_keys(_site_uuid, []), do: :ok
 
   def delete_keys(site_uuid, keys) do
-    all = keys ++ Enum.map(keys, &unreported_key/1)
-    repo().delete_all(from(a in Alert, where: a.site_uuid == ^site_uuid and a.alert_key in ^all))
+    unreported = Enum.map(keys, &unreported_key/1)
+
+    repo().delete_all(
+      from(a in Alert,
+        where: a.site_uuid == ^site_uuid,
+        where:
+          (a.source == "item" and a.alert_key in ^keys) or
+            (a.source == "console" and a.alert_key in ^unreported)
+      )
+    )
+
     :ok
   end
 
@@ -484,7 +518,10 @@ defmodule PhoenixKitConsole.Alerts do
   def firing(site_uuid) do
     from(a in Alert, where: a.site_uuid == ^site_uuid and a.state in ["firing", "resolving"])
     |> repo().all()
-    |> Enum.sort_by(&{if(&1.threshold == "error", do: 0, else: 1), &1.confirmed_at})
+    |> Enum.sort_by(
+      &{if(&1.threshold == "error", do: 0, else: 1),
+       &1.confirmed_at && DateTime.to_unix(&1.confirmed_at)}
+    )
   end
 
   @doc "How many alerts are firing per site, for `site_uuids` (sites without any are left out)."
@@ -563,7 +600,15 @@ defmodule PhoenixKitConsole.Alerts do
       set: [alerts_enabled: on?, updated_at: now()]
     )
 
-    unless on?, do: close_site(site.uuid, "disabled")
+    # Off closes what fires; on counts "not reported" from now (nothing was observed
+    # while off).
+    if on?,
+      do:
+        repo().update_all(from(a in Alert, where: a.site_uuid == ^site.uuid),
+          set: [last_observed_at: now(), updated_at: now()]
+        ),
+      else: close_site(site.uuid, "disabled")
+
     :ok
   end
 
@@ -572,11 +617,14 @@ defmodule PhoenixKitConsole.Alerts do
   every channel the person turned on for Site alerts). Owners and operators only, at most
   once per person per 10 minutes (`{:error, :too_soon}`).
   """
-  @spec send_test(Site.t(), map()) :: :ok | {:error, :forbidden | :too_soon}
+  @spec send_test(Site.t(), map()) :: :ok | {:error, :forbidden | :disabled | :too_soon}
   def send_test(%Site{} = site, %{uuid: user_uuid} = user) do
     cond do
       not PhoenixKitConsole.Authz.can?(user, :receive_alerts, site) ->
         {:error, :forbidden}
+
+      not site.alerts_enabled ->
+        {:error, :disabled}
 
       AlertNotifyWorker.recent_test?(user_uuid) ->
         {:error, :too_soon}
@@ -588,7 +636,9 @@ defmodule PhoenixKitConsole.Alerts do
 
   # ── text ───────────────────────────────────────────────────────────────
 
-  @url ~r{\b[a-z][a-z0-9+.\-]*://\S*|\bwww\.\S*|\b[\w\-]+(\.[\w\-]+)+/\S*}iu
+  @url ~r{\b[a-z][a-z0-9+.\-]*://\S*|\bwww\.\S*|\bmailto:\S*|\b[\w\-]+(\.[\w\-]+)+/\S*}iu
+  # A bare domain (`evil.example`): out of an item's title, kept in a site's name.
+  @domain ~r/\b[\w\-]+(\.[\w\-]+)*\.[a-z]{2,}\b/iu
   # C0/C1 controls, and the bidirectional marks and isolates a hostile name could use to
   # reorder the text around it.
   @controls ~r/[\x{0000}-\x{001F}\x{007F}-\x{009F}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{061C}]/u
@@ -596,16 +646,20 @@ defmodule PhoenixKitConsole.Alerts do
   @doc """
   A site's text as a notification may carry it: at most 80 characters, no control or
   bidirectional characters, no line breaks, nothing that looks like a link (`scheme://…`,
-  `www.…`, `domain.tld/…`). nil when nothing is left.
+  `www.…`, `mailto:…`, `domain.tld/…`, and a bare `domain.tld` unless `domains: true`, for
+  a site's name). nil when nothing is left.
   """
-  @spec clean_title(term()) :: String.t() | nil
-  def clean_title(text) when is_binary(text) do
+  @spec clean_title(term(), keyword()) :: String.t() | nil
+  def clean_title(text, opts \\ [])
+
+  def clean_title(text, opts) when is_binary(text) do
     cleaned =
       text
       |> Snapshots.clean(400)
       |> to_string()
       |> String.replace(@controls, " ")
       |> String.replace(@url, "")
+      |> then(&if(opts[:domains], do: &1, else: String.replace(&1, @domain, "")))
       |> String.replace(~r/\s+/u, " ")
       |> String.trim()
       |> String.codepoints()
@@ -616,7 +670,7 @@ defmodule PhoenixKitConsole.Alerts do
     if cleaned == "", do: nil, else: cleaned
   end
 
-  def clean_title(_), do: nil
+  def clean_title(_text, _opts), do: nil
 
   # ── helpers ────────────────────────────────────────────────────────────
 
@@ -649,11 +703,14 @@ defmodule PhoenixKitConsole.Alerts do
     rescue
       e ->
         repo().query!("ROLLBACK TO SAVEPOINT pkc_alerts", [], log: false)
+        repo().query!("RELEASE SAVEPOINT pkc_alerts", [], log: false)
         Logger.warning("[PhoenixKitConsole] updating alerts failed: #{inspect(e.__struct__)}")
         :ok
     end
   end
 
+  # A plain insert: a unique job takes a nested transaction, whose failure would mark the
+  # check-in's whole transaction for rollback past the savepoint. The worker is idempotent.
   defp enqueue(%Alert{} = alert, transition) do
     %{"alert_uuid" => alert.uuid, "generation" => alert.generation, "transition" => transition}
     |> AlertNotifyWorker.new()

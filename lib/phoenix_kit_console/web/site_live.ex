@@ -239,7 +239,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
   defp alert_href(site, %{"key" => key, "source" => source})
        when is_binary(source) and source != "core" do
-    if source =~ ~r/^[a-z0-9_]{1,60}$/,
+    if source =~ ~r/\A[a-z0-9_]{1,60}\z/,
       do:
         Context.site_path(site) <>
           "/m/" <> source <> "#console-item-" <> String.replace(key, ~r/[^a-zA-Z0-9_-]/, "-")
@@ -609,6 +609,9 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
         {:error, :too_soon} ->
           {:error, gettext("A test alert was sent less than 10 minutes ago.")}
+
+        {:error, :disabled} ->
+          {:error, gettext("Alerts for this site are off, for everyone.")}
 
         {:error, :forbidden} ->
           {:error, gettext("Only owners and operators receive alerts.")}

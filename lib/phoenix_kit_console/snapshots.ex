@@ -316,7 +316,7 @@ defmodule PhoenixKitConsole.Snapshots do
     )
 
     History.delete_key(site_uuid, key)
-    Alerts.delete_keys(site_uuid, [key])
+    Alerts.safely(fn -> Alerts.delete_keys(site_uuid, [key]) end)
   end
 
   defp store_item(site_uuid, key, item, %{personal?: personal?, sensitivity: sensitivity}) do
@@ -536,13 +536,13 @@ defmodule PhoenixKitConsole.Snapshots do
         from(s in Snapshot, where: s.updated_at < ^cutoff, select: {s.site_uuid, s.item_key})
       )
 
-    # An alert goes with its item's snapshot.
+    # Alerts stay: an alert lives with its declared item (`Alerts.sync/2` drops the rows
+    # of items no longer declared), and a pruned snapshot of an item still declared is
+    # what its "not reported" alert is about.
     rows
-    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-    |> Enum.each(fn {site_uuid, keys} ->
-      Alerts.delete_keys(site_uuid, keys)
-      refresh_attention(site_uuid)
-    end)
+    |> Enum.map(&elem(&1, 0))
+    |> Enum.uniq()
+    |> Enum.each(&refresh_attention/1)
 
     n
   end

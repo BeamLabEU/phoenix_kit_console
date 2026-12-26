@@ -197,6 +197,31 @@ defmodule PhoenixKitConsole.AlertsTest do
     end
   end
 
+  describe "keys in the console's namespace" do
+    test "never alert, and their tombstone deletes nothing of the console's" do
+      s = linked_site()
+      squat = Map.put(@sign_in, "key", "console.unreported:app.x")
+      {s, _} = check(s, %{}, [squat, @devices])
+      refute alert(s, "console.unreported:app.x")
+
+      assert Alerts.armed(Repo.get!(SiteLink, s.link_id).manifest) == %{
+               "app.devices_online" => "warning"
+             }
+
+      old = DateTime.utc_now() |> DateTime.add(-3_600) |> DateTime.truncate(:second)
+
+      Repo.update_all(from(l in SiteLink, where: l.uuid == ^s.link_id),
+        set: [last_check_in_at: old]
+      )
+
+      :ok = Alerts.sweep(uptime: 100_000)
+      assert alert(s, Alerts.stale_key())
+
+      {_s, _} = check(s, %{"console.stale" => %{"tombstone" => true}}, [@devices])
+      assert %Alert{state: "ok"} = alert(s, Alerts.stale_key())
+    end
+  end
+
   describe "the payload step" do
     test "two bad check-ins write one notice job; a resent check-in writes no other" do
       s = linked_site()
@@ -409,16 +434,58 @@ defmodule PhoenixKitConsole.AlertsTest do
       assert Repo.aggregate(from(a in Alert, where: a.suppressed_count > 0), :count) == 1
     end
 
-    test "resolved goes after two good readings" do
+    test "resolved goes after two good readings, to whoever was told it fired" do
       s = fire(linked_site())
+      [firing] = jobs()
+      :ok = perform_job(AlertNotifyWorker, firing.args)
+
       {s, _} = check(s, %{"app.shelly_sign_in" => status("ok", text: "Signed in")})
       {_s, _} = check(s, %{"app.shelly_sign_in" => status("ok", text: "Signed in")})
 
-      assert ["firing", "resolved"] = Enum.map(jobs(), & &1.args["transition"]) |> Enum.sort()
-
-      for job <- jobs(), do: :ok = perform_job(AlertNotifyWorker, job.args)
+      [resolved] = Enum.filter(jobs(), &(&1.args["transition"] == "resolved"))
+      :ok = perform_job(AlertNotifyWorker, resolved.args)
       [entry] = notices("console.alert_resolved")
       assert entry.metadata["notification_text"] == "Shelly sign-in on Shop is back to normal."
+    end
+
+    test "an incident over before its firing notice went tells nobody it is back to normal" do
+      s = fire(linked_site())
+      {s, _} = check(s, %{"app.shelly_sign_in" => status("ok")})
+      {_s, _} = check(s, %{"app.shelly_sign_in" => status("ok")})
+
+      # Both jobs run only now: the firing one finds the alert over, the resolved one
+      # finds nobody who was told.
+      for job <- jobs(), do: :ok = perform_job(AlertNotifyWorker, job.args)
+      assert notices() == []
+    end
+
+    test "the console's own alerts count under a person's cap too" do
+      Application.put_env(:phoenix_kit_console, :alert_notices_per_recipient_hour, 1)
+
+      on_exit(fn ->
+        Application.delete_env(:phoenix_kit_console, :alert_notices_per_recipient_hour)
+      end)
+
+      s = fire(linked_site())
+      [job] = jobs()
+      :ok = perform_job(AlertNotifyWorker, job.args)
+
+      s2 = linked_site(s.user)
+      {s2, _} = check(s2, %{})
+      old = DateTime.utc_now() |> DateTime.add(-3_600) |> DateTime.truncate(:second)
+
+      Repo.update_all(from(l in SiteLink, where: l.uuid == ^s2.link_id),
+        set: [last_check_in_at: old]
+      )
+
+      :ok = Alerts.sweep(uptime: 100_000)
+
+      for job <- jobs(),
+          job.args["alert_uuid"] != alert(s).uuid,
+          do: :ok = perform_job(AlertNotifyWorker, job.args)
+
+      assert notices("console.site_stale") == []
+      assert alert(s2, Alerts.stale_key()).suppressed_count == 1
     end
 
     test "the text holds the cleaned title only: no status text, link, line break or bidi mark" do
@@ -458,6 +525,8 @@ defmodule PhoenixKitConsole.AlertsTest do
       assert Alerts.clean_title("see ftp://x.y and www.z.example") == "see and"
       assert String.length(Alerts.clean_title(String.duplicate("é", 200))) == 80
       assert Alerts.clean_title(nil) == nil
+      assert Alerts.clean_title("call evil.example or mailto:x@y now") == "call or now"
+      assert Alerts.clean_title("nordswitch.eu", domains: true) == "nordswitch.eu"
     end
 
     test "a test alert reaches the person who pressed it, once per 10 minutes" do
@@ -499,6 +568,43 @@ defmodule PhoenixKitConsole.AlertsTest do
       Repo.update_all(from(l in SiteLink, where: l.uuid == ^s.link_id),
         set: [last_check_in_at: at]
       )
+    end
+
+    test "a site silent while the console was down gets its quiet time from the restart" do
+      s = linked_site()
+      {s, _} = check(s, %{})
+      Repo.update_all(from(l in SiteLink, where: l.uuid == ^s.link_id), set: [last_delay: 3_600])
+      age(s, 4 * 3_600)
+
+      # Up for 20 minutes: the hourly site hasn't missed three check-ins since.
+      :ok = Alerts.sweep(uptime: 1_200)
+      refute alert(s, Alerts.stale_key())
+
+      :ok = Alerts.sweep(uptime: 4 * 3_600)
+      assert %Alert{state: "firing"} = alert(s, Alerts.stale_key())
+    end
+
+    test "switched back on, a notify item's quiet time starts again" do
+      s = fire(linked_site())
+      site = Repo.get!(Site, s.site_id)
+      :ok = Alerts.set_enabled(site, s.user, false)
+
+      old = DateTime.utc_now() |> DateTime.add(-3_600) |> DateTime.truncate(:second)
+
+      Repo.update_all(from(a in Alert, where: a.site_uuid == ^s.site_id),
+        set: [last_observed_at: old]
+      )
+
+      :ok = Alerts.set_enabled(Repo.get!(Site, s.site_id), s.user, true)
+      :ok = Alerts.sweep(uptime: 100_000)
+      refute alert(s, Alerts.unreported_key("app.shelly_sign_in"))
+    end
+
+    test "no test alert while the site's alerts are off" do
+      s = linked_site()
+      site = Repo.get!(Site, s.site_id)
+      :ok = Alerts.set_enabled(site, s.user, false)
+      assert {:error, :disabled} = Alerts.send_test(Repo.get!(Site, s.site_id), s.user)
     end
 
     test "nothing fires while the console has just started" do
@@ -563,6 +669,32 @@ defmodule PhoenixKitConsole.AlertsTest do
       age(s, 3_600)
       :ok = Alerts.sweep(uptime: 100_000)
       assert alert(s).state == "firing"
+    end
+  end
+
+  describe "what deletes an alert" do
+    test "pruning old snapshots (when switched on) leaves the alerts of declared items" do
+      s = fire(linked_site())
+      old = DateTime.utc_now() |> DateTime.add(-40 * 86_400) |> DateTime.truncate(:second)
+      Repo.update_all(PhoenixKitConsole.Schemas.Snapshot, set: [updated_at: old])
+
+      {:ok, _} =
+        PhoenixKit.Settings.update_boolean_setting_with_module(
+          "console_snapshot_prune_enabled",
+          true,
+          "console"
+        )
+
+      on_exit(fn ->
+        PhoenixKit.Settings.update_boolean_setting_with_module(
+          "console_snapshot_prune_enabled",
+          false,
+          "console"
+        )
+      end)
+
+      assert Snapshots.prune() >= 1
+      assert %Alert{state: "firing"} = alert(s)
     end
   end
 
