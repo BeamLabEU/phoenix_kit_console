@@ -4,6 +4,7 @@ defmodule PhoenixKitConsole.Web.SettingsLiveTest do
 
   alias PhoenixKit.Settings
   alias PhoenixKitConsole.Retention
+  alias PhoenixKitConsole.Web.SettingsLive
 
   defp sign_in(conn, user, permissions),
     do:
@@ -65,6 +66,6 @@ defmodule PhoenixKitConsole.Web.SettingsLiveTest do
     assert {:error, {:live_redirect, %{to: "/admin/console"}}} =
              live(sign_in(conn, user_fixture(), ["console"]), "/admin/settings/console")
 
-    refute PhoenixKitConsole.Web.SettingsLive.allowed?(fake_scope(permissions: ["console"]))
+    refute SettingsLive.allowed?(fake_scope(permissions: ["console"]))
   end
 end

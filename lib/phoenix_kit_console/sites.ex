@@ -9,6 +9,7 @@ defmodule PhoenixKitConsole.Sites do
 
   import Ecto.Query
 
+  alias PhoenixKit.ConsoleAgent.Crypto
   alias PhoenixKitConsole.{Authz, CheckIns, Events, Orgs, TeamNotices}
   alias PhoenixKitConsole.Schemas.{Site, SiteLink}
 
@@ -342,8 +343,8 @@ defmodule PhoenixKitConsole.Sites do
   # The tokens a check-in would be acknowledged with: the current head (`:rotate`), the
   # pair whose reply was lost (`:retry`), or a link not activated yet (`:activate`).
   defp unlink_proven?(link, {:token, presented, next}) do
-    hp = if presented == "", do: nil, else: PhoenixKit.ConsoleAgent.Crypto.hash(presented)
-    hn = if is_binary(next), do: PhoenixKit.ConsoleAgent.Crypto.hash(next)
+    hp = if presented == "", do: nil, else: Crypto.hash(presented)
+    hn = if is_binary(next), do: Crypto.hash(next)
     CheckIns.verdict(link, hp, hn) in [:rotate, :retry, :activate]
   end
 

@@ -26,12 +26,12 @@ msgstr "%{actor} muutis sinu ligipääsu saidile %{sites}: nüüd %{level}."
 msgid "%{actor} removed you from the team of %{sites}."
 msgstr "%{actor} eemaldas sind saidi %{sites} meeskonnast."
 
-#: lib/phoenix_kit_console/team_notices.ex:396
+#: lib/phoenix_kit_console/team_notices.ex:397
 #, elixir-autogen, elixir-format
 msgid "%{a} and %{b}"
 msgstr "%{a} ja %{b}"
 
-#: lib/phoenix_kit_console/team_notices.ex:397
+#: lib/phoenix_kit_console/team_notices.ex:398
 #, elixir-autogen, elixir-format
 msgid "%{a}, %{b} and %{count} more"
 msgstr "%{a}, %{b} ja veel %{count}"
@@ -46,22 +46,22 @@ msgstr "%{email} ei saa selle kutsega enam liituda."
 msgid "%{name} will no longer see these sites."
 msgstr "%{name} ei näe neid saite enam."
 
-#: lib/phoenix_kit_console/web/components.ex:148
+#: lib/phoenix_kit_console/web/components.ex:150
 #, elixir-autogen, elixir-format
 msgid "%{n}d ago"
 msgstr "%{n} p tagasi"
 
-#: lib/phoenix_kit_console/web/components.ex:147
+#: lib/phoenix_kit_console/web/components.ex:149
 #, elixir-autogen, elixir-format
 msgid "%{n}h ago"
 msgstr "%{n} t tagasi"
 
-#: lib/phoenix_kit_console/web/components.ex:146
+#: lib/phoenix_kit_console/web/components.ex:148
 #, elixir-autogen, elixir-format
 msgid "%{n}m ago"
 msgstr "%{n} min tagasi"
 
-#: lib/phoenix_kit_console/web/components.ex:145
+#: lib/phoenix_kit_console/web/components.ex:147
 #, elixir-autogen, elixir-format
 msgid "%{n}s ago"
 msgstr "%{n} s tagasi"
@@ -167,7 +167,7 @@ msgstr "Küsime saidilt…"
 msgid "Back to sites"
 msgstr "Tagasi saitide juurde"
 
-#: lib/phoenix_kit_console/web/components.ex:34
+#: lib/phoenix_kit_console/web/components.ex:36
 #, elixir-autogen, elixir-format
 msgid "Came back from a restore"
 msgstr "Tuli tagasi taastamisest"
@@ -198,7 +198,7 @@ msgid "Clear"
 msgstr "Tühjenda"
 
 #: lib/phoenix_kit_console.ex:280
-#: lib/phoenix_kit_console/team_notices.ex:242
+#: lib/phoenix_kit_console/team_notices.ex:243
 #: lib/phoenix_kit_console/web/context.ex:94
 #: lib/phoenix_kit_console/web/context.ex:99
 #: lib/phoenix_kit_console/web/link_live.ex:32
@@ -206,7 +206,7 @@ msgstr "Tühjenda"
 msgid "Console"
 msgstr "Konsool"
 
-#: lib/phoenix_kit_console/team_notices.ex:353
+#: lib/phoenix_kit_console/team_notices.ex:354
 #, elixir-autogen, elixir-format
 msgid "Console team"
 msgstr "Konsooli meeskond"
@@ -216,7 +216,7 @@ msgstr "Konsooli meeskond"
 msgid "Copy"
 msgstr "Kopeeri"
 
-#: lib/phoenix_kit_console/web/components.ex:33
+#: lib/phoenix_kit_console/web/components.ex:35
 #, elixir-autogen, elixir-format
 msgid "Copy detected"
 msgstr "Tuvastati koopia"
@@ -365,7 +365,7 @@ msgstr "Vasteid pole"
 msgid "No sites yet"
 msgstr "Saite veel pole"
 
-#: lib/phoenix_kit_console/web/components.ex:31
+#: lib/phoenix_kit_console/web/components.ex:33
 #: lib/phoenix_kit_console/web/site_live.ex:850
 #, elixir-autogen, elixir-format
 msgid "Not checking in"
@@ -402,7 +402,7 @@ msgstr "Veel mitte midagi. Sait saadab ainult elumärki, kuni tema administraato
 msgid "OK"
 msgstr "Korras"
 
-#: lib/phoenix_kit_console/web/components.ex:30
+#: lib/phoenix_kit_console/web/components.ex:32
 #: lib/phoenix_kit_console/web/site_live.ex:849
 #, elixir-autogen, elixir-format
 msgid "Online"
@@ -434,7 +434,7 @@ msgstr "Saidi seost saab tühistada ainult omanik."
 msgid "Open"
 msgstr "Ava"
 
-#: lib/phoenix_kit_console/team_notices.ex:361
+#: lib/phoenix_kit_console/team_notices.ex:362
 #, elixir-autogen, elixir-format
 msgid "Open the console"
 msgstr "Ava konsool"
@@ -444,7 +444,7 @@ msgstr "Ava konsool"
 msgid "Open the site's console settings"
 msgstr "Ava saidi konsooliseaded"
 
-#: lib/phoenix_kit_console/team_notices.ex:412
+#: lib/phoenix_kit_console/team_notices.ex:413
 #: lib/phoenix_kit_console/web/team_live.ex:348
 #, elixir-autogen, elixir-format
 msgid "Operator"
@@ -455,7 +455,7 @@ msgstr "Operaator"
 msgid "Organisation"
 msgstr "Organisatsioon"
 
-#: lib/phoenix_kit_console/team_notices.ex:411
+#: lib/phoenix_kit_console/team_notices.ex:412
 #: lib/phoenix_kit_console/web/team_live.ex:347
 #, elixir-autogen, elixir-format
 msgid "Owner"
@@ -522,7 +522,7 @@ msgstr "Tühista seos"
 msgid "Revoke the link"
 msgstr "Tühista seos"
 
-#: lib/phoenix_kit_console/web/components.ex:35
+#: lib/phoenix_kit_console/web/components.ex:37
 #, elixir-autogen, elixir-format
 msgid "Revoked"
 msgstr "Tühistatud"
@@ -571,7 +571,7 @@ msgstr "Registreerumine avatud"
 msgid "Site key"
 msgstr "Saidi võti"
 
-#: lib/phoenix_kit_console/team_notices.ex:419
+#: lib/phoenix_kit_console/team_notices.ex:420
 #, elixir-autogen, elixir-format
 msgid "Someone"
 msgstr "Keegi"
@@ -775,14 +775,14 @@ msgstr "Proovi uuesti"
 msgid "Type a name or email…"
 msgstr "Sisesta nimi või e-post…"
 
-#: lib/phoenix_kit_console/web/components.ex:37
+#: lib/phoenix_kit_console/web/components.ex:39
 #: lib/phoenix_kit_console/web/core_overview.ex:298
 #: lib/phoenix_kit_console/web/item_cards.ex:268
 #, elixir-autogen, elixir-format
 msgid "Unknown"
 msgstr "Tundmatu"
 
-#: lib/phoenix_kit_console/web/components.ex:36
+#: lib/phoenix_kit_console/web/components.ex:38
 #, elixir-autogen, elixir-format
 msgid "Unlinked"
 msgstr "Seos eemaldatud"
@@ -803,7 +803,7 @@ msgstr "Kasutajad"
 msgid "Versions"
 msgstr "Versioonid"
 
-#: lib/phoenix_kit_console/team_notices.ex:413
+#: lib/phoenix_kit_console/team_notices.ex:414
 #: lib/phoenix_kit_console/web/team_live.ex:349
 #, elixir-autogen, elixir-format
 msgid "Viewer"
@@ -819,7 +819,7 @@ msgstr "Külasta"
 msgid "Visit site"
 msgstr "Külasta saiti"
 
-#: lib/phoenix_kit_console/web/components.ex:32
+#: lib/phoenix_kit_console/web/components.ex:34
 #, elixir-autogen, elixir-format
 msgid "Waiting for first check-in"
 msgstr "Ootab esimest ühendusevõttu"
@@ -860,8 +860,8 @@ msgstr "Sa ei saa sellesse organisatsiooni saite siduda."
 msgid "Your personal sites have one owner. To share ownership, use a team organisation."
 msgstr "Sinu isiklikel saitidel on üks omanik. Omanikuõiguse jagamiseks kasuta meeskonna organisatsiooni."
 
-#: lib/phoenix_kit_console/team_notices.ex:404
-#: lib/phoenix_kit_console/team_notices.ex:409
+#: lib/phoenix_kit_console/team_notices.ex:405
+#: lib/phoenix_kit_console/team_notices.ex:410
 #, elixir-autogen, elixir-format
 msgid "a console organisation"
 msgstr "konsooli organisatsioon"
@@ -876,7 +876,7 @@ msgstr "äri"
 msgid "changes arrive within a few seconds"
 msgstr "muudatused jõuavad kohale mõne sekundiga"
 
-#: lib/phoenix_kit_console/web/components.ex:144
+#: lib/phoenix_kit_console/web/components.ex:146
 #, elixir-autogen, elixir-format
 msgid "just now"
 msgstr "just praegu"
@@ -1272,7 +1272,7 @@ msgstr "Oled viimase tunni jooksul saatnud %{count} kutset. Proovi hiljem uuesti
 msgid "%{actor} invited you to the team of %{sites}, as %{level}. Open the console to accept."
 msgstr "%{actor} kutsus sind saidi %{sites} meeskonda, tasemega %{level}. Nõustumiseks ava konsool."
 
-#: lib/phoenix_kit_console/web/components.ex:91
+#: lib/phoenix_kit_console/web/components.ex:93
 #, elixir-autogen, elixir-format
 msgid "%{person} invited you to %{org}, as %{level}."
 msgstr "%{person} kutsus sind organisatsiooni %{org}, tasemega %{level}."
@@ -1282,7 +1282,7 @@ msgstr "%{person} kutsus sind organisatsiooni %{org}, tasemega %{level}."
 msgid "%{site} removed its link to this console. What it shared is kept until an owner deletes it on the site's page."
 msgstr "%{site} eemaldas oma seose selle konsooliga. See, mida ta jagas, jääb alles, kuni omanik selle saidi lehel kustutab."
 
-#: lib/phoenix_kit_console/web/components.ex:71
+#: lib/phoenix_kit_console/web/components.ex:73
 #, elixir-autogen, elixir-format
 msgid "Accept"
 msgstr "Nõustu"
@@ -1292,7 +1292,7 @@ msgstr "Nõustu"
 msgid "Accept an invitation to link this site into that team's organisation; then choose it below."
 msgstr "Selle saidi sidumiseks meeskonna organisatsiooniga nõustu kutsega ja vali see siis allpool."
 
-#: lib/phoenix_kit_console/team_notices.ex:202
+#: lib/phoenix_kit_console/team_notices.ex:207
 #, elixir-autogen, elixir-format
 msgid "An unlink notice for %{site} came from another copy of its database; the site stays linked."
 msgstr "Saidi %{site} seose eemaldamise teade tuli selle andmebaasi teisest koopiast; sait jääb seotuks."
@@ -1317,7 +1317,7 @@ msgstr "Päevasteks pärast (päeva)"
 msgid "Days"
 msgstr "Päeva"
 
-#: lib/phoenix_kit_console/web/components.ex:80
+#: lib/phoenix_kit_console/web/components.ex:82
 #, elixir-autogen, elixir-format
 msgid "Decline"
 msgstr "Keeldu"
@@ -1357,7 +1357,7 @@ msgstr "Tunnipõhisteks pärast (päeva)"
 msgid "If they have an account here, they get a notification. They join when they accept the invitation in the console, once that email address is confirmed."
 msgstr "Kui tal on siin konto, saab ta teavituse. Ta liitub, kui nõustub kutsega konsoolis, kui see e-posti aadress on kinnitatud."
 
-#: lib/phoenix_kit_console/web/components.ex:112
+#: lib/phoenix_kit_console/web/components.ex:114
 #, elixir-autogen, elixir-format
 msgid "Invitation declined."
 msgstr "Kutsest keelduti."
@@ -1393,12 +1393,12 @@ msgstr "Konsooli seadeid saab muuta ainult selle saidi admin."
 msgid "Only an owner can delete what a site shared."
 msgstr "Saidi jagatut saab kustutada ainult omanik."
 
-#: lib/phoenix_kit_console/team_notices.ex:245
+#: lib/phoenix_kit_console/team_notices.ex:246
 #, elixir-autogen, elixir-format
 msgid "Open the site"
 msgstr "Ava sait"
 
-#: lib/phoenix_kit_console/web/components.ex:53
+#: lib/phoenix_kit_console/web/components.ex:55
 #, elixir-autogen, elixir-format
 msgid "Pending invitations"
 msgstr "Ootel kutsed"
@@ -1418,7 +1418,7 @@ msgstr "Salvesta"
 msgid "Settings saved."
 msgstr "Seaded salvestatud."
 
-#: lib/phoenix_kit_console/web/components.ex:113
+#: lib/phoenix_kit_console/web/components.ex:115
 #, elixir-autogen, elixir-format
 msgid "That invitation is no longer open."
 msgstr "See kutse ei ole enam avatud."
@@ -1438,17 +1438,17 @@ msgstr "Seos eemaldatud alates %{date}: see tühistati siin või eemaldas sait s
 msgid "What this site shared is deleted."
 msgstr "See, mida see sait jagas, on kustutatud."
 
-#: lib/phoenix_kit_console/web/components.ex:110
+#: lib/phoenix_kit_console/web/components.ex:112
 #, elixir-autogen, elixir-format
 msgid "You are already in that team."
 msgstr "Sa oled juba selles meeskonnas."
 
-#: lib/phoenix_kit_console/web/components.ex:99
+#: lib/phoenix_kit_console/web/components.ex:101
 #, elixir-autogen, elixir-format
 msgid "You are invited to %{org}, as %{level}."
 msgstr "Sind on kutsutud organisatsiooni %{org}, tasemega %{level}."
 
-#: lib/phoenix_kit_console/web/components.ex:107
+#: lib/phoenix_kit_console/web/components.ex:109
 #, elixir-autogen, elixir-format
 msgid "You joined the team."
 msgstr "Sa liitusid meeskonnaga."

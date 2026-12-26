@@ -6,8 +6,10 @@ defmodule PhoenixKitConsole.Web.Components do
   use Phoenix.Component
   use Gettext, backend: PhoenixKitConsole.Gettext
 
+  alias PhoenixKit.Users.Auth.User
   alias PhoenixKit.Utils.Date, as: UtilsDate
   alias PhoenixKit.Utils.TimeZone
+  alias PhoenixKitConsole.Web.TeamLive
 
   attr(:state, :atom, required: true)
 
@@ -89,16 +91,16 @@ defmodule PhoenixKitConsole.Web.Components do
   defp invite_text(%{invite: invite, org: org, inviter: %{} = inviter}),
     do:
       gettext("%{person} invited you to %{org}, as %{level}.",
-        person: PhoenixKit.Users.Auth.User.display_name(inviter),
+        person: User.display_name(inviter),
         org: org.name,
-        level: PhoenixKitConsole.Web.TeamLive.role_label(invite.role)
+        level: TeamLive.role_label(invite.role)
       )
 
   defp invite_text(%{invite: invite, org: org}),
     do:
       gettext("You are invited to %{org}, as %{level}.",
         org: org.name,
-        level: PhoenixKitConsole.Web.TeamLive.role_label(invite.role)
+        level: TeamLive.role_label(invite.role)
       )
 
   @doc """

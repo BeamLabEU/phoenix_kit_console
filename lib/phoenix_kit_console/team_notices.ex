@@ -194,22 +194,23 @@ defmodule PhoenixKitConsole.TeamNotices do
       "[PhoenixKitConsole] unlink notice for site #{site.uuid} refused: its tokens don't continue the link's chain"
     )
 
-    unless recently_noticed?(site.uuid, "console.unlink_refused") do
-      for owner_uuid <- owner_uuids do
-        safely("console.unlink_refused", owner_uuid, fn ->
-          site_notice(site, owner_uuid, "console.unlink_refused",
-            text:
-              gettext(
-                "An unlink notice for %{site} came from another copy of its database; the site stays linked.",
-                site: Sites.display_name(site)
-              ),
-            icon: "hero-exclamation-triangle"
-          )
-        end)
-      end
-    end
+    unless recently_noticed?(site.uuid, "console.unlink_refused"),
+      do: Enum.each(owner_uuids, &unlink_refused_notice(site, &1))
 
     :ok
+  end
+
+  defp unlink_refused_notice(site, owner_uuid) do
+    safely("console.unlink_refused", owner_uuid, fn ->
+      site_notice(site, owner_uuid, "console.unlink_refused",
+        text:
+          gettext(
+            "An unlink notice for %{site} came from another copy of its database; the site stays linked.",
+            site: Sites.display_name(site)
+          ),
+        icon: "hero-exclamation-triangle"
+      )
+    end)
   end
 
   defp recently_noticed?(site_uuid, action) do

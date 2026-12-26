@@ -26,12 +26,12 @@ msgstr "%{actor} изменил(а) ваш доступ к %{sites}: тепер�
 msgid "%{actor} removed you from the team of %{sites}."
 msgstr "%{actor} удалил(а) вас из команды %{sites}."
 
-#: lib/phoenix_kit_console/team_notices.ex:396
+#: lib/phoenix_kit_console/team_notices.ex:397
 #, elixir-autogen, elixir-format
 msgid "%{a} and %{b}"
 msgstr "%{a} и %{b}"
 
-#: lib/phoenix_kit_console/team_notices.ex:397
+#: lib/phoenix_kit_console/team_notices.ex:398
 #, elixir-autogen, elixir-format
 msgid "%{a}, %{b} and %{count} more"
 msgstr "%{a}, %{b} и ещё %{count}"
@@ -46,22 +46,22 @@ msgstr "%{email} не сможет присоединиться по этому 
 msgid "%{name} will no longer see these sites."
 msgstr "%{name} больше не будет видеть эти сайты."
 
-#: lib/phoenix_kit_console/web/components.ex:148
+#: lib/phoenix_kit_console/web/components.ex:150
 #, elixir-autogen, elixir-format
 msgid "%{n}d ago"
 msgstr "%{n} дн. назад"
 
-#: lib/phoenix_kit_console/web/components.ex:147
+#: lib/phoenix_kit_console/web/components.ex:149
 #, elixir-autogen, elixir-format
 msgid "%{n}h ago"
 msgstr "%{n} ч назад"
 
-#: lib/phoenix_kit_console/web/components.ex:146
+#: lib/phoenix_kit_console/web/components.ex:148
 #, elixir-autogen, elixir-format
 msgid "%{n}m ago"
 msgstr "%{n} мин назад"
 
-#: lib/phoenix_kit_console/web/components.ex:145
+#: lib/phoenix_kit_console/web/components.ex:147
 #, elixir-autogen, elixir-format
 msgid "%{n}s ago"
 msgstr "%{n} с назад"
@@ -167,7 +167,7 @@ msgstr "Запрашиваем сайт…"
 msgid "Back to sites"
 msgstr "Назад к сайтам"
 
-#: lib/phoenix_kit_console/web/components.ex:34
+#: lib/phoenix_kit_console/web/components.ex:36
 #, elixir-autogen, elixir-format
 msgid "Came back from a restore"
 msgstr "Вернулся после восстановления"
@@ -198,7 +198,7 @@ msgid "Clear"
 msgstr "Очистить"
 
 #: lib/phoenix_kit_console.ex:280
-#: lib/phoenix_kit_console/team_notices.ex:242
+#: lib/phoenix_kit_console/team_notices.ex:243
 #: lib/phoenix_kit_console/web/context.ex:94
 #: lib/phoenix_kit_console/web/context.ex:99
 #: lib/phoenix_kit_console/web/link_live.ex:32
@@ -206,7 +206,7 @@ msgstr "Очистить"
 msgid "Console"
 msgstr "Консоль"
 
-#: lib/phoenix_kit_console/team_notices.ex:353
+#: lib/phoenix_kit_console/team_notices.ex:354
 #, elixir-autogen, elixir-format
 msgid "Console team"
 msgstr "Команда консоли"
@@ -216,7 +216,7 @@ msgstr "Команда консоли"
 msgid "Copy"
 msgstr "Копировать"
 
-#: lib/phoenix_kit_console/web/components.ex:33
+#: lib/phoenix_kit_console/web/components.ex:35
 #, elixir-autogen, elixir-format
 msgid "Copy detected"
 msgstr "Обнаружена копия"
@@ -365,7 +365,7 @@ msgstr "Совпадений нет"
 msgid "No sites yet"
 msgstr "Сайтов пока нет"
 
-#: lib/phoenix_kit_console/web/components.ex:31
+#: lib/phoenix_kit_console/web/components.ex:33
 #: lib/phoenix_kit_console/web/site_live.ex:850
 #, elixir-autogen, elixir-format
 msgid "Not checking in"
@@ -402,7 +402,7 @@ msgstr "Пока ничего. Сайт присылает только сигн
 msgid "OK"
 msgstr "ОК"
 
-#: lib/phoenix_kit_console/web/components.ex:30
+#: lib/phoenix_kit_console/web/components.ex:32
 #: lib/phoenix_kit_console/web/site_live.ex:849
 #, elixir-autogen, elixir-format
 msgid "Online"
@@ -434,7 +434,7 @@ msgstr "Отозвать привязку сайта может только в�
 msgid "Open"
 msgstr "Открыть"
 
-#: lib/phoenix_kit_console/team_notices.ex:361
+#: lib/phoenix_kit_console/team_notices.ex:362
 #, elixir-autogen, elixir-format
 msgid "Open the console"
 msgstr "Открыть консоль"
@@ -444,7 +444,7 @@ msgstr "Открыть консоль"
 msgid "Open the site's console settings"
 msgstr "Откройте настройки консоли на сайте"
 
-#: lib/phoenix_kit_console/team_notices.ex:412
+#: lib/phoenix_kit_console/team_notices.ex:413
 #: lib/phoenix_kit_console/web/team_live.ex:348
 #, elixir-autogen, elixir-format
 msgid "Operator"
@@ -455,7 +455,7 @@ msgstr "Оператор"
 msgid "Organisation"
 msgstr "Организация"
 
-#: lib/phoenix_kit_console/team_notices.ex:411
+#: lib/phoenix_kit_console/team_notices.ex:412
 #: lib/phoenix_kit_console/web/team_live.ex:347
 #, elixir-autogen, elixir-format
 msgid "Owner"
@@ -522,7 +522,7 @@ msgstr "Отозвать привязку"
 msgid "Revoke the link"
 msgstr "Отозвать привязку"
 
-#: lib/phoenix_kit_console/web/components.ex:35
+#: lib/phoenix_kit_console/web/components.ex:37
 #, elixir-autogen, elixir-format
 msgid "Revoked"
 msgstr "Отозван"
@@ -571,7 +571,7 @@ msgstr "Регистрация открыта"
 msgid "Site key"
 msgstr "Ключ сайта"
 
-#: lib/phoenix_kit_console/team_notices.ex:419
+#: lib/phoenix_kit_console/team_notices.ex:420
 #, elixir-autogen, elixir-format
 msgid "Someone"
 msgstr "Кто-то"
@@ -775,14 +775,14 @@ msgstr "Повторить"
 msgid "Type a name or email…"
 msgstr "Введите имя или адрес почты…"
 
-#: lib/phoenix_kit_console/web/components.ex:37
+#: lib/phoenix_kit_console/web/components.ex:39
 #: lib/phoenix_kit_console/web/core_overview.ex:298
 #: lib/phoenix_kit_console/web/item_cards.ex:268
 #, elixir-autogen, elixir-format
 msgid "Unknown"
 msgstr "Неизвестно"
 
-#: lib/phoenix_kit_console/web/components.ex:36
+#: lib/phoenix_kit_console/web/components.ex:38
 #, elixir-autogen, elixir-format
 msgid "Unlinked"
 msgstr "Отвязан"
@@ -803,7 +803,7 @@ msgstr "Пользователи"
 msgid "Versions"
 msgstr "Версии"
 
-#: lib/phoenix_kit_console/team_notices.ex:413
+#: lib/phoenix_kit_console/team_notices.ex:414
 #: lib/phoenix_kit_console/web/team_live.ex:349
 #, elixir-autogen, elixir-format
 msgid "Viewer"
@@ -819,7 +819,7 @@ msgstr "Перейти"
 msgid "Visit site"
 msgstr "Перейти на сайт"
 
-#: lib/phoenix_kit_console/web/components.ex:32
+#: lib/phoenix_kit_console/web/components.ex:34
 #, elixir-autogen, elixir-format
 msgid "Waiting for first check-in"
 msgstr "Ожидается первый выход на связь"
@@ -860,8 +860,8 @@ msgstr "Вы не можете привязывать сайты к этой о�
 msgid "Your personal sites have one owner. To share ownership, use a team organisation."
 msgstr "У ваших личных сайтов один владелец. Чтобы разделить владение, используйте организацию с командой."
 
-#: lib/phoenix_kit_console/team_notices.ex:404
-#: lib/phoenix_kit_console/team_notices.ex:409
+#: lib/phoenix_kit_console/team_notices.ex:405
+#: lib/phoenix_kit_console/team_notices.ex:410
 #, elixir-autogen, elixir-format
 msgid "a console organisation"
 msgstr "организация консоли"
@@ -876,7 +876,7 @@ msgstr "бизнес"
 msgid "changes arrive within a few seconds"
 msgstr "изменения приходят в течение нескольких секунд"
 
-#: lib/phoenix_kit_console/web/components.ex:144
+#: lib/phoenix_kit_console/web/components.ex:146
 #, elixir-autogen, elixir-format
 msgid "just now"
 msgstr "только что"
@@ -1273,7 +1273,7 @@ msgstr "За последний час вы отправили %{count} приг
 msgid "%{actor} invited you to the team of %{sites}, as %{level}. Open the console to accept."
 msgstr "%{actor} пригласил(а) вас в команду %{sites} с уровнем %{level}. Откройте консоль, чтобы принять приглашение."
 
-#: lib/phoenix_kit_console/web/components.ex:91
+#: lib/phoenix_kit_console/web/components.ex:93
 #, elixir-autogen, elixir-format
 msgid "%{person} invited you to %{org}, as %{level}."
 msgstr "%{person} пригласил(а) вас в %{org} с уровнем %{level}."
@@ -1283,7 +1283,7 @@ msgstr "%{person} пригласил(а) вас в %{org} с уровнем %{le
 msgid "%{site} removed its link to this console. What it shared is kept until an owner deletes it on the site's page."
 msgstr "%{site} удалил свою связь с этой консолью. То, чем он делился, сохраняется, пока владелец не удалит это на странице сайта."
 
-#: lib/phoenix_kit_console/web/components.ex:71
+#: lib/phoenix_kit_console/web/components.ex:73
 #, elixir-autogen, elixir-format
 msgid "Accept"
 msgstr "Принять"
@@ -1293,7 +1293,7 @@ msgstr "Принять"
 msgid "Accept an invitation to link this site into that team's organisation; then choose it below."
 msgstr "Чтобы привязать этот сайт к организации команды, примите приглашение, затем выберите её ниже."
 
-#: lib/phoenix_kit_console/team_notices.ex:202
+#: lib/phoenix_kit_console/team_notices.ex:207
 #, elixir-autogen, elixir-format
 msgid "An unlink notice for %{site} came from another copy of its database; the site stays linked."
 msgstr "Уведомление об отвязке %{site} пришло от другой копии его базы данных; сайт остаётся привязанным."
@@ -1318,7 +1318,7 @@ msgstr "Дневные через (дней)"
 msgid "Days"
 msgstr "Дней"
 
-#: lib/phoenix_kit_console/web/components.ex:80
+#: lib/phoenix_kit_console/web/components.ex:82
 #, elixir-autogen, elixir-format
 msgid "Decline"
 msgstr "Отклонить"
@@ -1358,7 +1358,7 @@ msgstr "Почасовые через (дней)"
 msgid "If they have an account here, they get a notification. They join when they accept the invitation in the console, once that email address is confirmed."
 msgstr "Если у него есть учётная запись здесь, он получит уведомление. Он присоединится, когда примет приглашение в консоли, после подтверждения этого адреса электронной почты."
 
-#: lib/phoenix_kit_console/web/components.ex:112
+#: lib/phoenix_kit_console/web/components.ex:114
 #, elixir-autogen, elixir-format
 msgid "Invitation declined."
 msgstr "Приглашение отклонено."
@@ -1394,12 +1394,12 @@ msgstr "Изменять настройки консоли может тольк
 msgid "Only an owner can delete what a site shared."
 msgstr "Удалить то, чем делился сайт, может только владелец."
 
-#: lib/phoenix_kit_console/team_notices.ex:245
+#: lib/phoenix_kit_console/team_notices.ex:246
 #, elixir-autogen, elixir-format
 msgid "Open the site"
 msgstr "Открыть сайт"
 
-#: lib/phoenix_kit_console/web/components.ex:53
+#: lib/phoenix_kit_console/web/components.ex:55
 #, elixir-autogen, elixir-format
 msgid "Pending invitations"
 msgstr "Ожидающие приглашения"
@@ -1419,7 +1419,7 @@ msgstr "Сохранить"
 msgid "Settings saved."
 msgstr "Настройки сохранены."
 
-#: lib/phoenix_kit_console/web/components.ex:113
+#: lib/phoenix_kit_console/web/components.ex:115
 #, elixir-autogen, elixir-format
 msgid "That invitation is no longer open."
 msgstr "Это приглашение больше не действует."
@@ -1439,17 +1439,17 @@ msgstr "Отвязан с %{date}: связь отозвана здесь или
 msgid "What this site shared is deleted."
 msgstr "То, чем делился этот сайт, удалено."
 
-#: lib/phoenix_kit_console/web/components.ex:110
+#: lib/phoenix_kit_console/web/components.ex:112
 #, elixir-autogen, elixir-format
 msgid "You are already in that team."
 msgstr "Вы уже в этой команде."
 
-#: lib/phoenix_kit_console/web/components.ex:99
+#: lib/phoenix_kit_console/web/components.ex:101
 #, elixir-autogen, elixir-format
 msgid "You are invited to %{org}, as %{level}."
 msgstr "Вас пригласили в %{org} с уровнем %{level}."
 
-#: lib/phoenix_kit_console/web/components.ex:107
+#: lib/phoenix_kit_console/web/components.ex:109
 #, elixir-autogen, elixir-format
 msgid "You joined the team."
 msgstr "Вы присоединились к команде."

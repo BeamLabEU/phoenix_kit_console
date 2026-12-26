@@ -30,7 +30,7 @@ defmodule PhoenixKitConsole do
   alias PhoenixKit.Dashboard.Tab
   alias PhoenixKit.Settings
   alias PhoenixKitConsole.{Items, Sites}
-  alias PhoenixKitConsole.Web.Context
+  alias PhoenixKitConsole.Web.{Context, SettingsLive}
 
   @version Mix.Project.config()[:version]
 
@@ -130,8 +130,8 @@ defmodule PhoenixKitConsole do
         parent: :admin_settings,
         # Every customer of a public console holds `console`; the page is for the site's
         # admins (SettingsLive sends everyone else back).
-        visible: &PhoenixKitConsole.Web.SettingsLive.allowed?/1,
-        live_view: {PhoenixKitConsole.Web.SettingsLive, :index}
+        visible: &SettingsLive.allowed?/1,
+        live_view: {SettingsLive, :index}
       }
     ]
   end

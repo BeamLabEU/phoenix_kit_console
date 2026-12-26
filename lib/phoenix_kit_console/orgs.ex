@@ -603,25 +603,31 @@ defmodule PhoenixKitConsole.Orgs do
          org_uuid when is_binary(org_uuid) <- invite_org(uuid, user) do
       email = Invite.normalize(user.email)
 
-      result =
-        with_lock(org_uuid, fn ->
-          from(i in Invite, where: i.uuid == ^uuid and i.email == ^email)
-          |> repo().delete_all()
-          |> changed()
-        end)
-
-      if result == :ok do
-        Events.broadcast(:members_changed, %{org_uuid: org_uuid})
-
-        if org = get_org(org_uuid),
-          do: TeamNotices.recorded(org, "console.invite_declined", user, %{"invite_uuid" => uuid})
-      end
-
-      result
+      org_uuid
+      |> with_lock(fn ->
+        from(i in Invite, where: i.uuid == ^uuid and i.email == ^email)
+        |> repo().delete_all()
+        |> changed()
+      end)
+      |> declined(org_uuid, user, uuid)
     else
       _ -> {:error, :not_found}
     end
   end
+
+  defp declined(:ok, org_uuid, user, invite_uuid) do
+    Events.broadcast(:members_changed, %{org_uuid: org_uuid})
+
+    if org = get_org(org_uuid),
+      do:
+        TeamNotices.recorded(org, "console.invite_declined", user, %{
+          "invite_uuid" => invite_uuid
+        })
+
+    :ok
+  end
+
+  defp declined(other, _org_uuid, _user, _invite_uuid), do: other
 
   # The account as the database has it, when its email is confirmed.
   defp confirmed(%{uuid: user_uuid}) when is_binary(user_uuid) do
