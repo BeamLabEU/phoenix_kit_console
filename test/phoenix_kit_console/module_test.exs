@@ -101,4 +101,18 @@ defmodule PhoenixKitConsole.ModuleTest do
     # A clock a little behind the site's: never "-3s ago".
     assert Components.ago_text(DateTime.add(now, 3), now) == "just now"
   end
+  test "encrypted_columns/0 names columns that exist, keyed by their primary key" do
+    for {table, pk, column} <- PhoenixKitConsole.encrypted_columns() do
+      %{rows: rows} =
+        Repo.query!(
+          "SELECT column_name FROM information_schema.columns WHERE table_name = $1 AND column_name = ANY($2)",
+          [table, [pk, column]]
+        )
+
+      assert Enum.sort(List.flatten(rows)) == Enum.sort(Enum.uniq([pk, column])),
+             "#{table}.#{column} (pk #{pk}) is not a column"
+    end
+
+    assert {"phoenix_kit_console_keys", "uuid", "private_key"} in PhoenixKitConsole.encrypted_columns()
+  end
 end

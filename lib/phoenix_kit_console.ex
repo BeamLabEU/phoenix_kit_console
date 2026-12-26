@@ -87,6 +87,23 @@ defmodule PhoenixKitConsole do
   @impl PhoenixKit.Module
   def reserved_route_prefixes, do: ["console"]
 
+  @doc """
+  The columns that hold values encrypted with PhoenixKit's integration key, as
+  `{table, primary key column, column}`, so core re-encrypts them when that key is rotated
+  (only values starting with `enc:v1:` are touched): the console's own signing key, and
+  snapshot bodies (personal data always, everything with `encrypt_snapshots: true`).
+
+  Core calls this when it knows the callback (the release after 3.13.0); until then it is
+  a plain function nothing calls, so it is no `@impl`.
+  """
+  @spec encrypted_columns() :: [{String.t(), String.t(), String.t()}]
+  def encrypted_columns do
+    [
+      {"phoenix_kit_console_keys", "uuid", "private_key"},
+      {"phoenix_kit_console_snapshots", "uuid", "body"}
+    ]
+  end
+
   @impl PhoenixKit.Module
   def oban_crons, do: [{"*/5 * * * *", PhoenixKitConsole.PruneWorker}]
 
