@@ -651,6 +651,78 @@ defmodule PhoenixKitConsole.SnapshotsTest do
       assert %SiteLink{payload_note: "deferred:50"} = Repo.get!(SiteLink, s.link_id)
     end
 
+    test "a payload the console can't store is deferred whole, and the heartbeat stands" do
+      s = linked_site()
+
+      # The database refuses every snapshot: the payload step fails, whatever it holds.
+      Repo.query!("""
+      CREATE FUNCTION pk_console_test_refuse() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'refused by the test'; END $$
+      """)
+
+      Repo.query!("""
+      CREATE TRIGGER pk_console_test_refuse BEFORE INSERT ON phoenix_kit_console_snapshots
+      FOR EACH ROW EXECUTE FUNCTION pk_console_test_refuse()
+      """)
+
+      manifest = [%{"key" => "x.a", "kind" => "stat"}, %{"key" => "x.b", "kind" => "stat"}]
+
+      extra = %{
+        "manifest" => manifest,
+        "manifest_hash" => "m",
+        "items" => %{"x.a" => stat(1), "x.b" => stat(2)}
+      }
+
+      n2 = token()
+
+      ExUnit.CaptureLog.capture_log(fn ->
+        assert {200, %{"ack" => true, "deferred" => deferred}} =
+                 check_in(s.link_id, s.keys, s.token, n2, extra: extra)
+
+        assert Enum.sort(deferred) == ["x.a", "x.b"]
+      end)
+
+      assert %SiteLink{payload_note: "failed:2"} = Repo.get!(SiteLink, s.link_id)
+      assert Snapshots.for_site(s.site_id) == []
+
+      # The chain moved on: the next check-in presents the token this one sent.
+      Repo.query!("DROP TRIGGER pk_console_test_refuse ON phoenix_kit_console_snapshots")
+      assert {200, %{"ack" => true}} = check_in(s.link_id, s.keys, n2, token(), extra: extra)
+      assert length(Snapshots.for_site(s.site_id)) == 2
+      assert %SiteLink{payload_note: nil} = Repo.get!(SiteLink, s.link_id)
+    end
+
+    test "a payload whose link moved on meanwhile is deferred whole, not a storage failure" do
+      s = linked_site()
+
+      # Between the heartbeat and the payload step the link stops being what the first step
+      # wrote: here the heartbeat's own update leaves it quarantined, as another request
+      # would have.
+      Repo.query!("""
+      CREATE FUNCTION pk_console_test_move() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.head_hash IS DISTINCT FROM OLD.head_hash THEN NEW.status := 'quarantined'; END IF;
+        RETURN NEW;
+      END $$
+      """)
+
+      Repo.query!("""
+      CREATE TRIGGER pk_console_test_move BEFORE UPDATE ON phoenix_kit_console_site_links
+      FOR EACH ROW EXECUTE FUNCTION pk_console_test_move()
+      """)
+
+      manifest = [%{"key" => "x.a", "kind" => "stat"}]
+      extra = %{"manifest" => manifest, "manifest_hash" => "m", "items" => %{"x.a" => stat(1)}}
+
+      assert {200, %{"deferred" => ["x.a"]}} =
+               check_in(s.link_id, s.keys, s.token, token(), extra: extra)
+
+      assert %SiteLink{status: "quarantined", payload_note: nil} =
+               Repo.get!(SiteLink, s.link_id)
+
+      assert Snapshots.for_site(s.site_id) == []
+    end
+
     test "a personal-data item is not stored when the console can't encrypt" do
       s = linked_site()
       Application.put_env(:phoenix_kit, :integration_encryption_enabled, false)
