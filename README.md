@@ -116,9 +116,18 @@ an address with a sender of bad requests wait with it; raise
 `failed_requests_per_minute` where many sites come from one address.
 
 **History.** The console keeps what a site's numbers (`stat` items) were over time, for
-the sparklines and charts on the site's page: a point when a value changes (about one a
-day while it doesn't), in 5-minute points, for at most 50 numbers per site. It is **kept for good unless an admin switches thinning
-on** (below); charts fold finer points to their own resolution when drawn. Never for an item
+the sparklines and charts on the site's page, for at most 50 numbers per site. **By
+default every change is kept at full precision**: a number is stored only when it
+changes (and once a day while it doesn't), each change its own point at the check-in's
+second. So a number that changes at every check-in grows by one row per check-in in which
+it changed (the site's Settings tab shows how many points it has). Charts and sparklines
+fold the points to their own resolution in the database query, so a long period never
+loads every row. To save space, three switches on **Admin → Settings → Console**, each
+off by default and each doing only its own thing: **group** changes into 5-minute points
+(`history_bucket_seconds`, 300), **make old history coarser** (points older than 7 days
+become hourly ones, hourly ones older than 90 days daily ones, keeping the last value,
+minimum, maximum, sum and count), and **delete daily points** older than 730 days. The
+ages can be tuned there or in `config`. Never for an item
 marked as personal data, and an item that becomes one loses its history. History is plain
 numbers: `encrypt_snapshots` does not cover it. It goes when an owner revokes the site, or
 deletes what an unlinked site shared.
@@ -147,12 +156,14 @@ config :phoenix_kit_console,
   egress_allow_hosts: [],
   # Encrypt every stored snapshot, not only personal data (needs PhoenixKit's encryption key).
   encrypt_snapshots: false,
-  # Default ages (days) for the deleting switches on Admin → Settings → Console; the
-  # switches themselves are only there, and OFF by default. An item the site stopped
-  # sending is deleted after:
+  # Default ages (days); Admin → Settings → Console can change them. Every switch
+  # (grouping, coarser history, deleting) is only there, and OFF by default.
+  # An item the site stopped sending is deleted (when switched on) after:
   snapshot_retention_days: 30,
-  # History: 5-minute points become hourly ones after, hourly ones daily ones after, and
-  # daily ones are deleted after:
+  # History, when switched on: changes are grouped into points this many seconds wide
+  # (60–3600); points become hourly ones after, hourly ones daily ones after, and daily
+  # ones are deleted after:
+  history_bucket_seconds: 300,
   history_raw_days: 7,
   history_hourly_days: 90,
   history_daily_days: 730,
@@ -176,10 +187,11 @@ config :phoenix_kit_console,
 
 **Deleting is opt-in.** Nothing a site shared is deleted on its own unless an admin of the
 console's site (Owner, or the Settings permission) ticks it on **Admin → Settings →
-Console**: one switch deletes old snapshots, one thins history (5-minute points to
-hourly, hourly to daily) and deletes its oldest daily points. Both are off by default,
-the page says so, and an upgrade from a version that pruned by default keeps everything
-until someone ticks them; ages in `config` alone switch nothing on. Keeping
+Console**: one switch deletes old snapshots, one deletes daily history points older than
+an age (730 days unless set); grouping and making history coarser are switches there too.
+All are off by default, the page says so, and an upgrade from a version that grouped,
+thinned or pruned by default changes nothing already stored until someone ticks them;
+ages in `config` alone switch nothing on. Keeping
 everything doesn't stop new values from being stored: the per-site limits (200 items, 50
 numbers with history) count the keys the site's manifest declares, and a key it stops
 declaring goes with its data. Deleting what a site shared otherwise takes an owner's

@@ -128,9 +128,13 @@ Strings: after adding or changing one,
   payload back into the first: a bad manifest or an oversized check-in would cost a site
   its status. Whatever the payload step doesn't store goes back to the site as `deferred`
   (and `refused` for a manifest), so the site resends it instead of believing it sent.
-- **Deleting what sites shared is opt-in.** Snapshot retention and history thinning run
-  only when an admin ticks them on Admin → Settings → Console (`Retention`, settings
-  `console_snapshot_prune_enabled` / `console_history_thinning_enabled`, default off;
+- **Grouping, coarsening and deleting what sites shared are opt-in.** By default history
+  keeps every change at full precision (a point at the check-in's second). Grouping into
+  5-minute points, compaction to hourly/daily, deleting old daily points and snapshot
+  retention each run only when an admin ticks its own switch on Admin → Settings →
+  Console (`Retention`, settings `console_history_grouping_enabled`,
+  `console_history_compaction_enabled`, `console_history_delete_enabled`,
+  `console_snapshot_prune_enabled`, all default off; charts fold in SQL;
   `config` gives ages only); a site's own unlink notice keeps its data (an owner deletes
   it, `Sites.delete_shared/2`). Never add a default that deletes.
 - **Only declared keys are stored.** A value whose key the stored manifest doesn't list
@@ -183,7 +187,8 @@ lib/phoenix_kit_console/
 ├── nonces.ex                      single-use nonces across nodes (one conflicting insert)
 ├── identity.ex                    the console's own Ed25519 key, encrypted at rest
 ├── snapshots.ex / items.ex        what sites share: bounded storage, filtered reads
-├── history.ex                     numbers over time: on change, 5-min/hourly/daily buckets
+├── history.ex                     numbers over time: on change, full precision; opt-in
+│                                  grouping and hourly/daily compaction
 ├── limits.ex                      what one check-in may carry (told to sites in replies)
 ├── orgs.ex / sites.ex             organisations, memberships, invites; sites and links
 ├── team_notices.ex                activity entries when a team changes around someone
@@ -192,8 +197,9 @@ lib/phoenix_kit_console/
 ├── renderers.ex                   who draws a site's report on this console
 ├── migrations.ex                  the versioned chain, current version 9
 ├── routes.ex                      the protocol routes at the root
-├── prune_worker.ex                the 5-minute Oban cron (nonces, stale links; snapshot
-│                                  pruning and history thinning only when configured)
+├── prune_worker.ex                the 5-minute Oban cron (nonces, stale links; history
+│                                  compaction, daily-point deletion and snapshot pruning
+│                                  only when switched on)
 ├── schemas/                       org, membership, invite, site, site_link,
 │                                  link_request, snapshot, key, org_service
 └── web/                           context.ex (person, org in view, role, paths),
@@ -216,7 +222,7 @@ lib/phoenix_kit_console/
 | `link_requests` | an approved linking request: the single-use code (hashed, 2 minutes) bound to key, address and callback |
 | `nonces` | claimed nonces, unique on `(link_key, nonce)` |
 | `snapshots` | the latest value of each item a site shares; `encoding` is `json` or `enc:v1` (encrypted; always for personal data) |
-| `history` | numeric `stat` values over time per site and key: 5-minute buckets (`resolution` 0), hourly (1) and daily (2), each with last/min/max/sum/count; written on change (and once a day while a value holds), never for personal data |
+| `history` | numeric `stat` values over time per site and key: raw points (`resolution` 0: one per change at the check-in's second, or 5-minute buckets with grouping on), hourly (1) and daily (2), each with last/min/max/sum/count; written on change (and once a day while a value holds), never for personal data |
 | `keys` | the console's own signing key, one `active` row, private key encrypted |
 | `org_services` | a service an org's owner enabled; nothing writes it yet |
 
