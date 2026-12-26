@@ -276,6 +276,104 @@ defmodule PhoenixKitConsole.CheckInsTest do
     assert site(s.site_id).status == "unlinked"
   end
 
+  describe "an unlink notice with the site's chain tokens" do
+    defp unlink(s, body),
+      do: signed_post("/console/api/v1/unlink", "unlink", body, s.keys, link_id: s.link_id)
+
+    defp notices(action) do
+      Repo.aggregate(from(e in PhoenixKit.Activity.Entry, where: e.action == ^action), :count)
+    end
+
+    test "the current token unlinks; what the site shared is kept until an owner deletes it" do
+      s = linked_site()
+      PhoenixKitConsole.History.record(s.site_id, [{"x", 1}], DateTime.utc_now())
+
+      assert {200, %{"status" => "ok"}} =
+               unlink(s, %{"protocol_version" => 1, "presented" => s.token, "next" => nil})
+
+      assert link(s.link_id).status == "revoked"
+      assert site(s.site_id).status == "unlinked"
+      assert Sites.shared_data?(s.site_id)
+      assert notices("console.site_unlinked") == 1
+
+      # Only an owner deletes it, and only by asking.
+      other = user_fixture()
+      assert {:error, :forbidden} = Sites.delete_shared(site(s.site_id), other)
+      assert Sites.shared_data?(s.site_id)
+      assert :ok = Sites.delete_shared(site(s.site_id), s.user)
+      refute Sites.shared_data?(s.site_id)
+    end
+
+    test "a pair whose reply was lost unlinks too" do
+      s = linked_site()
+      n2 = token()
+      # The console moved on to n2; the site never heard, so it still holds the old token
+      # and n2 as its next one.
+      {200, _} = check_in(s.link_id, s.keys, s.token, n2)
+
+      assert {200, %{"status" => "ok"}} =
+               unlink(s, %{"protocol_version" => 1, "presented" => s.token, "next" => n2})
+
+      assert site(s.site_id).status == "unlinked"
+    end
+
+    test "tokens that don't continue the chain are refused: the site stays linked, owners told once a day" do
+      s = linked_site()
+      n2 = token()
+      {200, _} = check_in(s.link_id, s.keys, s.token, n2)
+
+      for body <- [
+            %{"presented" => token(), "next" => nil},
+            # The token the chain has moved past (a copy made before the last check-in).
+            %{"presented" => s.token, "next" => nil},
+            %{"presented" => s.token, "next" => token()},
+            %{"presented" => "", "next" => nil}
+          ] do
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert {409, %{"reason" => "unlink_refused"}} =
+                   unlink(s, Map.put(body, "protocol_version", 1))
+        end)
+
+        assert link(s.link_id).status == "active"
+        assert site(s.site_id).status == "active"
+      end
+
+      assert notices("console.unlink_refused") == 1
+      assert notices("console.site_unlinked") == 0
+
+      # The current one still works.
+      assert {200, %{"status" => "ok"}} = unlink(s, %{"presented" => n2, "next" => nil})
+    end
+
+    test "a notice without tokens is refused once the site advertised them, for good" do
+      s = linked_site()
+      n2 = token()
+      n3 = token()
+      caps = %{"capabilities" => %{"items" => 1, "unlink_token" => 1}}
+      {200, _} = check_in(s.link_id, s.keys, s.token, n2, extra: caps)
+      # A later check-in that no longer says so (a downgrade, or a copy pretending to be
+      # older) doesn't forget it.
+      {200, _} = check_in(s.link_id, s.keys, n2, n3)
+      assert link(s.link_id).capabilities["unlink_token"] == 1
+
+      ExUnit.CaptureLog.capture_log(fn ->
+        assert {409, _} = unlink(s, %{"protocol_version" => 1})
+      end)
+
+      assert site(s.site_id).status == "active"
+    end
+
+    test "malformed tokens are an invalid body" do
+      s = linked_site()
+
+      for body <- [%{"presented" => 1}, %{"presented" => s.token, "next" => "short"}] do
+        assert {422, %{"reason" => "invalid_body"}} = unlink(s, body)
+      end
+
+      assert link(s.link_id).status == "active"
+    end
+  end
+
   test "an unlink signed by another key is refused" do
     s = linked_site()
 

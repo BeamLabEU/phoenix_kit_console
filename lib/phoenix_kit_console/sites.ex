@@ -9,7 +9,7 @@ defmodule PhoenixKitConsole.Sites do
 
   import Ecto.Query
 
-  alias PhoenixKitConsole.{Authz, CheckIns, Events, Orgs}
+  alias PhoenixKitConsole.{Authz, CheckIns, Events, Orgs, TeamNotices}
   alias PhoenixKitConsole.Schemas.{Site, SiteLink}
 
   @doc "Number of sites in the organisation, excluding unlinked sites."
@@ -279,49 +279,154 @@ defmodule PhoenixKitConsole.Sites do
   defp candidate(_link), do: {:error, :not_quarantined}
 
   @doc """
-  A site's signed notice that it forgot `link`: the site is unlinked as `unlink_site/2`
-  does, except while that link is `forked` or `quarantined` (`{:held, status}`): then a
-  copy of the site's database (a staging clone, a restored backup) holds the same key, and
-  the notice may come from the copy, not the site the owner keeps. The owner resolves those
-  links. A revoked link unlinks nothing (`:ignored`): the site may have been linked again
-  since, and that link isn't this key's to end. The link is read again under the
-  organisation's lock, the one revoking takes.
+  A site's signed notice that it forgot `link`. `proof` is what the notice carried:
+  `{:token, presented, next}` (the site's chain tokens, as in a check-in; a core that
+  advertises `unlink_token` sends them) or `:tokenless` (an older core).
+
+    * `forked` or `quarantined`: `{:held, status}`. A copy of the site's database (a
+      staging clone, a restored backup) holds the same key, and the notice may come from
+      the copy, not the site the owner keeps. The owner resolves those links.
+    * revoked: `:ignored`: the site may have been linked again since, and that link isn't
+      this key's to end.
+    * the tokens don't continue the chain (`CheckIns.verdict/3` would not acknowledge
+      them), or no tokens from a link whose site once advertised `unlink_token` (a
+      downgrade, or a copy pretending to be older): `{:refused, site}`. The site stays
+      linked and its owners are told.
+    * otherwise the site is unlinked, but **what it shared is kept**: a fresh copy of the
+      database holds the current token too, so the console can't tell it from the site the
+      owner keeps. Its owners are told; one of them deletes the data on the site's page
+      (`delete_shared/2`).
+
+  The link is read again under the organisation's lock, the one revoking takes.
   """
-  @spec unlink_by_site(SiteLink.t()) :: :ok | :ignored | {:held, String.t()}
-  def unlink_by_site(%SiteLink{} = link) do
+  @spec unlink_by_site(SiteLink.t(), {:token, String.t(), String.t() | nil} | :tokenless) ::
+          :ok | :ignored | {:held, String.t()} | {:refused, Site.t()}
+  def unlink_by_site(%SiteLink{} = link, proof \\ :tokenless) do
     case repo().get(Site, link.site_uuid) do
       %Site{org_uuid: org_uuid} ->
-        org_uuid |> Orgs.with_lock(fn -> unlink_locked(link) end) |> announce_by_site()
+        org_uuid |> Orgs.with_lock(fn -> unlink_locked(link, proof) end) |> announce_by_site()
 
       nil ->
         :ignored
     end
   end
 
-  defp announce_by_site({:ok, site}), do: announce_unlinked(site, :site)
+  defp announce_by_site({:ok, site}) do
+    announce_unlinked(site, :site)
+    TeamNotices.site_unlinked(site, Orgs.owner_uuids(site.org_uuid))
+    :ok
+  end
+
+  defp announce_by_site({:refused, site} = refused) do
+    TeamNotices.unlink_refused(site, Orgs.owner_uuids(site.org_uuid))
+    refused
+  end
+
   defp announce_by_site(other), do: other
 
-  defp unlink_locked(link) do
+  defp unlink_locked(link, proof) do
     case repo().get(SiteLink, link.uuid) do
-      %SiteLink{status: status} when status in ["forked", "quarantined"] -> {:held, status}
-      %SiteLink{status: status} when status != "revoked" -> {:ok, revoke_links(link.site_uuid)}
-      _ -> :ignored
+      %SiteLink{status: status} when status in ["forked", "quarantined"] ->
+        {:held, status}
+
+      %SiteLink{status: status} = current when status != "revoked" ->
+        if unlink_proven?(current, proof),
+          do: {:ok, revoke_links(link.site_uuid, keep_data: true)},
+          else: {:refused, repo().get(Site, link.site_uuid)}
+
+      _ ->
+        :ignored
+    end
+  end
+
+  # The tokens a check-in would be acknowledged with: the current head (`:rotate`), the
+  # pair whose reply was lost (`:retry`), or a link not activated yet (`:activate`).
+  defp unlink_proven?(link, {:token, presented, next}) do
+    hp = if presented == "", do: nil, else: PhoenixKit.ConsoleAgent.Crypto.hash(presented)
+    hn = if is_binary(next), do: PhoenixKit.ConsoleAgent.Crypto.hash(next)
+    CheckIns.verdict(link, hp, hn) in [:rotate, :retry, :activate]
+  end
+
+  defp unlink_proven?(link, :tokenless), do: not unlink_token_seen?(link)
+
+  @doc """
+  Whether `link`'s site has ever advertised the `unlink_token` capability (its unlink
+  notices carry its chain tokens). Remembered for good once seen (`CheckIns`), so a later
+  notice without tokens is refused.
+  """
+  @spec unlink_token_seen?(SiteLink.t()) :: boolean()
+  def unlink_token_seen?(%SiteLink{capabilities: caps}) do
+    case Map.get(caps || %{}, "unlink_token") do
+      n when is_integer(n) and n > 0 -> true
+      _ -> false
     end
   end
 
   @doc """
-  Revokes every link of a site and marks it unlinked (a tombstone). `by` is `:owner` or
-  `:site` (the site said it forgot the link).
+  Revokes every link of a site and marks it unlinked (a tombstone). `by` is `:owner`
+  (what the site shared is deleted with it) or `:site` (the site said it forgot the link:
+  what it shared is kept until an owner deletes it, `delete_shared/2`).
   """
   @spec unlink_site(String.t(), :owner | :site) :: :ok
   def unlink_site(site_uuid, by) do
-    {:ok, site} = repo().transaction(fn -> revoke_links(site_uuid) end)
+    {:ok, site} =
+      repo().transaction(fn -> revoke_links(site_uuid, keep_data: by == :site) end)
+
     announce_unlinked(site, by)
   end
 
+  @doc """
+  Whether an unlinked site still has what it shared (snapshots or history), kept because
+  the site unlinked itself.
+  """
+  @spec shared_data?(String.t()) :: boolean()
+  def shared_data?(site_uuid) do
+    repo().exists?(
+      from(s in PhoenixKitConsole.Schemas.Snapshot, where: s.site_uuid == ^site_uuid)
+    ) or
+      repo().exists?(
+        from(h in PhoenixKitConsole.Schemas.HistoryPoint, where: h.site_uuid == ^site_uuid)
+      )
+  end
+
+  @doc """
+  Deletes what an **unlinked** site shared (its snapshots and history), at an owner's
+  request: a site that unlinks itself leaves them in place. `{:error, :forbidden}` for
+  anyone but an owner, `{:error, :not_unlinked}` while the site is still linked (revoke it
+  first).
+  """
+  @spec delete_shared(Site.t(), map()) :: :ok | {:error, atom()}
+  def delete_shared(%Site{} = site, actor) do
+    result =
+      Orgs.with_lock(site.org_uuid, fn ->
+        cond do
+          not Authz.can?(actor, :manage_sites, site) -> {:error, :forbidden}
+          not unlinked?(site.uuid) -> {:error, :not_unlinked}
+          true -> {:ok, PhoenixKitConsole.Snapshots.delete_for_site(site.uuid)}
+        end
+      end)
+
+    with {:ok, _n} <- result do
+      if org = Orgs.get_org(site.org_uuid),
+        do:
+          TeamNotices.recorded(org, "console.site_data_deleted", actor, %{
+            "site_uuid" => site.uuid
+          })
+
+      Events.broadcast(:site_unlinked, %{
+        org_uuid: site.org_uuid,
+        site_uuid: site.uuid,
+        by: :owner
+      })
+
+      :ok
+    end
+  end
+
   # Inside a transaction; the events go out only after it commits (`announce_unlinked/2`),
-  # so a page that reloads on them sees the site unlinked.
-  defp revoke_links(site_uuid) do
+  # so a page that reloads on them sees the site unlinked. An owner's revoke deletes what
+  # the site shared at once; `keep_data: true` (the site unlinked itself) leaves it.
+  defp revoke_links(site_uuid, opts \\ []) do
     repo().update_all(
       from(l in SiteLink, where: l.site_uuid == ^site_uuid and l.status != "revoked"),
       set: [status: "revoked", revoked_at: now(), updated_at: now()]
@@ -331,9 +436,8 @@ defmodule PhoenixKitConsole.Sites do
       set: [status: "unlinked", unlinked_at: now(), updated_at: now()]
     )
 
-    # Unlinked: what the site shared goes at once (the plan's 30-day ceiling is met
-    # trivially); the site row stays as a tombstone.
-    PhoenixKitConsole.Snapshots.delete_for_site(site_uuid)
+    unless Keyword.get(opts, :keep_data, false),
+      do: PhoenixKitConsole.Snapshots.delete_for_site(site_uuid)
 
     repo().get(Site, site_uuid)
   end

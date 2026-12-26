@@ -51,7 +51,7 @@ defmodule PhoenixKitConsole.Web.OrgsAndGuidesTest do
                live(sign_in(conn, user_fixture()), "/admin/console/orgs/not-a-uuid/team")
     end
 
-    test "an invitation is taken up by opening the organisation's Team page directly",
+    test "opening the organisation's Team page or a site's address joins nothing",
          %{conn: conn} do
       owner = user_fixture()
 
@@ -62,11 +62,50 @@ defmodule PhoenixKitConsole.Web.OrgsAndGuidesTest do
 
       {:ok, org} = Orgs.create_team_org(owner, "Client X")
       {:ok, _} = Orgs.invite(org, invited.email, "viewer", owner)
+      site = PhoenixKitConsole.ProtocolHelpers.linked_site(owner)
 
-      {:ok, _view, html} =
-        live(sign_in(conn, invited), "/admin/console/orgs/#{org.uuid}/team")
+      Repo.update_all(
+        from(s in PhoenixKitConsole.Schemas.Site, where: s.uuid == ^site.site_id),
+        set: [org_uuid: org.uuid]
+      )
 
+      assert {:error, {:live_redirect, %{to: "/admin/console"}}} =
+               live(sign_in(conn, invited), "/admin/console/orgs/#{org.uuid}/team")
+
+      assert {:error, {:live_redirect, %{to: "/admin/console"}}} =
+               live(sign_in(build_conn(), invited), "/admin/console/sites/#{site.site_id}")
+
+      assert Orgs.role(org.uuid, invited.uuid) == nil
+
+      # The console's page lists it to accept.
+      {:ok, _view, html} = live(sign_in(build_conn(), invited), "/admin/console")
+      assert html =~ "pending-invites"
       assert html =~ "Client X"
+    end
+
+    test "an invitation is accepted only by the account it is for", %{conn: conn} do
+      owner = user_fixture()
+
+      confirmed = fn u ->
+        u
+        |> Ecto.Changeset.change(confirmed_at: DateTime.utc_now() |> DateTime.truncate(:second))
+        |> Repo.update!()
+      end
+
+      invited = confirmed.(user_fixture())
+      other = confirmed.(user_fixture())
+      {:ok, org} = Orgs.create_team_org(owner, "Client X")
+      {:ok, invite} = Orgs.invite(org, invited.email, "viewer", owner)
+
+      # Another person sending the invitation's id from their own page: nothing happens.
+      {:ok, view, _} = live(sign_in(conn, other), "/admin/console")
+      render_click(view, "accept_invite", %{"invite" => invite.uuid})
+      render_click(view, "decline_invite", %{"invite" => invite.uuid})
+      assert Orgs.role(org.uuid, other.uuid) == nil
+      assert [_] = Orgs.invites(org.uuid)
+
+      {:ok, view, _} = live(sign_in(build_conn(), invited), "/admin/console")
+      view |> element("#accept-invite-#{invite.uuid}") |> render_click()
       assert Orgs.role(org.uuid, invited.uuid) == "viewer"
     end
 
@@ -186,6 +225,32 @@ defmodule PhoenixKitConsole.Web.OrgsAndGuidesTest do
 
       :ok = Sites.revoke(site, %{uuid: user.uuid})
       assert Repo.get(Site, s.site_id).unlinked_at == ~U[2026-01-01 00:00:00Z]
+    end
+
+    test "a site that unlinked itself keeps what it shared until an owner deletes it",
+         %{conn: conn} do
+      user = user_fixture()
+      operator = user_fixture()
+      s = linked_site(user)
+      org = Orgs.ensure_personal_org(user)
+      {:ok, _} = Orgs.add_member(org, operator.email, "operator", user)
+      PhoenixKitConsole.History.record(s.site_id, [{"x", 1}], DateTime.utc_now())
+      :ok = Sites.unlink_site(s.site_id, :site)
+      assert Sites.shared_data?(s.site_id)
+
+      # Not an owner: told it's kept, no button.
+      {:ok, _view, html} =
+        live(sign_in(build_conn(), operator), "/admin/console/sites/#{s.site_id}")
+
+      assert html =~ "is kept until an owner deletes it"
+      refute html =~ "site-delete-shared"
+
+      {:ok, view, _html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
+      assert has_element?(view, "#site-delete-shared")
+      view |> element("#site-delete-shared") |> render_click()
+      refute Sites.shared_data?(s.site_id)
+      refute has_element?(view, "#site-delete-shared")
+      assert render(view) =~ "what it shared is gone"
     end
 
     test "are bounded per organisation, with the full count" do

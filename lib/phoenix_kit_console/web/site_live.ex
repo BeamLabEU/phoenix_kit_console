@@ -68,7 +68,8 @@ defmodule PhoenixKitConsole.Web.SiteLive do
        console_fingerprint: nil,
        history_key: nil,
        history_period: "24h",
-       history_series: []
+       history_series: [],
+       shared_kept: false
      )}
   end
 
@@ -93,6 +94,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
         socket =
           socket
           |> assign(link: link, state: Sites.state(site), live_state: Live.link_state(link))
+          |> assign(:shared_kept, site.status == "unlinked" and Sites.shared_data?(site.uuid))
           |> put_trail(site)
 
         socket = if mode == :open, do: want_live(socket), else: socket
@@ -451,6 +453,18 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     end
   end
 
+  def handle_event("delete_shared", _params, socket) do
+    message =
+      case Sites.delete_shared(socket.assigns.site, socket.assigns.user) do
+        :ok -> {:info, gettext("What this site shared is deleted.")}
+        {:error, :forbidden} -> {:error, gettext("Only an owner can delete what a site shared.")}
+        {:error, _} -> {:error, gettext("Revoke the site's link first.")}
+      end
+
+    {kind, text} = message
+    {:noreply, socket |> put_flash(kind, text) |> load()}
+  end
+
   def handle_event("accept", _params, socket) do
     message =
       case Sites.accept_installation(socket.assigns.site, socket.assigns.user) do
@@ -506,7 +520,13 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     ~H"""
     <div class="container flex flex-col mx-auto px-4 py-6" id={"site-#{@site.uuid}"}>
       <div class="w-full max-w-2xl mx-auto space-y-6">
-        <.state_alerts state={@state} site={@site} zone={@zone} />
+        <.state_alerts
+        state={@state}
+        site={@site}
+        zone={@zone}
+        shared_kept={@shared_kept}
+        can_manage={Context.can?(assigns, :manage_sites)}
+      />
         <.settings_tab
           site={@site}
           link={@link}
@@ -524,7 +544,13 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     ~H"""
     <div class="container flex flex-col mx-auto px-4 py-6 gap-4" id={"site-#{@site.uuid}"}>
       <.summary site={@site} state={@state} live_state={@live_state} now={@now} zone={@zone} />
-      <.state_alerts state={@state} site={@site} zone={@zone} />
+      <.state_alerts
+        state={@state}
+        site={@site}
+        zone={@zone}
+        shared_kept={@shared_kept}
+        can_manage={Context.can?(assigns, :manage_sites)}
+      />
 
       <%= cond do %>
         <% @report && @report_view -> %>
@@ -581,7 +607,13 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     <div class="container flex flex-col mx-auto px-4 py-6 gap-4" id={"site-#{@site.uuid}"}>
       <.summary site={@site} state={@state} live_state={@live_state} now={@now} zone={@zone} />
 
-      <.state_alerts state={@state} site={@site} zone={@zone} />
+      <.state_alerts
+        state={@state}
+        site={@site}
+        zone={@zone}
+        shared_kept={@shared_kept}
+        can_manage={Context.can?(assigns, :manage_sites)}
+      />
 
       <p :if={@live_state == :unreachable} class="text-sm text-base-content/70" id="live-unreachable">
         {gettext(
@@ -917,17 +949,40 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   attr(:state, :atom, required: true)
   attr(:site, :map, required: true)
   attr(:zone, :string, default: nil)
+  attr(:shared_kept, :boolean, default: false)
+  attr(:can_manage, :boolean, default: false)
 
   defp state_alerts(assigns) do
     ~H"""
     <div :if={@state == :unlinked} class="alert text-sm" id="site-unlinked">
       <.icon name="hero-no-symbol" class="w-5 h-5" />
-      <span>
+      <span :if={@shared_kept}>
+        {gettext(
+          "Unlinked since %{date}: its link was revoked here, or the site removed it. It no longer reports. What it shared is kept until an owner deletes it. Its admin can link it again from the site's Settings → Console.",
+          date: exact_time(@site.unlinked_at, @zone, seconds: false)
+        )}
+      </span>
+      <span :if={not @shared_kept}>
         {gettext(
           "Unlinked since %{date}: its link was revoked here, or the site removed it. It no longer reports, and what it shared is gone. Its admin can link it again from the site's Settings → Console.",
           date: exact_time(@site.unlinked_at, @zone, seconds: false)
         )}
       </span>
+      <button
+        :if={@shared_kept and @can_manage}
+        type="button"
+        phx-click="delete_shared"
+        class="btn btn-sm btn-error btn-outline"
+        id="site-delete-shared"
+        {confirm_attrs(
+          gettext("Its snapshots and history are deleted for good."),
+          title: gettext("Delete what this site shared?"),
+          label: gettext("Delete"),
+          danger: true
+        )}
+      >
+        {gettext("Delete what this site shared")}
+      </button>
     </div>
     <div :if={@state == :forked} class="alert alert-error text-sm" id="site-forked">
       <.icon name="hero-exclamation-triangle" class="w-5 h-5" />

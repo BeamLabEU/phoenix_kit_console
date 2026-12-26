@@ -406,7 +406,7 @@ defmodule PhoenixKitConsole.CheckIns do
       last_check_in_at: now(),
       last_ip: ip,
       last_delay: default_delay(),
-      capabilities: capabilities(body["capabilities"]),
+      capabilities: changeset.data |> sticky(capabilities(body["capabilities"])),
       site_info: site_info(body["site"])
     )
   end
@@ -422,6 +422,15 @@ defmodule PhoenixKitConsole.CheckIns do
 
   # Flat and plain, like everything else a site sends that is stored: at most 50 keys,
   # scalar values, text cleaned (PostgreSQL's jsonb refuses a NUL).
+  # Once a site has said its unlink notices carry its chain tokens, that stays known: a
+  # later notice without them is refused (`Sites.unlink_by_site/2`), even if a check-in
+  # stops advertising it (a downgrade, or a copy pretending to be older).
+  defp sticky(%SiteLink{} = link, caps) do
+    if PhoenixKitConsole.Sites.unlink_token_seen?(link),
+      do: Map.put(caps, "unlink_token", link.capabilities["unlink_token"]),
+      else: caps
+  end
+
   defp capabilities(%{} = map) when map_size(map) <= 50 do
     for {k, v} <- map,
         is_binary(k) and byte_size(k) <= 64,
@@ -568,9 +577,13 @@ defmodule PhoenixKitConsole.CheckIns do
   end
 
   @doc """
-  An unlink notice from the site (signed by the link's key): the link is revoked and the
-  site kept as a tombstone, unless the link is forked or quarantined
-  (`Sites.unlink_by_site/1`). Returns `{http_status, reply_map}`.
+  An unlink notice from the site (signed by the link's key). A core that advertises the
+  `unlink_token` capability sends its chain tokens in it (`"presented"`, `"next"`, as in a
+  check-in); the notice is accepted only when they continue the chain, and a notice
+  without tokens is accepted only from a link whose site never advertised the capability
+  (`Sites.unlink_by_site/2`). An accepted notice revokes the link and keeps the site as a
+  tombstone, with what it shared kept until an owner deletes it. Returns
+  `{http_status, reply_map}`.
   """
   @spec unlink(Plug.Conn.t(), binary()) :: {pos_integer(), map()}
   def unlink(conn, raw) do
@@ -578,15 +591,30 @@ defmodule PhoenixKitConsole.CheckIns do
          {:ok, link} <- find_link(env.link),
          {:ok, key} <- link_key(link),
          {:ok, env} <- verify_type(conn, raw, key, "unlink"),
+         {:ok, body} <- decode_body(raw),
+         {:ok, proof} <- unlink_proof(body),
          :ok <- claim(link, env.nonce) do
       # A revoked link's key (an old installation, a key since replaced) unlinks nothing, and
       # neither does a forked or quarantined one, whose notice may come from a copy of the
       # site's database: it is answered like that link's check-ins, so the copy stops.
-      link |> PhoenixKitConsole.Sites.unlink_by_site() |> unlink_answer(link)
+      link |> PhoenixKitConsole.Sites.unlink_by_site(proof) |> unlink_answer(link)
     else
       {:error, reason} -> error(reason)
     end
   end
+
+  # Tokens sent: both checked like a check-in's (`next` may be nil: nothing in flight).
+  defp unlink_proof(%{"presented" => presented} = body)
+       when is_binary(presented) and byte_size(presented) <= 128 do
+    case body["next"] do
+      nil -> {:ok, {:token, presented, nil}}
+      next when is_binary(next) and byte_size(next) in 16..128 -> {:ok, {:token, presented, next}}
+      _ -> {:error, :invalid_body}
+    end
+  end
+
+  defp unlink_proof(%{"presented" => _}), do: {:error, :invalid_body}
+  defp unlink_proof(_body), do: {:ok, :tokenless}
 
   defp unlink_answer({:held, status}, link) do
     Logger.warning(
@@ -595,6 +623,11 @@ defmodule PhoenixKitConsole.CheckIns do
 
     answer(if(status == "forked", do: :forked, else: :quarantined), link)
   end
+
+  # The site that sent it has forgotten the link already; the answer only says why
+  # nothing happened here.
+  defp unlink_answer({:refused, _site}, _link),
+    do: {409, %{"status" => "error", "reason" => "unlink_refused"}}
 
   defp unlink_answer(_result, _link), do: {200, %{"status" => "ok"}}
 
