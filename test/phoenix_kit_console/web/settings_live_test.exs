@@ -1,5 +1,5 @@
 defmodule PhoenixKitConsole.Web.SettingsLiveTest do
-  @moduledoc "Admin → Settings → Console: the opt-in switches for deleting what sites shared."
+  @moduledoc "Admin → Settings → Console: the opt-in switches for grouping, compacting and deleting."
   use PhoenixKitConsole.LiveCase, async: false
 
   alias PhoenixKit.Settings
@@ -15,25 +15,37 @@ defmodule PhoenixKitConsole.Web.SettingsLiveTest do
 
   setup do
     on_exit(fn ->
-      for key <- ["console_snapshot_prune_enabled", "console_history_thinning_enabled"],
+      for key <- [
+            "console_snapshot_prune_enabled",
+            "console_history_grouping_enabled",
+            "console_history_compaction_enabled",
+            "console_history_delete_enabled"
+          ],
           do: Settings.update_boolean_setting_with_module(key, false, "console")
     end)
 
     :ok
   end
 
-  test "both are off by default, and the page says so", %{conn: conn} do
-    refute Retention.snapshots_enabled?()
-    refute Retention.history_enabled?()
+  test "every switch is off by default, and the page says so", %{conn: conn} do
+    for name <- Retention.switches(), do: refute(Retention.enabled?(name))
     assert Retention.snapshot_retention_days() == nil
+    assert Retention.history_days(:raw) == nil
+    assert Retention.history_days(:hourly) == nil
     assert Retention.history_days(:daily) == nil
+    # Full precision: a point at the check-in's second.
+    assert Retention.bucket_seconds() == 1
 
     {:ok, view, html} =
       live(sign_in(conn, user_fixture(), ["console", "settings"]), "/admin/settings/console")
 
+    assert html =~ "By default every change is kept at full precision"
     assert html =~ "Off by default: nothing is deleted unless ticked."
-    refute has_element?(view, "#retention-snapshots[checked]")
-    refute has_element?(view, "#retention-history[checked]")
+
+    for name <- ~w(snapshots grouping compaction history_delete) do
+      assert has_element?(view, "#retention-#{name}")
+      refute has_element?(view, "#retention-#{name}[checked]")
+    end
   end
 
   test "an admin switches one on, with its age", %{conn: conn} do
@@ -51,15 +63,25 @@ defmodule PhoenixKitConsole.Web.SettingsLiveTest do
     |> render_submit()
 
     assert Retention.snapshot_retention_days() == 45
-    refute Retention.history_enabled?()
+    # Only the one ticked.
+    refute Retention.enabled?(:grouping)
+    refute Retention.enabled?(:compaction)
+    refute Retention.enabled?(:history_delete)
     assert has_element?(view, "#retention-snapshots[checked]")
+
+    view
+    |> form("#console-retention-form", %{"snapshots" => "true", "grouping" => "true"})
+    |> render_submit()
+
+    assert Retention.bucket_seconds() == 300
+    refute Retention.enabled?(:compaction)
 
     # A bad age saves nothing.
     view
-    |> form("#console-retention-form", %{"history" => "true", "daily_days" => "0"})
+    |> form("#console-retention-form", %{"history_delete" => "true", "daily_days" => "0"})
     |> render_submit()
 
-    refute Retention.history_enabled?()
+    refute Retention.enabled?(:history_delete)
   end
 
   test "a console customer without the Settings permission is sent back", %{conn: conn} do

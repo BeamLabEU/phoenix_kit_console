@@ -76,7 +76,7 @@ msgstr "%{person} присоединился(-ась) к команде %{sites}
 msgid "A %{kind} item this console can't show yet."
 msgstr "Элемент типа %{kind}, который эта консоль пока не умеет показывать."
 
-#: lib/phoenix_kit_console/web/site_live.ex:564
+#: lib/phoenix_kit_console/web/site_live.ex:567
 #, elixir-autogen, elixir-format
 msgid "A plain view of what the site sends. Install the %{module} module on this console for its full report, with periods to choose and proper charts. It doesn't need to be switched on here."
 msgstr "Простой вид того, что присылает сайт. Чтобы увидеть полный отчёт с выбором периода и настоящими графиками, установите в этой консоли модуль %{module}. Включать его здесь не нужно."
@@ -91,17 +91,17 @@ msgstr "Отдельная группа сайтов со своей коман�
 msgid "A site is linked from its own admin: it keeps its own key and decides what it shares. It takes a minute."
 msgstr "Сайт привязывается из его собственной админки: он сам хранит свой ключ и решает, чем делиться. Это занимает минуту."
 
-#: lib/phoenix_kit_console/web/site_live.ex:1054
+#: lib/phoenix_kit_console/web/site_live.ex:1060
 #, elixir-autogen, elixir-format
 msgid "Accept it if you know why the site came back with an older state."
 msgstr "Примите её, если знаете, почему сайт вернулся в более старом состоянии."
 
-#: lib/phoenix_kit_console/web/site_live.ex:1058
+#: lib/phoenix_kit_console/web/site_live.ex:1064
 #, elixir-autogen, elixir-format
 msgid "Accept this installation"
 msgstr "Принять эту установку"
 
-#: lib/phoenix_kit_console/web/site_live.ex:471
+#: lib/phoenix_kit_console/web/site_live.ex:473
 #, elixir-autogen, elixir-format
 msgid "Accepted. The installation counts again from its next check-in."
 msgstr "Принято. Установка снова учитывается со следующего выхода на связь."
@@ -142,7 +142,7 @@ msgid "Adding…"
 msgstr "Добавление…"
 
 #: lib/phoenix_kit_console/web/link_live.ex:263
-#: lib/phoenix_kit_console/web/site_live.ex:1020
+#: lib/phoenix_kit_console/web/site_live.ex:1024
 #, elixir-autogen, elixir-format
 msgid "Address"
 msgstr "Адрес"
@@ -152,12 +152,12 @@ msgstr "Адрес"
 msgid "Approve"
 msgstr "Подтвердить"
 
-#: lib/phoenix_kit_console/web/site_live.ex:924
+#: lib/phoenix_kit_console/web/site_live.ex:927
 #, elixir-autogen, elixir-format
 msgid "Asking the site for its report…"
 msgstr "Запрашиваем отчёт у сайта…"
 
-#: lib/phoenix_kit_console/web/site_live.ex:914
+#: lib/phoenix_kit_console/web/site_live.ex:917
 #, elixir-autogen, elixir-format
 msgid "Asking the site…"
 msgstr "Запрашиваем сайт…"
@@ -231,7 +231,7 @@ msgstr "Не удалось собрать"
 msgid "Deny"
 msgstr "Отклонить"
 
-#: lib/phoenix_kit_console/web/site_live.ex:1016
+#: lib/phoenix_kit_console/web/site_live.ex:1020
 #, elixir-autogen, elixir-format
 msgid "Details"
 msgstr "Детали"
@@ -298,12 +298,12 @@ msgstr "Привязать сайт"
 msgid "Link your PhoenixKit sites to see them in one place: whether they are up, their versions, and what each one chooses to share."
 msgstr "Привяжите свои сайты на PhoenixKit, чтобы видеть их в одном месте: работают ли они, их версии и то, чем каждый из них решил делиться."
 
-#: lib/phoenix_kit_console/web/site_live.ex:1026
+#: lib/phoenix_kit_console/web/site_live.ex:1030
 #, elixir-autogen, elixir-format
 msgid "Linked"
 msgstr "Привязан"
 
-#: lib/phoenix_kit_console/web/site_live.ex:847
+#: lib/phoenix_kit_console/web/site_live.ex:850
 #, elixir-autogen, elixir-format
 msgid "Live"
 msgstr "В реальном времени"
@@ -318,7 +318,7 @@ msgstr "Миграции"
 msgid "Modules: %{on} on, %{off} off"
 msgstr "Модули: включено %{on}, выключено %{off}"
 
-#: lib/phoenix_kit_console/web/site_live.ex:1018
+#: lib/phoenix_kit_console/web/site_live.ex:1022
 #, elixir-autogen, elixir-format
 msgid "Name"
 msgstr "Название"
@@ -344,12 +344,12 @@ msgstr "Новая организация…"
 msgid "No account here has that email address."
 msgstr "Здесь нет учётной записи с таким адресом электронной почты."
 
-#: lib/phoenix_kit_console/web/site_live.ex:834
+#: lib/phoenix_kit_console/web/site_live.ex:837
 #, elixir-autogen, elixir-format
 msgid "No check-in has arrived for a while (they come about every %{n} seconds)."
 msgstr "Сайт давно не выходил на связь (обычно это происходит примерно раз в %{n} с)."
 
-#: lib/phoenix_kit_console/web/site_live.ex:887
+#: lib/phoenix_kit_console/web/site_live.ex:890
 #: lib/phoenix_kit_console/web/sites_live.ex:246
 #, elixir-autogen, elixir-format
 msgid "No check-in yet"
@@ -366,7 +366,7 @@ msgid "No sites yet"
 msgstr "Сайтов пока нет"
 
 #: lib/phoenix_kit_console/web/components.ex:33
-#: lib/phoenix_kit_console/web/site_live.ex:850
+#: lib/phoenix_kit_console/web/site_live.ex:853
 #, elixir-autogen, elixir-format
 msgid "Not checking in"
 msgstr "Не выходит на связь"
@@ -381,7 +381,7 @@ msgstr "Ничего"
 msgid "Nothing in this period"
 msgstr "За этот период ничего нет"
 
-#: lib/phoenix_kit_console/web/site_live.ex:627
+#: lib/phoenix_kit_console/web/site_live.ex:630
 #, elixir-autogen, elixir-format
 msgid "Nothing shared yet"
 msgstr "Пока ничем не делится"
@@ -403,17 +403,17 @@ msgid "OK"
 msgstr "ОК"
 
 #: lib/phoenix_kit_console/web/components.ex:32
-#: lib/phoenix_kit_console/web/site_live.ex:849
+#: lib/phoenix_kit_console/web/site_live.ex:852
 #, elixir-autogen, elixir-format
 msgid "Online"
 msgstr "В сети"
 
-#: lib/phoenix_kit_console/web/site_live.ex:848
+#: lib/phoenix_kit_console/web/site_live.ex:851
 #, elixir-autogen, elixir-format
 msgid "Online, connecting live…"
 msgstr "В сети, подключаемся в реальном времени…"
 
-#: lib/phoenix_kit_console/web/site_live.ex:472
+#: lib/phoenix_kit_console/web/site_live.ex:474
 #, elixir-autogen, elixir-format
 msgid "Only an owner can accept an installation."
 msgstr "Принять установку может только владелец."
@@ -423,7 +423,7 @@ msgstr "Принять установку может только владеле
 msgid "Only an owner can change the team."
 msgstr "Изменять команду может только владелец."
 
-#: lib/phoenix_kit_console/web/site_live.ex:452
+#: lib/phoenix_kit_console/web/site_live.ex:454
 #, elixir-autogen, elixir-format
 msgid "Only an owner can revoke a site."
 msgstr "Отозвать привязку сайта может только владелец."
@@ -501,23 +501,23 @@ msgstr "Удалить из команды?"
 msgid "Removed from the team."
 msgstr "Удалён из команды."
 
-#: lib/phoenix_kit_console/web/site_live.ex:911
+#: lib/phoenix_kit_console/web/site_live.ex:914
 #, elixir-autogen, elixir-format
 msgid "Report from"
 msgstr "Отчёт получен"
 
-#: lib/phoenix_kit_console/web/site_live.ex:1049
+#: lib/phoenix_kit_console/web/site_live.ex:1055
 #, elixir-autogen, elixir-format
 msgid "Restored installation"
 msgstr "Восстановленная установка"
 
-#: lib/phoenix_kit_console/web/site_live.ex:1084
-#: lib/phoenix_kit_console/web/site_live.ex:1088
+#: lib/phoenix_kit_console/web/site_live.ex:1090
+#: lib/phoenix_kit_console/web/site_live.ex:1094
 #, elixir-autogen, elixir-format
 msgid "Revoke link"
 msgstr "Отозвать привязку"
 
-#: lib/phoenix_kit_console/web/site_live.ex:1065
+#: lib/phoenix_kit_console/web/site_live.ex:1071
 #, elixir-autogen, elixir-format
 msgid "Revoke the link"
 msgstr "Отозвать привязку"
@@ -538,7 +538,7 @@ msgid "Sees everything, changes nothing."
 msgstr "Видит всё, ничего не меняет."
 
 #: lib/phoenix_kit_console.ex:285
-#: lib/phoenix_kit_console/web/site_live.ex:181
+#: lib/phoenix_kit_console/web/site_live.ex:183
 #: lib/phoenix_kit_console/web/sites_live.ex:286
 #: lib/phoenix_kit_console/web/sites_live.ex:292
 #, elixir-autogen, elixir-format
@@ -566,7 +566,7 @@ msgid "Sign-up open"
 msgstr "Регистрация открыта"
 
 #: lib/phoenix_kit_console/web/link_live.ex:265
-#: lib/phoenix_kit_console/web/site_live.ex:1028
+#: lib/phoenix_kit_console/web/site_live.ex:1032
 #, elixir-autogen, elixir-format
 msgid "Site key"
 msgstr "Ключ сайта"
@@ -576,7 +576,7 @@ msgstr "Ключ сайта"
 msgid "Someone"
 msgstr "Кто-то"
 
-#: lib/phoenix_kit_console/web/site_live.ex:1022
+#: lib/phoenix_kit_console/web/site_live.ex:1026
 #: lib/phoenix_kit_console/web/sites_live.ex:265
 #, elixir-autogen, elixir-format
 msgid "Status"
@@ -620,7 +620,7 @@ msgstr "Это не адрес электронной почты."
 msgid "That site isn't in your console."
 msgstr "Этого сайта нет в вашей консоли."
 
-#: lib/phoenix_kit_console/web/site_live.ex:619
+#: lib/phoenix_kit_console/web/site_live.ex:622
 #, elixir-autogen, elixir-format
 msgid "The console can't start live view for this site itself: its address isn't https, or wake-up calls get no answer (a firewall, a private network, a password in front of it, or the site is paused). It still goes live at its next check-in, within a few minutes. To make it instant, the site's admin can turn on \"Always stay connected\" in its Settings → Console."
 msgstr "Консоль не может сама запустить просмотр этого сайта в реальном времени: его адрес не https либо сигналы пробуждения остаются без ответа (межсетевой экран, частная сеть, пароль перед сайтом или сайт приостановлен). Просмотр всё равно начнётся при следующем выходе сайта на связь, в течение нескольких минут. Чтобы это происходило сразу, администратор сайта может включить «Всегда оставаться на связи» на странице сайта Настройки → Консоль."
@@ -640,12 +640,12 @@ msgstr "Люди, которые видят этот сайт, и то, что �
 msgid "The people who see your %{count} sites. The same team sees all of them."
 msgstr "Люди, которые видят ваши сайты (%{count}). Все сайты видит одна и та же команда."
 
-#: lib/phoenix_kit_console/web/site_live.ex:820
+#: lib/phoenix_kit_console/web/site_live.ex:823
 #, elixir-autogen, elixir-format
 msgid "The site checks in about every %{n} seconds. Live updates start once it opens a direct connection: within seconds if the console can reach it, otherwise at its next check-in."
 msgstr "Сайт выходит на связь примерно раз в %{n} с. Обновления в реальном времени начнутся, когда он откроет прямое соединение: через несколько секунд, если консоль может до него достучаться, иначе при следующем выходе на связь."
 
-#: lib/phoenix_kit_console/web/site_live.ex:827
+#: lib/phoenix_kit_console/web/site_live.ex:830
 #, elixir-autogen, elixir-format
 msgid "The site checks in with the console about every %{n} seconds; the figures here update then."
 msgstr "Сайт выходит на связь с консолью примерно раз в %{n} с; тогда и обновляются показатели на этой странице."
@@ -655,32 +655,32 @@ msgstr "Сайт выходит на связь с консолью пример
 msgid "The site couldn't collect this:"
 msgstr "Сайту не удалось это собрать:"
 
-#: lib/phoenix_kit_console/web/site_live.ex:947
+#: lib/phoenix_kit_console/web/site_live.ex:950
 #, elixir-autogen, elixir-format
 msgid "The site couldn't make the report."
 msgstr "Сайту не удалось составить отчёт."
 
-#: lib/phoenix_kit_console/web/site_live.ex:936
+#: lib/phoenix_kit_console/web/site_live.ex:939
 #, elixir-autogen, elixir-format
 msgid "The site didn't answer in time."
 msgstr "Сайт не ответил вовремя."
 
-#: lib/phoenix_kit_console/web/site_live.ex:944
+#: lib/phoenix_kit_console/web/site_live.ex:947
 #, elixir-autogen, elixir-format
 msgid "The site doesn't share this report now."
 msgstr "Сейчас сайт не делится этим отчётом."
 
-#: lib/phoenix_kit_console/web/site_live.ex:945
+#: lib/phoenix_kit_console/web/site_live.ex:948
 #, elixir-autogen, elixir-format
 msgid "The site is busy with other questions."
 msgstr "Сайт занят другими запросами."
 
-#: lib/phoenix_kit_console/web/site_live.ex:629
+#: lib/phoenix_kit_console/web/site_live.ex:632
 #, elixir-autogen, elixir-format
 msgid "The site only sends a heartbeat until its admin switches items on, in the site's Settings → Console."
 msgstr "Сайт присылает только сигнал активности, пока его администратор не включит нужные данные на странице сайта Настройки → Консоль."
 
-#: lib/phoenix_kit_console/web/site_live.ex:942
+#: lib/phoenix_kit_console/web/site_live.ex:945
 #, elixir-autogen, elixir-format
 msgid "The site sent a report this console can't read (a different version)."
 msgstr "Сайт прислал отчёт, который эта консоль не может прочитать (другая версия)."
@@ -695,7 +695,7 @@ msgstr "Сайт прислал недействительный ключ."
 msgid "The site shows the same key fingerprint on its Console settings page. Approve only a site you run."
 msgstr "Сайт показывает тот же отпечаток ключа на своей странице настроек консоли. Подтверждайте только сайт, которым управляете сами."
 
-#: lib/phoenix_kit_console/web/site_live.ex:1071
+#: lib/phoenix_kit_console/web/site_live.ex:1077
 #, elixir-autogen, elixir-format
 msgid "The site stops reporting to this console and the console forgets what it shared. Its admin can link it again later."
 msgstr "Сайт перестанет присылать данные в эту консоль, а консоль забудет всё, чем он делился. Позже администратор сайта сможет привязать его снова."
@@ -705,22 +705,22 @@ msgstr "Сайт перестанет присылать данные в эту 
 msgid "The site's address is not https. Only https sites can be linked."
 msgstr "Адрес сайта не https. Привязать можно только сайты с https."
 
-#: lib/phoenix_kit_console/web/site_live.ex:946
+#: lib/phoenix_kit_console/web/site_live.ex:949
 #, elixir-autogen, elixir-format
 msgid "The site's answer was too large."
 msgstr "Ответ сайта оказался слишком большим."
 
-#: lib/phoenix_kit_console/web/site_live.ex:448
+#: lib/phoenix_kit_console/web/site_live.ex:450
 #, elixir-autogen, elixir-format
 msgid "The site's link is revoked. It stops reporting."
 msgstr "Привязка сайта отозвана. Он перестаёт присылать данные."
 
-#: lib/phoenix_kit_console/web/site_live.ex:939
+#: lib/phoenix_kit_console/web/site_live.ex:942
 #, elixir-autogen, elixir-format
 msgid "The site's link isn't active."
 msgstr "Привязка сайта не активна."
 
-#: lib/phoenix_kit_console/web/site_live.ex:1041
+#: lib/phoenix_kit_console/web/site_live.ex:1047
 #, elixir-autogen, elixir-format
 msgid "The site's name and what it shares are set on the site itself, in its Settings → Console."
 msgstr "Название сайта и то, чем он делится, задаются на самом сайте, на странице Настройки → Консоль."
@@ -740,7 +740,7 @@ msgstr "В команде должен быть хотя бы один влад�
 msgid "The team needs at least one owner. Make someone else an owner first."
 msgstr "В команде должен быть хотя бы один владелец. Сначала сделайте владельцем кого-то ещё."
 
-#: lib/phoenix_kit_console/web/site_live.ex:473
+#: lib/phoenix_kit_console/web/site_live.ex:475
 #, elixir-autogen, elixir-format
 msgid "There is nothing to accept for this site now."
 msgstr "Сейчас для этого сайта нечего принимать."
@@ -755,7 +755,7 @@ msgstr "Этот запрос на привязку неполон или нед
 msgid "This site asks to report to this console. It will send a heartbeat (that it is up, its address and its PhoenixKit version) and only what its admin switches on there."
 msgstr "Этот сайт просит разрешения присылать данные в эту консоль. Он будет присылать сигнал активности (что он работает, свой адрес и версию PhoenixKit) и только то, что его администратор включит на сайте."
 
-#: lib/phoenix_kit_console/web/site_live.ex:998
+#: lib/phoenix_kit_console/web/site_live.ex:1001
 #, elixir-autogen, elixir-format
 msgid "This site came back with an older state, as after a restore from backup (or a copy of a server that is gone). If you know why, accept the installation in Settings and it counts again."
 msgstr "Этот сайт вернулся в более старом состоянии, как после восстановления из резервной копии (или как копия сервера, которого больше нет). Если вы знаете причину, примите установку в настройках, и она снова будет учитываться."
@@ -765,7 +765,7 @@ msgstr "Этот сайт вернулся в более старом состо
 msgid "Total"
 msgstr "Итого"
 
-#: lib/phoenix_kit_console/web/site_live.ex:918
+#: lib/phoenix_kit_console/web/site_live.ex:921
 #, elixir-autogen, elixir-format
 msgid "Try again"
 msgstr "Повторить"
@@ -824,17 +824,17 @@ msgstr "Перейти на сайт"
 msgid "Waiting for first check-in"
 msgstr "Ожидается первый выход на связь"
 
-#: lib/phoenix_kit_console/web/site_live.ex:938
+#: lib/phoenix_kit_console/web/site_live.ex:941
 #, elixir-autogen, elixir-format
 msgid "Waiting for the site to connect."
 msgstr "Ждём подключения сайта."
 
-#: lib/phoenix_kit_console/web/site_live.ex:928
+#: lib/phoenix_kit_console/web/site_live.ex:931
 #, elixir-autogen, elixir-format
 msgid "Waiting for the site to connect. It does at its next check-in, within a few minutes, and the report appears then."
 msgstr "Ждём подключения сайта. Он подключится при следующем выходе на связь, в течение нескольких минут, и тогда появится отчёт."
 
-#: lib/phoenix_kit_console/web/site_live.ex:932
+#: lib/phoenix_kit_console/web/site_live.ex:935
 #, elixir-autogen, elixir-format
 msgid "Waiting for the site to connect…"
 msgstr "Ждём подключения сайта…"
@@ -845,7 +845,7 @@ msgstr "Ждём подключения сайта…"
 msgid "Warning"
 msgstr "Предупреждение"
 
-#: lib/phoenix_kit_console/web/site_live.ex:814
+#: lib/phoenix_kit_console/web/site_live.ex:817
 #, elixir-autogen, elixir-format
 msgid "While someone has this site open here, it keeps a direct connection to the console and sends changes within a few seconds. The connection closes a couple of minutes after the last viewer leaves."
 msgstr "Пока этот сайт открыт здесь хотя бы у одного человека, сайт держит прямое соединение с консолью и присылает изменения в течение нескольких секунд. Соединение закрывается через пару минут после ухода последнего зрителя."
@@ -871,7 +871,7 @@ msgstr "организация консоли"
 msgid "business"
 msgstr "бизнес"
 
-#: lib/phoenix_kit_console/web/site_live.ex:861
+#: lib/phoenix_kit_console/web/site_live.ex:864
 #, elixir-autogen, elixir-format
 msgid "changes arrive within a few seconds"
 msgstr "изменения приходят в течение нескольких секунд"
@@ -881,9 +881,9 @@ msgstr "изменения приходят в течение нескольки
 msgid "just now"
 msgstr "только что"
 
-#: lib/phoenix_kit_console/web/site_live.ex:874
-#: lib/phoenix_kit_console/web/site_live.ex:880
-#: lib/phoenix_kit_console/web/site_live.ex:890
+#: lib/phoenix_kit_console/web/site_live.ex:877
+#: lib/phoenix_kit_console/web/site_live.ex:883
+#: lib/phoenix_kit_console/web/site_live.ex:893
 #, elixir-autogen, elixir-format
 msgid "last check-in"
 msgstr "последний выход на связь"
@@ -898,17 +898,17 @@ msgstr "name@example.com"
 msgid "no"
 msgstr "нет"
 
-#: lib/phoenix_kit_console/web/site_live.ex:867
+#: lib/phoenix_kit_console/web/site_live.ex:870
 #, elixir-autogen, elixir-format
 msgid "showing the last check-in,"
 msgstr "показаны данные последнего выхода на связь,"
 
-#: lib/phoenix_kit_console/web/site_live.ex:881
+#: lib/phoenix_kit_console/web/site_live.ex:884
 #, elixir-autogen, elixir-format
 msgid "the site may be down, or unable to reach the console"
 msgstr "возможно, сайт не работает или не может связаться с консолью"
 
-#: lib/phoenix_kit_console/web/site_live.ex:873
+#: lib/phoenix_kit_console/web/site_live.ex:876
 #, elixir-autogen, elixir-format
 msgid "updates about every %{n} s"
 msgstr "обновляется примерно раз в %{n} с"
@@ -938,28 +938,28 @@ msgstr "Данные"
 msgid "The console needs a working encryption key to link a site."
 msgstr "Для подключения сайта консоли нужен действующий ключ шифрования."
 
-#: lib/phoenix_kit_console/web/site_live.ex:754
+#: lib/phoenix_kit_console/web/site_live.ex:757
 #, elixir-autogen, elixir-format
 msgid "24 h"
 msgstr "24 ч"
 
-#: lib/phoenix_kit_console/web/site_live.ex:756
+#: lib/phoenix_kit_console/web/site_live.ex:759
 #, elixir-autogen, elixir-format
 msgid "30 days"
 msgstr "30 дней"
 
-#: lib/phoenix_kit_console/web/site_live.ex:755
+#: lib/phoenix_kit_console/web/site_live.ex:758
 #, elixir-autogen, elixir-format
 msgid "7 days"
 msgstr "7 дней"
 
-#: lib/phoenix_kit_console/web/site_live.ex:729
+#: lib/phoenix_kit_console/web/site_live.ex:732
 #, elixir-autogen, elixir-format
 msgid "Close"
 msgstr "Закрыть"
 
 #: lib/phoenix_kit_console/web/item_cards.ex:291
-#: lib/phoenix_kit_console/web/settings_live.ex:103
+#: lib/phoenix_kit_console/web/settings_live.ex:105
 #, elixir-autogen, elixir-format
 msgid "History"
 msgstr "История"
@@ -969,17 +969,17 @@ msgstr "История"
 msgid "Last 24 hours"
 msgstr "Последние 24 часа"
 
-#: lib/phoenix_kit_console/web/site_live.ex:734
+#: lib/phoenix_kit_console/web/site_live.ex:737
 #, elixir-autogen, elixir-format
 msgid "No history for this period yet: the console keeps a number from the site's check-ins once it changes."
 msgstr "За этот период истории пока нет: консоль сохраняет число из отчётов сайта, когда оно меняется."
 
-#: lib/phoenix_kit_console/web/site_live.ex:692
+#: lib/phoenix_kit_console/web/site_live.ex:695
 #, elixir-autogen, elixir-format
 msgid "The console refused the site's list of shared items (too many, or not well formed), so nothing it shares is updated. Its admin can switch some items off in the site's Settings → Console."
 msgstr "Консоль отклонила список элементов, которыми делится сайт (слишком много или он некорректен), поэтому ничего из них не обновляется. Администратор сайта может отключить часть элементов в разделе «Настройки → Консоль» на сайте."
 
-#: lib/phoenix_kit_console/web/site_live.ex:757
+#: lib/phoenix_kit_console/web/site_live.ex:760
 #, elixir-autogen, elixir-format
 msgid "Year"
 msgstr "Год"
@@ -1019,7 +1019,7 @@ msgstr "Создание…"
 msgid "Everything: the team, and linking and revoking sites."
 msgstr "Всё: команда, привязка сайтов и отзыв привязки."
 
-#: lib/phoenix_kit_console/web/site_live.ex:1082
+#: lib/phoenix_kit_console/web/site_live.ex:1088
 #, elixir-autogen, elixir-format
 msgid "It stops reporting until its admin links it again."
 msgstr "Сайт перестанет отчитываться, пока его администратор не привяжет его снова."
@@ -1037,7 +1037,7 @@ msgstr "Новая организация"
 msgid "No sites in this organisation yet. Choose it when you approve a site."
 msgstr "В этой организации пока нет сайтов. Выберите её при одобрении сайта."
 
-#: lib/phoenix_kit_console/web/site_live.ex:1083
+#: lib/phoenix_kit_console/web/site_live.ex:1089
 #, elixir-autogen, elixir-format
 msgid "Revoke this site's link?"
 msgstr "Отозвать привязку этого сайта?"
@@ -1082,7 +1082,7 @@ msgstr "Чтобы привязать сайт, начните на самом �
 msgid "Unlinked %{date}"
 msgstr "Отвязан %{date}"
 
-#: lib/phoenix_kit_console/web/site_live.ex:966
+#: lib/phoenix_kit_console/web/site_live.ex:969
 #, elixir-autogen, elixir-format
 msgid "Unlinked since %{date}: its link was revoked here, or the site removed it. It no longer reports, and what it shared is gone. Its admin can link it again from the site's Settings → Console."
 msgstr "Отвязан с %{date}: привязку отозвали здесь, или сайт удалил её сам. Сайт больше не отчитывается, а то, чем он делился, удалено. Его администратор может снова привязать его в разделе сайта Настройки → Консоль."
@@ -1123,7 +1123,7 @@ msgstr "%{org} удалена."
 msgid "A site was approved into this organisation in the last hour. It can be deleted an hour after the last approval."
 msgstr "В эту организацию за последний час был одобрен сайт. Её можно удалить через час после последнего одобрения."
 
-#: lib/phoenix_kit_console/web/site_live.ex:980
+#: lib/phoenix_kit_console/web/site_live.ex:983
 #: lib/phoenix_kit_console/web/team_live.ex:683
 #, elixir-autogen, elixir-format
 msgid "Delete"
@@ -1174,7 +1174,7 @@ msgstr "Вы больше не будете видеть сайты %{org}."
 msgid "Your personal organisation can't be left or deleted."
 msgstr "Из личной организации нельзя выйти, и её нельзя удалить."
 
-#: lib/phoenix_kit_console/web/site_live.ex:686
+#: lib/phoenix_kit_console/web/site_live.ex:689
 #, elixir-autogen, elixir-format
 msgid "The console is waiting for the site's list of shared items, which the site sends with its next check-in. Until then nothing it shares is updated."
 msgstr "Консоль ждёт список элементов, которыми делится сайт: сайт пришлёт его при следующем обращении. До тех пор ничего из них не обновляется."
@@ -1184,17 +1184,17 @@ msgstr "Консоль ждёт список элементов, которым�
 msgid "%{org} (you are %{role})"
 msgstr "%{org} (ваш уровень: %{role})"
 
-#: lib/phoenix_kit_console/web/site_live.ex:1030
+#: lib/phoenix_kit_console/web/site_live.ex:1034
 #, elixir-autogen, elixir-format
 msgid "Console key"
 msgstr "Ключ консоли"
 
-#: lib/phoenix_kit_console/web/site_live.ex:639
+#: lib/phoenix_kit_console/web/site_live.ex:642
 #, elixir-autogen, elixir-format
 msgid "The site shares nothing from PhoenixKit itself. What it shares is under its module tabs."
 msgstr "Сайт не делится ничем из самого PhoenixKit. То, чем он делится, находится на вкладках его модулей."
 
-#: lib/phoenix_kit_console/web/site_live.ex:1036
+#: lib/phoenix_kit_console/web/site_live.ex:1042
 #, elixir-autogen, elixir-format
 msgid "The site shows both key fingerprints on its Console settings page; they match these."
 msgstr "Сайт показывает отпечатки обоих ключей на своей странице настроек консоли; они совпадают с этими."
@@ -1230,7 +1230,7 @@ msgstr "Переименовать"
 msgid "Saving…"
 msgstr "Сохранение…"
 
-#: lib/phoenix_kit_console/web/site_live.ex:698
+#: lib/phoenix_kit_console/web/site_live.ex:701
 #, elixir-autogen, elixir-format
 msgid "The console couldn't store what the site's last check-in shared. The site sends it again with its next update, which for hourly or daily items can take up to an hour or a day."
 msgstr "Консоль не смогла сохранить то, чем сайт поделился в последнем отчёте. Сайт отправит это снова со следующим обновлением; для ежечасных и ежедневных элементов это может занять до часа или суток."
@@ -1245,7 +1245,7 @@ msgstr "Организация теперь называется %{org}."
 msgid "The organisation needs a name."
 msgstr "У организации должно быть название."
 
-#: lib/phoenix_kit_console/web/site_live.ex:675
+#: lib/phoenix_kit_console/web/site_live.ex:678
 #, elixir-autogen, elixir-format
 msgid "The site's last check-in sent more than this console stores at once: %{count} item was left for later. The site sends it again with its next update, which for an hourly or daily item can take up to an hour or a day."
 msgid_plural "The site's last check-in sent more than this console stores at once: %{count} items were left for later. The site sends them again with their next update, which for hourly or daily items can take up to an hour or a day."
@@ -1258,7 +1258,7 @@ msgstr[2] "Последний отчёт сайта содержал больш�
 msgid "This organisation already has %{count} open invitations. Cancel some before inviting more."
 msgstr "У этой организации уже %{count} открытых приглашений. Отмените часть, прежде чем приглашать ещё."
 
-#: lib/phoenix_kit_console/web/site_live.ex:990
+#: lib/phoenix_kit_console/web/site_live.ex:993
 #, elixir-autogen, elixir-format
 msgid "Two installations of this site checked in with the same link: its database was probably copied to another server (staging made from production). Nothing from it counts until you decide. First find the other installation and stop it, or switch its console link off, so it can't link again. Then revoke the link in Settings and link the copy you keep again. Revoking removes what this console kept for the site: its snapshots and history."
 msgstr "Две установки этого сайта отчитались с одной и той же ссылкой: вероятно, его база данных скопирована на другой сервер (тестовая среда из рабочей). Ничего от него не учитывается, пока вы не решите. Сначала найдите другую установку и остановите её или отключите её связь с консолью, чтобы она не могла привязаться снова. Затем отзовите связь в настройках и снова привяжите копию, которую оставляете. Отзыв удаляет то, что консоль хранила для сайта: снимки и историю."
@@ -1298,22 +1298,18 @@ msgstr "Чтобы привязать этот сайт к организаци�
 msgid "An unlink notice for %{site} came from another copy of its database; the site stays linked."
 msgstr "Уведомление об отвязке %{site} пришло от другой копии его базы данных; сайт остаётся привязанным."
 
-#: lib/phoenix_kit_console/web/settings_live.ex:138
-#, elixir-autogen, elixir-format
-msgid "Charts read finer points at their own resolution, so they work with everything kept. Deleting a site's data by hand stays on the site's page."
-msgstr "Графики читают более подробные точки в своём разрешении, поэтому работают и тогда, когда хранится всё. Удалить данные сайта вручную можно на странице сайта."
-
-#: lib/phoenix_kit_console/web/settings_live.ex:28
+#: lib/phoenix_kit_console/web/settings_live.ex:29
 #, elixir-autogen, elixir-format
 msgid "Console settings"
 msgstr "Настройки консоли"
 
-#: lib/phoenix_kit_console/web/settings_live.ex:129
+#: lib/phoenix_kit_console/web/settings_live.ex:139
 #, elixir-autogen, elixir-format
 msgid "Daily after (days)"
 msgstr "Дневные через (дней)"
 
-#: lib/phoenix_kit_console/web/settings_live.ex:98
+#: lib/phoenix_kit_console/web/settings_live.ex:151
+#: lib/phoenix_kit_console/web/settings_live.ex:164
 #, elixir-autogen, elixir-format
 msgid "Days"
 msgstr "Дней"
@@ -1323,32 +1319,27 @@ msgstr "Дней"
 msgid "Decline"
 msgstr "Отклонить"
 
-#: lib/phoenix_kit_console/web/settings_live.ex:94
+#: lib/phoenix_kit_console/web/settings_live.ex:160
 #, elixir-autogen, elixir-format
 msgid "Delete an item a site stopped sending once it is this old"
 msgstr "Удалять элемент, который сайт перестал отправлять, когда он стал таким старым"
 
-#: lib/phoenix_kit_console/web/site_live.ex:984
+#: lib/phoenix_kit_console/web/site_live.ex:987
 #, elixir-autogen, elixir-format
 msgid "Delete what this site shared"
 msgstr "Удалить то, чем делился этот сайт"
 
-#: lib/phoenix_kit_console/web/site_live.ex:979
+#: lib/phoenix_kit_console/web/site_live.ex:982
 #, elixir-autogen, elixir-format
 msgid "Delete what this site shared?"
 msgstr "Удалить то, чем делился этот сайт?"
-
-#: lib/phoenix_kit_console/web/settings_live.ex:133
-#, elixir-autogen, elixir-format
-msgid "Deleted after (days)"
-msgstr "Удаляются через (дней)"
 
 #: lib/phoenix_kit_console/web/settings_live.ex:64
 #, elixir-autogen, elixir-format
 msgid "Each age is a whole number of days from 1 to 36500."
 msgstr "Каждый срок — целое число дней от 1 до 36500."
 
-#: lib/phoenix_kit_console/web/settings_live.ex:125
+#: lib/phoenix_kit_console/web/settings_live.ex:135
 #, elixir-autogen, elixir-format
 msgid "Hourly after (days)"
 msgstr "Почасовые через (дней)"
@@ -1368,28 +1359,28 @@ msgstr "Приглашение отклонено."
 msgid "Invited %{email}. They join when they accept it in the console, with that email address confirmed."
 msgstr "%{email} приглашён(а). Он(а) присоединится, когда примет приглашение в консоли с подтверждённым адресом электронной почты."
 
-#: lib/phoenix_kit_console/web/site_live.ex:978
+#: lib/phoenix_kit_console/web/site_live.ex:981
 #, elixir-autogen, elixir-format
 msgid "Its snapshots and history are deleted for good."
 msgstr "Его снимки и история будут удалены навсегда."
 
-#: lib/phoenix_kit_console/web/settings_live.ex:81
-#: lib/phoenix_kit_console/web/settings_live.ex:105
+#: lib/phoenix_kit_console/web/settings_live.ex:148
+#: lib/phoenix_kit_console/web/settings_live.ex:161
 #, elixir-autogen, elixir-format
 msgid "Off by default: nothing is deleted unless ticked."
 msgstr "По умолчанию выключено: ничего не удаляется, пока не отмечено."
 
-#: lib/phoenix_kit_console/web/settings_live.ex:79
+#: lib/phoenix_kit_console/web/settings_live.ex:156
 #, elixir-autogen, elixir-format
 msgid "Old snapshots"
 msgstr "Старые снимки"
 
-#: lib/phoenix_kit_console/web/settings_live.ex:35
+#: lib/phoenix_kit_console/web/settings_live.ex:36
 #, elixir-autogen, elixir-format
 msgid "Only an admin of this site can change the console's settings."
 msgstr "Изменять настройки консоли может только администратор этого сайта."
 
-#: lib/phoenix_kit_console/web/site_live.ex:460
+#: lib/phoenix_kit_console/web/site_live.ex:462
 #, elixir-autogen, elixir-format
 msgid "Only an owner can delete what a site shared."
 msgstr "Удалить то, чем делился сайт, может только владелец."
@@ -1404,12 +1395,12 @@ msgstr "Открыть сайт"
 msgid "Pending invitations"
 msgstr "Ожидающие приглашения"
 
-#: lib/phoenix_kit_console/web/site_live.ex:461
+#: lib/phoenix_kit_console/web/site_live.ex:463
 #, elixir-autogen, elixir-format
 msgid "Revoke the site's link first."
 msgstr "Сначала отзовите связь сайта."
 
-#: lib/phoenix_kit_console/web/settings_live.ex:145
+#: lib/phoenix_kit_console/web/settings_live.ex:173
 #, elixir-autogen, elixir-format
 msgid "Save"
 msgstr "Сохранить"
@@ -1424,17 +1415,12 @@ msgstr "Настройки сохранены."
 msgid "That invitation is no longer open."
 msgstr "Это приглашение больше не действует."
 
-#: lib/phoenix_kit_console/web/settings_live.ex:118
-#, elixir-autogen, elixir-format
-msgid "Thin old history (5-minute points to hourly, hourly to daily) and delete the oldest daily points"
-msgstr "Прореживать старую историю (5-минутные точки в почасовые, почасовые в дневные) и удалять самые старые дневные точки"
-
-#: lib/phoenix_kit_console/web/site_live.ex:960
+#: lib/phoenix_kit_console/web/site_live.ex:963
 #, elixir-autogen, elixir-format
 msgid "Unlinked since %{date}: its link was revoked here, or the site removed it. It no longer reports. What it shared is kept until an owner deletes it. Its admin can link it again from the site's Settings → Console."
 msgstr "Отвязан с %{date}: связь отозвана здесь или удалена самим сайтом. Он больше не отчитывается. То, чем он делился, сохраняется, пока владелец не удалит это. Его администратор может снова привязать его в разделе сайта Настройки → Консоль."
 
-#: lib/phoenix_kit_console/web/site_live.ex:459
+#: lib/phoenix_kit_console/web/site_live.ex:461
 #, elixir-autogen, elixir-format
 msgid "What this site shared is deleted."
 msgstr "То, чем делился этот сайт, удалено."
@@ -1453,3 +1439,43 @@ msgstr "Вас пригласили в %{org} с уровнем %{level}."
 #, elixir-autogen, elixir-format
 msgid "You joined the team."
 msgstr "Вы присоединились к команде."
+
+#: lib/phoenix_kit_console/web/settings_live.ex:107
+#, elixir-autogen, elixir-format
+msgid "By default every change is kept at full precision: a number is stored only when it changes (and once a day while it doesn't), so one that changes at every check-in grows by one row per check-in. Nothing is grouped, made coarser or deleted unless ticked here."
+msgstr "По умолчанию каждое изменение хранится с полной точностью: число сохраняется только при изменении (и раз в день, пока оно не меняется), поэтому число, меняющееся при каждой отметке, растёт на одну строку за отметку. Ничего не группируется, не огрубляется и не удаляется, пока здесь не отмечено."
+
+#: lib/phoenix_kit_console/web/settings_live.ex:147
+#, elixir-autogen, elixir-format
+msgid "Delete daily points older than this"
+msgstr "Удалять дневные точки старше этого"
+
+#: lib/phoenix_kit_console/web/settings_live.ex:168
+#, elixir-autogen, elixir-format
+msgid "Deleting a site's data by hand stays on the site's page."
+msgstr "Удалить данные сайта вручную можно на странице сайта."
+
+#: lib/phoenix_kit_console/web/settings_live.ex:115
+#, elixir-autogen, elixir-format
+msgid "Group changes into 5-minute points"
+msgstr "Группировать изменения в 5-минутные точки"
+
+#: lib/phoenix_kit_console/web/site_live.ex:1038
+#, elixir-autogen, elixir-format
+msgid "History points"
+msgstr "Точек истории"
+
+#: lib/phoenix_kit_console/web/settings_live.ex:126
+#, elixir-autogen, elixir-format
+msgid "Make old history coarser"
+msgstr "Огрублять старую историю"
+
+#: lib/phoenix_kit_console/web/settings_live.ex:117
+#, elixir-autogen, elixir-format
+msgid "Off by default. Changes within the same 5 minutes become one point (last value, minimum, maximum, average). Applies to new points."
+msgstr "По умолчанию выключено. Изменения за одни и те же 5 минут становятся одной точкой (последнее значение, минимум, максимум, среднее). Действует для новых точек."
+
+#: lib/phoenix_kit_console/web/settings_live.ex:128
+#, elixir-autogen, elixir-format
+msgid "Off by default. Points older than the first age become hourly ones, hourly ones older than the second become daily ones, keeping the last value, minimum, maximum and average. Charts show the same lines, with less detail for old periods."
+msgstr "По умолчанию выключено. Точки старше первого срока становятся почасовыми, почасовые старше второго — дневными, с сохранением последнего значения, минимума, максимума и среднего. Графики показывают те же линии, с меньшей детализацией для старых периодов."

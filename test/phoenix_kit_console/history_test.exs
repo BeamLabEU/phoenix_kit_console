@@ -14,30 +14,31 @@ defmodule PhoenixKitConsole.HistoryTest do
   defp points(site),
     do: Repo.all(from(h in HistoryPoint, where: h.site_uuid == ^site, order_by: h.bucket))
 
-  # Thinning and deleting are off unless switched on: these tests switch them on, with
-  # the ages (days) given.
-  defp retention(ages) do
+  # Every switch is off unless a test ticks it (`PhoenixKitConsole.Retention`).
+  defp switch_on(names) do
     alias PhoenixKit.Settings
 
-    {:ok, _} =
-      Settings.update_boolean_setting_with_module(
-        "console_history_thinning_enabled",
-        true,
-        "console"
-      )
+    for name <- List.wrap(names) do
+      key = "console_history_#{name}_enabled"
+      {:ok, _} = Settings.update_boolean_setting_with_module(key, true, "console")
+      on_exit(fn -> Settings.update_boolean_setting_with_module(key, false, "console") end)
+    end
+  end
 
-    on_exit(fn ->
-      Settings.update_boolean_setting_with_module(
-        "console_history_thinning_enabled",
-        false,
-        "console"
-      )
-    end)
-
+  defp ages(ages) do
     for {step, days} <- ages do
       {:ok, _} =
-        Settings.update_setting_with_module("console_history_#{step}_days", "#{days}", "console")
+        PhoenixKit.Settings.update_setting_with_module(
+          "console_history_#{step}_days",
+          "#{days}",
+          "console"
+        )
     end
+  end
+
+  defp retention(ages, opts \\ []) do
+    ages(ages)
+    switch_on(Keyword.get(opts, :on, [:compaction]))
   end
 
   @retention [raw: 7, hourly: 90, daily: 730]
@@ -64,7 +65,21 @@ defmodule PhoenixKitConsole.HistoryTest do
     assert length(points(site)) == 3
   end
 
-  test "values in one 5-minute bucket fold into it: last, min, max, sum, count" do
+  test "by default every change is its own point, at full precision" do
+    site = linked_site().site_id
+    for {v, s} <- [{3, 0}, {9, 60}, {1, 120}], do: History.record(site, [{"x", v}], at(s))
+
+    assert [
+             %{last: 3.0, min: 3.0, max: 3.0, sum: 3.0, count: 1, bucket: b0},
+             %{last: 9.0, count: 1, bucket: b1},
+             %{last: 1.0, count: 1, bucket: b2}
+           ] = points(site)
+
+    assert Enum.map([b0, b1, b2], &DateTime.diff(&1, @t0)) == [0, 60, 120]
+  end
+
+  test "with grouping on, values in one 5-minute bucket fold into it: last, min, max, sum, count" do
+    switch_on(:grouping)
     site = linked_site().site_id
     for {v, s} <- [{3, 0}, {9, 60}, {1, 120}], do: History.record(site, [{"x", v}], at(s))
     assert [%{last: 1.0, min: 1.0, max: 9.0, sum: 13.0, count: 3}] = points(site)
@@ -95,33 +110,82 @@ defmodule PhoenixKitConsole.HistoryTest do
     assert Enum.sort(History.keys(site)) == ["a", "b"]
   end
 
-  test "by default nothing is thinned or deleted, however old" do
+  test "by default (and after an upgrade) nothing stored is grouped, compacted or deleted" do
     site = linked_site().site_id
     now = DateTime.utc_now() |> DateTime.truncate(:second)
-    History.record(site, [{"x", 1}], DateTime.add(now, -1_000 * 86_400))
-    History.record(site, [{"x", 2}], DateTime.add(now, -100 * 86_400))
-    History.record(site, [{"x", 3}], DateTime.add(now, -10 * 86_400))
+
+    # Fine points of all ages, plus hourly and daily rows an older version already made.
+    for days <- [1_000, 100, 10, 1],
+        do: History.record(site, [{"x", days}], DateTime.add(now, -days * 86_400))
+
+    for {res, days} <- [{1, 200}, {2, 900}] do
+      Repo.insert!(%HistoryPoint{
+        site_uuid: site,
+        item_key: "x",
+        resolution: res,
+        bucket: DateTime.add(now, -days * 86_400),
+        last: 1.0,
+        min: 1.0,
+        max: 1.0,
+        sum: 1.0,
+        count: 1,
+        updated_at: now
+      })
+    end
+
     before = points(site)
+    assert length(before) == 6
 
     assert %{hourly: 0, daily: 0, deleted: 0} = History.compact(now)
     assert PhoenixKitConsole.PruneWorker.perform(%Oban.Job{}) == :ok
     assert points(site) == before
 
-    # Ages set in config (or on the page) without the switch delete nothing either.
+    # Ages alone (config or the page) switch nothing on.
     for key <- [:history_raw_days, :history_hourly_days, :history_daily_days] do
       Application.put_env(:phoenix_kit_console, key, 1)
       on_exit(fn -> Application.delete_env(:phoenix_kit_console, key) end)
     end
 
-    {:ok, _} =
-      PhoenixKit.Settings.update_setting_with_module("console_history_daily_days", "1", "console")
-
+    ages(raw: 1, hourly: 1, daily: 1)
     assert %{hourly: 0, daily: 0, deleted: 0} = History.compact(now)
     assert points(site) == before
   end
 
+  test "each switch does only its own thing" do
+    site = linked_site().site_id
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+    old = DateTime.add(now, -1_000 * 86_400)
+    History.record(site, [{"x", 1}], old)
+
+    Repo.insert!(%HistoryPoint{
+      site_uuid: site,
+      item_key: "y",
+      resolution: 2,
+      bucket: old,
+      last: 1.0,
+      min: 1.0,
+      max: 1.0,
+      sum: 1.0,
+      count: 1,
+      updated_at: now
+    })
+
+    ages(raw: 7, hourly: 90, daily: 730)
+
+    # Deleting alone: the old daily point goes; the old fine point stays as it is.
+    switch_on(:delete)
+    assert %{hourly: 0, daily: 0, deleted: 1} = History.compact(now)
+    assert [%{item_key: "x", resolution: 0}] = points(site)
+
+    # Compaction (with deleting still on): the fine point becomes hourly, then daily, and
+    # being old enough, that daily point is then deleted too.
+    switch_on(:compaction)
+    assert %{hourly: 1, daily: 1, deleted: 1} = History.compact(now)
+    assert points(site) == []
+  end
+
   test "compaction rolls closed buckets up and deletes the oldest" do
-    retention(@retention)
+    retention(@retention, on: [:compaction, :delete])
     site = linked_site().site_id
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
@@ -164,6 +228,53 @@ defmodule PhoenixKitConsole.HistoryTest do
     assert [{_, 1.0}, {_, 3.0}, {t, 3.0}] = History.series(site, "x", "24h")
     assert_in_delta t, DateTime.to_unix(now), 2
     assert History.series(site, "nothing", "24h") == []
+  end
+
+  test "charts and sparklines over many full-precision points fold in the query" do
+    site = linked_site().site_id
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    # A year (up to a day ago) of a point every 30 minutes, then the last day at a point a
+    # minute.
+    year =
+      for i <- 0..(364 * 48 - 1) do
+        {DateTime.add(now, -(365 * 86_400) + i * 1_800 + 60), i * 1.0}
+      end
+
+    day = for i <- 1..1_440, do: {DateTime.add(now, -i * 60), 100_000.0 + i}
+
+    (year ++ day)
+    |> Enum.map(fn {at, v} ->
+      %{
+        site_uuid: site,
+        item_key: "x",
+        resolution: 0,
+        bucket: at,
+        last: v,
+        min: v,
+        max: v,
+        sum: v,
+        count: 1,
+        updated_at: now
+      }
+    end)
+    |> Enum.chunk_every(2_000)
+    |> Enum.each(&Repo.insert_all(HistoryPoint, &1, on_conflict: :nothing))
+
+    assert Repo.aggregate(from(h in HistoryPoint, where: h.site_uuid == ^site), :count) > 18_000
+
+    for {period, most} <- [{"24h", 290}, {"7d", 170}, {"30d", 722}, {"1y", 368}] do
+      points = History.series(site, "x", period, now)
+      assert length(points) <= most, "#{period}: #{length(points)} points"
+      assert points == Enum.sort_by(points, &elem(&1, 0))
+    end
+
+    # Each chart bucket shows the latest value in it.
+    [{_, newest} | _] = site |> History.series("x", "24h", now) |> Enum.reverse()
+    assert newest == 100_001.0
+
+    assert %{"x" => spark} = History.recent(site, ["x"])
+    assert length(spark) <= 26
   end
 
   test "a chart keeps the points compaction already made coarser than its own resolution" do

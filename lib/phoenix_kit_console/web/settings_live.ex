@@ -1,8 +1,9 @@
 defmodule PhoenixKitConsole.Web.SettingsLive do
   @moduledoc """
-  Admin → Settings → Console: whether the console deletes old snapshots and thins its
-  history on its own, and after how long (`PhoenixKitConsole.Retention`). Both are off by
-  default: nothing is deleted unless ticked here.
+  Admin → Settings → Console: how the console stores history and what it removes on its
+  own (`PhoenixKitConsole.Retention`). By default every change is kept at full precision
+  and nothing is grouped, compacted or deleted; four switches, each off unless ticked here,
+  save space: grouping, compaction, deleting old history, deleting old snapshots.
 
   For the console site's own admins only (Owner, or the Settings permission): on a public
   console every customer holds the `console` permission, and these switches act on every
@@ -40,8 +41,7 @@ defmodule PhoenixKitConsole.Web.SettingsLive do
 
   defp assign_values(socket) do
     assign(socket,
-      snapshots: Retention.snapshots_enabled?(),
-      history: Retention.history_enabled?(),
+      on: Map.new(Retention.switches(), &{&1, Retention.enabled?(&1)}),
       snapshot_days: Retention.days(:snapshots),
       raw_days: Retention.days(:raw),
       hourly_days: Retention.days(:hourly),
@@ -71,56 +71,66 @@ defmodule PhoenixKitConsole.Web.SettingsLive do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
+  attr(:name, :string, required: true)
+  attr(:on, :boolean, required: true)
+  attr(:label, :string, required: true)
+  attr(:help, :string, required: true)
+
+  # One opt-in switch: unticked (the hidden "false") unless the admin ticks it.
+  defp switch(assigns) do
+    ~H"""
+    <label class="flex items-start gap-3 cursor-pointer">
+      <input type="hidden" name={@name} value="false" />
+      <input
+        type="checkbox"
+        name={@name}
+        value="true"
+        checked={@on}
+        class="checkbox checkbox-sm mt-0.5"
+        id={"retention-#{@name}"}
+      />
+      <span class="space-y-0.5">
+        <span class="block text-sm font-medium">{@label}</span>
+        <span class="block text-xs text-base-content/60">{@help}</span>
+      </span>
+    </label>
+    """
+  end
+
   @impl true
   def render(assigns) do
     ~H"""
     <div class="container flex flex-col mx-auto px-4 py-6" id="console-settings">
       <form id="console-retention-form" phx-submit="save" class="w-full max-w-2xl mx-auto space-y-6">
-        <.form_section title={gettext("Old snapshots")} icon="hero-archive-box" body_class="space-y-3">
-          <p class="text-sm text-base-content/70" id="retention-off-note">
-            {gettext("Off by default: nothing is deleted unless ticked.")}
+        <.form_section title={gettext("History")} icon="hero-chart-bar" body_class="space-y-4">
+          <p class="text-sm text-base-content/70" id="retention-precision-note">
+            {gettext(
+              "By default every change is kept at full precision: a number is stored only when it changes (and once a day while it doesn't), so one that changes at every check-in grows by one row per check-in. Nothing is grouped, made coarser or deleted unless ticked here."
+            )}
           </p>
-          <label class="flex items-center gap-3 cursor-pointer">
-            <input type="hidden" name="snapshots" value="false" />
-            <input
-              type="checkbox"
-              name="snapshots"
-              value="true"
-              checked={@snapshots}
-              class="checkbox checkbox-sm"
-              id="retention-snapshots"
-            />
-            <span class="text-sm">
-              {gettext("Delete an item a site stopped sending once it is this old")}
-            </span>
-          </label>
-          <label class="fieldset">
-            <span class="fieldset-legend mb-1">{gettext("Days")}</span>
-            <input type="number" name="snapshot_days" min="1" max="36500" value={@snapshot_days} class="input w-32" />
-          </label>
-        </.form_section>
 
-        <.form_section title={gettext("History")} icon="hero-chart-bar" body_class="space-y-3">
-          <p class="text-sm text-base-content/70">
-            {gettext("Off by default: nothing is deleted unless ticked.")}
-          </p>
-          <label class="flex items-center gap-3 cursor-pointer">
-            <input type="hidden" name="history" value="false" />
-            <input
-              type="checkbox"
-              name="history"
-              value="true"
-              checked={@history}
-              class="checkbox checkbox-sm"
-              id="retention-history"
-            />
-            <span class="text-sm">
-              {gettext(
-                "Thin old history (5-minute points to hourly, hourly to daily) and delete the oldest daily points"
-              )}
-            </span>
-          </label>
-          <div class="grid gap-3 sm:grid-cols-3">
+          <.switch
+            name="grouping"
+            on={@on.grouping}
+            label={gettext("Group changes into 5-minute points")}
+            help={
+              gettext(
+                "Off by default. Changes within the same 5 minutes become one point (last value, minimum, maximum, average). Applies to new points."
+              )
+            }
+          />
+
+          <.switch
+            name="compaction"
+            on={@on.compaction}
+            label={gettext("Make old history coarser")}
+            help={
+              gettext(
+                "Off by default. Points older than the first age become hourly ones, hourly ones older than the second become daily ones, keeping the last value, minimum, maximum and average. Charts show the same lines, with less detail for old periods."
+              )
+            }
+          />
+          <div class="grid gap-3 sm:grid-cols-2 pl-8">
             <label class="fieldset">
               <span class="fieldset-legend mb-1">{gettext("Hourly after (days)")}</span>
               <input type="number" name="raw_days" min="1" max="36500" value={@raw_days} class="input w-full" />
@@ -129,15 +139,33 @@ defmodule PhoenixKitConsole.Web.SettingsLive do
               <span class="fieldset-legend mb-1">{gettext("Daily after (days)")}</span>
               <input type="number" name="hourly_days" min="1" max="36500" value={@hourly_days} class="input w-full" />
             </label>
-            <label class="fieldset">
-              <span class="fieldset-legend mb-1">{gettext("Deleted after (days)")}</span>
-              <input type="number" name="daily_days" min="1" max="36500" value={@daily_days} class="input w-full" />
-            </label>
           </div>
+
+          <.switch
+            name="history_delete"
+            on={@on.history_delete}
+            label={gettext("Delete daily points older than this")}
+            help={gettext("Off by default: nothing is deleted unless ticked.")}
+          />
+          <label class="fieldset pl-8">
+            <span class="fieldset-legend mb-1">{gettext("Days")}</span>
+            <input type="number" name="daily_days" min="1" max="36500" value={@daily_days} class="input w-32" />
+          </label>
+        </.form_section>
+
+        <.form_section title={gettext("Old snapshots")} icon="hero-archive-box" body_class="space-y-3">
+          <.switch
+            name="snapshots"
+            on={@on.snapshots}
+            label={gettext("Delete an item a site stopped sending once it is this old")}
+            help={gettext("Off by default: nothing is deleted unless ticked.")}
+          />
+          <label class="fieldset pl-8">
+            <span class="fieldset-legend mb-1">{gettext("Days")}</span>
+            <input type="number" name="snapshot_days" min="1" max="36500" value={@snapshot_days} class="input w-32" />
+          </label>
           <p class="text-xs text-base-content/60">
-            {gettext(
-              "Charts read finer points at their own resolution, so they work with everything kept. Deleting a site's data by hand stays on the site's page."
-            )}
+            {gettext("Deleting a site's data by hand stays on the site's page.")}
           </p>
         </.form_section>
 

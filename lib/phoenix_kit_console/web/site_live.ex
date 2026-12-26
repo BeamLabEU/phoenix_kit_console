@@ -69,7 +69,8 @@ defmodule PhoenixKitConsole.Web.SiteLive do
        history_key: nil,
        history_period: "24h",
        history_series: [],
-       shared_kept: false
+       shared_kept: false,
+       history_rows: 0
      )}
   end
 
@@ -102,10 +103,11 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     end
   end
 
-  defp load_tab(%{assigns: %{live_action: :settings}} = socket, _site, _link, _business) do
+  defp load_tab(%{assigns: %{live_action: :settings}} = socket, site, _link, _business) do
     socket
     |> reset_report()
     |> assign(:console_fingerprint, socket.assigns.console_fingerprint || console_fingerprint())
+    |> assign(:history_rows, History.count(site.uuid))
   end
 
   defp load_tab(
@@ -534,6 +536,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
           zone={@zone}
           can_manage={Context.can?(assigns, :manage_sites)}
           console_fingerprint={@console_fingerprint}
+          history_rows={@history_rows}
         />
       </div>
     </div>
@@ -1009,6 +1012,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   attr(:zone, :string, default: nil)
   attr(:can_manage, :boolean, required: true)
   attr(:console_fingerprint, :string, default: nil)
+  attr(:history_rows, :integer, default: 0)
 
   defp settings_tab(assigns) do
     ~H"""
@@ -1031,6 +1035,8 @@ defmodule PhoenixKitConsole.Web.SiteLive do
           <dd class="font-mono text-xs break-all" id="console-key-fingerprint">
             {@console_fingerprint || "—"}
           </dd>
+          <dt class="text-base-content/60">{gettext("History points")}</dt>
+          <dd id="site-history-rows">{@history_rows}</dd>
         </dl>
         <p class="text-xs text-base-content/60">
           {gettext(

@@ -2,18 +2,24 @@ defmodule PhoenixKitConsole.History do
   @moduledoc """
   What a site's numbers were over time: users, visitors, anything it shares as a `stat`.
 
-  **Stored on change.** A value is written only when it differs from the key's latest
-  point, or when the key has had no point for a day (a keep-alive, so a constant value is
-  about one row a day, not one per check-in). Values go into 5-minute buckets keyed by the
-  **console's** clock (one upsert each: `last`, `min`, `max`, `sum`, `count` of the
-  changes), so a busy number is at most one row per 5 minutes.
+  **Stored on change, at full precision by default.** A value is written only when it
+  differs from the key's latest point, or when the key has had no point for a day (a
+  keep-alive, so a constant value is about one row a day, not one per check-in). Each
+  change is its own point at the check-in's second, so a number that changes at every
+  check-in grows by one row per check-in. Each row holds `last`, `min`, `max`, `sum`,
+  `count` (one value: all equal, count 1).
 
-  **Kept until deleted, unless thinning is switched on** (`compact/1`, from the 5-minute
-  prune job; off by default, `PhoenixKitConsole.Retention`): then 5-minute buckets older
-  than the raw age (7 days) become hourly ones, hourly ones older than the hourly age (90)
-  daily ones, and daily ones older than the daily age (730) are deleted. Only closed
-  buckets are touched, so compaction never races a write. Charts fold finer rows to their
-  own resolution when they are read, so nothing has to be thinned for them.
+  **Saving space is opt-in** (`PhoenixKitConsole.Retention`, Admin → Settings → Console,
+  each off by default and each doing only its own thing): *grouping* merges the changes of
+  the same 5 minutes into one point (one upsert each); *compaction* (`compact/1`, from the
+  5-minute prune job) turns points older than the raw age (7 days) into hourly ones and
+  hourly ones older than the hourly age (90) into daily ones, aggregates kept; *deleting
+  old history* removes daily points older than the daily age (730). An upgrade changes
+  nothing already stored until one is switched on. Only closed buckets are compacted, so
+  compaction never races a write.
+
+  **Charts fold at read time.** `series/3` and `recent/2` keep one row per chart bucket in
+  the database query, so a long period of fine points never loads every row.
 
   **Bounded per site:** at most `history_max_keys` (50) keys have history; a key the
   manifest no longer declares, or now marks as personal data, loses its history
@@ -31,6 +37,7 @@ defmodule PhoenixKitConsole.History do
   @raw 0
   @hour 1
   @day 2
+  # The finest chart bucket (24 hours); points themselves are as fine as Retention says.
   @bucket_seconds 300
   @keep_alive 86_400
   @batch 5_000
@@ -61,8 +68,9 @@ defmodule PhoenixKitConsole.History do
     # A value never written must not take one of the site's key slots either.
     values = Enum.filter(values, fn {_key, v} -> finite?(v) end)
     now = (now || DateTime.utc_now()) |> DateTime.truncate(:second)
-    bucket = bucket_of(now, @bucket_seconds)
-    latest = latest(site_uuid, Enum.map(values, &elem(&1, 0)), now)
+    width = PhoenixKitConsole.Retention.bucket_seconds()
+    bucket = bucket_of(now, width)
+    latest = latest(site_uuid, Enum.map(values, &elem(&1, 0)), now, width)
     allowed = allowed_keys(site_uuid, Map.keys(latest), values)
 
     rows =
@@ -111,8 +119,8 @@ defmodule PhoenixKitConsole.History do
   defp finite?(v), do: abs(v) <= 1.0e15
 
   # The latest raw point of each key within the last day and a bucket: `%{key => {last, bucket}}`.
-  defp latest(site_uuid, keys, now) do
-    since = DateTime.add(now, -(@keep_alive + @bucket_seconds))
+  defp latest(site_uuid, keys, now, width) do
+    since = DateTime.add(now, -(@keep_alive + width))
 
     from(h in HistoryPoint,
       where: h.site_uuid == ^site_uuid and h.item_key in ^keys,
@@ -191,8 +199,8 @@ defmodule PhoenixKitConsole.History do
 
     # Every resolution: with a short hourly age part of the window is daily
     # rows already. Finer rows are folded to the chart's bucket, a coarser one is one point.
-    # The database keeps only the latest row of each chart bucket: history is kept forever
-    # unless thinning is configured, so a year of 5-minute rows must not reach the page.
+    # The database keeps only the latest row of each chart bucket: with long compaction ages
+    # many fine rows sit in the window, and they need not all reach the page.
     seconds = @resolution_seconds[resolution]
 
     points =
@@ -253,7 +261,10 @@ defmodule PhoenixKitConsole.History do
       from(h in HistoryPoint,
         where: h.site_uuid == ^site_uuid and h.item_key in ^keys and h.bucket >= ^since,
         where: h.resolution == @raw,
-        order_by: [h.item_key, h.bucket],
+        # The latest point of each hour, in the query: at full precision a busy number
+        # has a point per check-in.
+        distinct: [h.item_key, fragment("floor(extract(epoch from ?) / 3600)", h.bucket)],
+        order_by: [desc: h.bucket],
         select: {h.item_key, h.bucket, h.resolution, h.last}
       )
       |> repo().all()
@@ -285,8 +296,9 @@ defmodule PhoenixKitConsole.History do
   end
 
   @doc """
-  Thins old history: 5-minute buckets past the raw window into hourly ones, hourly past the
-  hourly window into daily ones, and deletes daily ones past the daily window. Works in
+  Compacts old history: raw points past the raw window into hourly ones and hourly past the
+  hourly window into daily ones (only while compaction is switched on), and deletes daily
+  ones past the daily window (only while deleting old history is switched on). Works in
   batches of #{@batch} rows per step; call it again (the prune job runs every 5 minutes).
   Returns `%{hourly: n, daily: n, deleted: n}`: coarser buckets written, and daily ones
   deleted.
@@ -300,7 +312,8 @@ defmodule PhoenixKitConsole.History do
     now = (now || DateTime.utc_now()) |> DateTime.truncate(:second)
 
     # Only buckets that are closed for good: older than the window, by whole target buckets.
-    # Only while thinning is switched on: off, nothing is thinned or deleted.
+    # Each step only while its switch is on (`PhoenixKitConsole.Retention`): off, nothing
+    # is compacted or deleted.
     hourly =
       when_configured(:raw, fn days ->
         drain(fn ->
@@ -427,6 +440,11 @@ defmodule PhoenixKitConsole.History do
     n
   end
 
+  @doc "How many history points `site_uuid` has stored (all keys, every resolution)."
+  @spec count(String.t()) :: non_neg_integer()
+  def count(site_uuid),
+    do: repo().aggregate(from(h in HistoryPoint, where: h.site_uuid == ^site_uuid), :count)
+
   @doc "The keys of `site_uuid` that have history."
   @spec keys(String.t()) :: [String.t()]
   def keys(site_uuid) do
@@ -439,8 +457,8 @@ defmodule PhoenixKitConsole.History do
     DateTime.from_unix!(unix - rem(unix, seconds))
   end
 
-  # The step's age while thinning is switched on, else nil: off means nothing is thinned or
-  # deleted (`PhoenixKitConsole.Retention`).
+  # The step's age while its switch is on, else nil: the step doesn't run
+  # (`PhoenixKitConsole.Retention`).
   defp days(step), do: PhoenixKitConsole.Retention.history_days(step)
 
   defp table do

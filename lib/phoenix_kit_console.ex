@@ -111,8 +111,8 @@ defmodule PhoenixKitConsole do
   def css_sources, do: [:phoenix_kit_console]
 
   @doc """
-  Admin → Settings → Console: the opt-in switches for deleting old snapshots and thinning
-  history (`PhoenixKitConsole.Retention`), for the site's own admins only.
+  Admin → Settings → Console: the opt-in switches for grouping and compacting history and
+  for deleting old daily points and old snapshots (`PhoenixKitConsole.Retention`), for the site's own admins only.
   """
   @impl PhoenixKit.Module
   def settings_tabs do

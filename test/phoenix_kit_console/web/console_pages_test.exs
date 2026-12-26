@@ -88,8 +88,12 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
       refute html =~ "site-facts"
       assert %{page_title: "Shop", page_section: "Console", page_crumbs: []} = assigns(view)
 
+      PhoenixKitConsole.History.record(s.site_id, [{"x", 1}, {"y", 2}], DateTime.utc_now())
+
       {:ok, view, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}/settings")
       assert html =~ "site-settings"
+      # How many history points the site has stored.
+      assert view |> element("#site-history-rows") |> render() =~ ">2<"
       assert html =~ "Revoke link"
       # The console's own key, which the site shows as "Console key" to compare.
       assert view |> element("#console-key-fingerprint") |> render() =~
