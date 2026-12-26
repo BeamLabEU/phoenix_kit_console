@@ -143,7 +143,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
              |> put_flash(
                :info,
                gettext(
-                 "Invited %{email}. They join when they next open the console with that email address confirmed.",
+                 "Invited %{email}. They join when they accept it in the console, with that email address confirmed.",
                  email: String.downcase(String.trim(email))
                )
              )
@@ -577,7 +577,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
               />
               <span class="mt-1 block text-xs text-base-content/60">
                 {gettext(
-                  "If they have an account here, they get a notification. They join when they next open the console, once that email address is confirmed."
+                  "If they have an account here, they get a notification. They join when they accept the invitation in the console, once that email address is confirmed."
                 )}
               </span>
             </label>

@@ -102,23 +102,32 @@ defmodule PhoenixKitConsole.AuthzTest do
       owner = user_fixture()
       person = user_fixture()
       {:ok, org} = Orgs.create_org(owner, %{name: "Team"})
-      {:ok, _} = Orgs.invite(org, person.email, "operator", owner)
+      {:ok, invite} = Orgs.invite(org, person.email, "operator", owner)
 
       person = confirm(person)
-      assert Orgs.join_invites(person) == 1
+      assert [%{invite: %{uuid: uuid}, org: %{uuid: org_uuid}}] = Orgs.pending_invites(person)
+      assert uuid == invite.uuid and org_uuid == org.uuid
+      # Listed only: nothing joins until they accept.
+      assert Orgs.role(org.uuid, person.uuid) == nil
+
+      assert Orgs.accept_invite(person, invite.uuid) == :ok
       assert Orgs.role(org.uuid, person.uuid) == "operator"
       assert Orgs.invites(org.uuid) == []
-      assert Orgs.join_invites(person) == 0
+      assert Orgs.pending_invites(person) == []
+      assert Orgs.accept_invite(person, invite.uuid) == {:error, :not_found}
     end
 
     test "an unconfirmed account claims nothing" do
       owner = user_fixture()
       person = user_fixture()
       {:ok, org} = Orgs.create_org(owner, %{name: "Team"})
-      {:ok, _} = Orgs.invite(org, person.email, "viewer", owner)
+      {:ok, invite} = Orgs.invite(org, person.email, "viewer", owner)
 
       # Even a session that claims a confirmation: the database's copy counts.
-      assert Orgs.join_invites(%{person | confirmed_at: DateTime.utc_now()}) == 0
+      claimed = %{person | confirmed_at: DateTime.utc_now()}
+      assert Orgs.pending_invites(claimed) == []
+      assert Orgs.accept_invite(claimed, invite.uuid) == {:error, :not_found}
+      assert Orgs.decline_invite(claimed, invite.uuid) == {:error, :not_found}
       assert Orgs.role(org.uuid, person.uuid) == nil
       assert [_] = Orgs.invites(org.uuid)
     end
@@ -150,20 +159,21 @@ defmodule PhoenixKitConsole.AuthzTest do
       {:ok, org} = Orgs.create_org(owner, %{name: "Team"})
       {:ok, invite} = Orgs.invite(org, person.email, "owner", owner)
       :ok = Orgs.change_invite_role(org, invite.uuid, "viewer", owner)
-      assert Orgs.join_invites(person) == 1
+      assert Orgs.accept_invite(person, invite.uuid) == :ok
       assert Orgs.role(org.uuid, person.uuid) == "viewer"
 
       # Invited elsewhere while already a member of that team: nothing joins.
       {:ok, team2} = Orgs.create_org(owner, %{name: "Team 2"})
       {:ok, _} = Orgs.add_member(team2, person.email, "operator", owner)
 
-      PhoenixKit.RepoHelper.repo().insert!(%PhoenixKitConsole.Schemas.Invite{
-        org_uuid: team2.uuid,
-        email: String.downcase(person.email),
-        role: "viewer"
-      })
+      second =
+        PhoenixKit.RepoHelper.repo().insert!(%PhoenixKitConsole.Schemas.Invite{
+          org_uuid: team2.uuid,
+          email: String.downcase(person.email),
+          role: "viewer"
+        })
 
-      assert Orgs.join_invites(person) == 0
+      assert Orgs.accept_invite(person, second.uuid) == {:error, :already_member}
       assert Orgs.role(team2.uuid, person.uuid) == "operator"
       assert Orgs.invites(team2.uuid) == []
     end
@@ -207,10 +217,10 @@ defmodule PhoenixKitConsole.AuthzTest do
       owner = user_fixture()
       person = user_fixture()
       {:ok, org} = Orgs.create_org(owner, %{name: "Team"})
-      {:ok, _} = Orgs.invite(org, person.email, "viewer", owner)
+      {:ok, invite} = Orgs.invite(org, person.email, "viewer", owner)
       assert notice?(person.uuid, "console.team_invited")
 
-      Orgs.join_invites(confirm(person))
+      :ok = Orgs.accept_invite(confirm(person), invite.uuid)
       assert notice?(owner.uuid, "console.team_joined")
     end
   end

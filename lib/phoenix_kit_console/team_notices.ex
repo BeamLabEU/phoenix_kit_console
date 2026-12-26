@@ -68,7 +68,7 @@ defmodule PhoenixKitConsole.TeamNotices do
     notice(org, user_uuid, actor, "console.team_invited", %{"role" => role},
       text:
         gettext(
-          "%{actor} invited you to the team of %{sites}, as %{level}. Open the console to join.",
+          "%{actor} invited you to the team of %{sites}, as %{level}. Open the console to accept.",
           actor: actor_name(actor),
           sites: sites(org),
           level: level(role)
@@ -159,6 +159,92 @@ defmodule PhoenixKitConsole.TeamNotices do
         )
       end)
     end
+
+    :ok
+  end
+
+  @doc """
+  Tells `owner_uuids` that `site` unlinked itself (its admin removed the link there), and
+  that what it shared is kept until one of them deletes it on the site's page.
+  """
+  def site_unlinked(%{} = site, owner_uuids) do
+    for owner_uuid <- owner_uuids do
+      safely("console.site_unlinked", owner_uuid, fn ->
+        site_notice(site, owner_uuid, "console.site_unlinked",
+          text:
+            gettext(
+              "%{site} removed its link to this console. What it shared is kept until an owner deletes it on the site's page.",
+              site: Sites.display_name(site)
+            ),
+          icon: "hero-no-symbol"
+        )
+      end)
+    end
+
+    :ok
+  end
+
+  @doc """
+  Tells `owner_uuids` that an unlink notice for `site` didn't continue its chain (it came
+  from another copy of the site's database) and was refused: the site stays linked. At
+  most once a day per site, so a copy sending notices can't flood them.
+  """
+  def unlink_refused(%{} = site, owner_uuids) do
+    Logger.warning(
+      "[PhoenixKitConsole] unlink notice for site #{site.uuid} refused: its tokens don't continue the link's chain"
+    )
+
+    unless recently_noticed?(site.uuid, "console.unlink_refused") do
+      for owner_uuid <- owner_uuids do
+        safely("console.unlink_refused", owner_uuid, fn ->
+          site_notice(site, owner_uuid, "console.unlink_refused",
+            text:
+              gettext(
+                "An unlink notice for %{site} came from another copy of its database; the site stays linked.",
+                site: Sites.display_name(site)
+              ),
+            icon: "hero-exclamation-triangle"
+          )
+        end)
+      end
+    end
+
+    :ok
+  end
+
+  defp recently_noticed?(site_uuid, action) do
+    import Ecto.Query
+
+    since = DateTime.utc_now() |> DateTime.add(-86_400, :second)
+
+    PhoenixKit.RepoHelper.repo().exists?(
+      from(e in PhoenixKit.Activity.Entry,
+        where:
+          e.action == ^action and e.resource_type == "console_site" and
+            e.resource_uuid == ^site_uuid and e.inserted_at >= ^since
+      )
+    )
+  end
+
+  # A notice about one site, from the site itself (no actor), linking to the site's page.
+  defp site_notice(site, user_uuid, action, opts) do
+    PhoenixKit.Activity.log(%{
+      action: action,
+      module: "console",
+      mode: "auto",
+      target_uuid: user_uuid,
+      resource_type: "console_site",
+      resource_uuid: site.uuid,
+      metadata: %{
+        "org_uuid" => site.org_uuid,
+        "site_uuid" => site.uuid,
+        "notification_text" => opts[:text],
+        "notification_title" => gettext("Console"),
+        "notification_icon" => opts[:icon],
+        "notification_link" => Routes.path("/admin/console/sites/#{site.uuid}"),
+        "notification_action" => gettext("Open the site")
+      }
+    })
 
     :ok
   end

@@ -350,8 +350,8 @@ defmodule PhoenixKitConsole.Orgs do
 
   @doc """
   Invites `email` to the team at `role`. The invitation shows as the email alone and turns
-  into a membership when the account with that confirmed email opens the console
-  (`join_invites/1`). Whether such an account exists is never told to the inviter; when it
+  into a membership when the account with that confirmed email accepts it on the console's
+  page (`accept_invite/2`; it may decline it too, `decline_invite/2`). Whether such an account exists is never told to the inviter; when it
   does, its owner gets a notification (at most one a day per organisation, so inviting,
   cancelling and inviting again can't be used to flood someone).
 
@@ -546,32 +546,106 @@ defmodule PhoenixKitConsole.Orgs do
   defp now, do: DateTime.utc_now() |> DateTime.truncate(:second)
 
   @doc """
-  Turns the invitations for `user`'s email into memberships, and tells whoever invited
-  them. Only a confirmed email joins, so registering someone else's address claims
-  nothing. Returns how many teams were joined. Cheap when there is nothing to join.
+  The invitations waiting for `user`, oldest first: `[%{invite, org, inviter}]`, `inviter`
+  the account that sent it (or nil). Only for a confirmed email (read from the database,
+  not the session), so registering someone else's address shows nothing. Nothing joins
+  until the person accepts one (`accept_invite/2`).
   """
-  @spec join_invites(map() | nil) :: non_neg_integer()
-  def join_invites(%{uuid: user_uuid}) when is_binary(user_uuid) do
-    case Auth.get_user(user_uuid) do
-      %{email: email, confirmed_at: %{}} = user when is_binary(email) -> join(user)
-      _ -> 0
+  @spec pending_invites(map() | nil) :: [
+          %{invite: Invite.t(), org: Org.t(), inviter: map() | nil}
+        ]
+  def pending_invites(user) do
+    case confirmed(user) do
+      %{email: email} ->
+        from(i in Invite,
+          join: o in Org,
+          on: o.uuid == i.org_uuid,
+          left_join: u in PhoenixKit.Users.Auth.User,
+          on: u.uuid == i.invited_by_uuid,
+          where: i.email == ^Invite.normalize(email) and is_nil(o.deleted_at),
+          order_by: [asc: i.inserted_at],
+          select: %{invite: i, org: o, inviter: u}
+        )
+        |> repo().all()
+
+      nil ->
+        []
     end
   end
 
-  def join_invites(_user), do: 0
-
-  defp join(%{email: email} = user) do
-    email = Invite.normalize(email)
-
-    from(i in Invite, where: i.email == ^email, select: {i.org_uuid, i.uuid})
-    |> repo().all()
-    |> Enum.count(&join_one(&1, user))
+  @doc """
+  `user` accepts the invitation `invite_uuid`: it becomes a membership at the level stored
+  now, and whoever invited them is told. Only an invitation for the person's own confirmed
+  email, so an id from another person's page joins nothing (`{:error, :not_found}`).
+  `{:error, :already_member}` when they joined that team another way meanwhile (the
+  invitation is used up).
+  """
+  @spec accept_invite(map() | nil, String.t()) :: :ok | {:error, :not_found | :already_member}
+  def accept_invite(user, invite_uuid) do
+    with %{} = user <- confirmed(user),
+         {:ok, uuid} <- cast(invite_uuid),
+         org_uuid when is_binary(org_uuid) <- invite_org(uuid, user) do
+      join_one({org_uuid, uuid}, user)
+    else
+      _ -> {:error, :not_found}
+    end
   end
 
-  # One invitation at a time. The invitation is deleted and read in one statement, so the
-  # level is the one stored at that moment (a downgrade a second earlier counts) and only one
-  # tab takes it. The account is checked again inside the same transaction: an email changed
-  # since the first read no longer joins.
+  @doc """
+  `user` declines the invitation `invite_uuid`: it is deleted, so it leaves the team's list
+  of invitations. Nobody is told (a notice would tell the inviter the account exists). Only
+  an invitation for the person's own confirmed email.
+  """
+  @spec decline_invite(map() | nil, String.t()) :: :ok | {:error, :not_found}
+  def decline_invite(user, invite_uuid) do
+    with %{} = user <- confirmed(user),
+         {:ok, uuid} <- cast(invite_uuid),
+         org_uuid when is_binary(org_uuid) <- invite_org(uuid, user) do
+      email = Invite.normalize(user.email)
+
+      result =
+        with_lock(org_uuid, fn ->
+          from(i in Invite, where: i.uuid == ^uuid and i.email == ^email)
+          |> repo().delete_all()
+          |> changed()
+        end)
+
+      if result == :ok do
+        Events.broadcast(:members_changed, %{org_uuid: org_uuid})
+
+        if org = get_org(org_uuid),
+          do: TeamNotices.recorded(org, "console.invite_declined", user, %{"invite_uuid" => uuid})
+      end
+
+      result
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  # The account as the database has it, when its email is confirmed.
+  defp confirmed(%{uuid: user_uuid}) when is_binary(user_uuid) do
+    case Auth.get_user(user_uuid) do
+      %{email: email, confirmed_at: %{}} = user when is_binary(email) -> user
+      _ -> nil
+    end
+  end
+
+  defp confirmed(_user), do: nil
+
+  defp invite_org(uuid, %{email: email}) do
+    repo().one(
+      from(i in Invite,
+        where: i.uuid == ^uuid and i.email == ^Invite.normalize(email),
+        select: i.org_uuid
+      )
+    )
+  end
+
+  # The invitation is deleted and read in one statement, so the level is the one stored at
+  # that moment (a downgrade a second earlier counts) and only one tab takes it. The account
+  # is checked again inside the same transaction, and the invitation must still be for its
+  # email: an email changed since the first read no longer joins.
   defp join_one({org_uuid, invite_uuid}, user) do
     # Lock the organisation before consuming its invitation, in the same order
     # as a cancellation or the last owner's account deletion.
@@ -588,10 +662,14 @@ defmodule PhoenixKitConsole.Orgs do
         if org = get_org(org_uuid),
           do: TeamNotices.joined(org, invite.invited_by_uuid, user)
 
-        true
+        :ok
+
+      {:ok, :already_member} ->
+        Events.broadcast(:members_changed, %{org_uuid: org_uuid})
+        {:error, :already_member}
 
       _ ->
-        false
+        {:error, :not_found}
     end
   end
 
@@ -599,7 +677,7 @@ defmodule PhoenixKitConsole.Orgs do
   # up and nothing joins.
   defp take_and_join(invite_uuid, user) do
     with true <- still_confirmed?(user) || repo().rollback(:not_confirmed),
-         %{} = invite <- take_invite(invite_uuid) || repo().rollback(:gone),
+         %{} = invite <- take_invite(invite_uuid, user.email) || repo().rollback(:gone),
          # An organisation deleted meanwhile: nobody joins it.
          %Org{} <- get_org(invite.org_uuid) || repo().rollback(:gone),
          false <- member?(invite.org_uuid, user.uuid) do
@@ -618,10 +696,10 @@ defmodule PhoenixKitConsole.Orgs do
     )
   end
 
-  defp take_invite(uuid) do
+  defp take_invite(uuid, email) do
     case repo().delete_all(
            from(i in Invite,
-             where: i.uuid == ^uuid,
+             where: i.uuid == ^uuid and i.email == ^Invite.normalize(email),
              select: %{org_uuid: i.org_uuid, role: i.role, invited_by_uuid: i.invited_by_uuid}
            )
          ) do
@@ -711,10 +789,14 @@ defmodule PhoenixKitConsole.Orgs do
   defp with_owners(other, _org), do: other
 
   # The owners left after a change, read inside the lock.
-  defp owners(org) do
+  defp owners(org), do: owner_uuids(org.uuid)
+
+  @doc "The user ids of an organisation's owners. Checks no right, like `members/1`."
+  @spec owner_uuids(String.t()) :: [String.t()]
+  def owner_uuids(org_uuid) do
     repo().all(
       from(m in Membership,
-        where: m.org_uuid == ^org.uuid and m.role == "owner",
+        where: m.org_uuid == ^org_uuid and m.role == "owner",
         select: m.user_uuid
       )
     )

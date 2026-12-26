@@ -4,6 +4,10 @@ defmodule PhoenixKitConsole.Web.SitesLive do
   way Publishing shows its groups, and a card to add another. Each card opens the site; the
   sidebar lists the same sites, each with its Overview, Team and Settings.
 
+  Invitations for the person's confirmed email are listed at the top, each with Accept and
+  Decline; nothing joins until they accept (opening the console, a site's address or a
+  Team page joins nothing).
+
   Someone in more than one organisation sees the cards under each organisation's name, with
   a link to its Team page; a team organisation with no site yet still shows, so its people
   can be managed before the first site joins. Unlinked sites (revoked, or forgotten by the
@@ -22,13 +26,6 @@ defmodule PhoenixKitConsole.Web.SitesLive do
 
   @tick_ms 30_000
 
-  # Opening the console takes up any invitation waiting for this account (once, on the
-  # live connection).
-  defp join(socket, user) do
-    Context.join_invites(socket, user)
-    user
-  end
-
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Process.send_after(self(), :tick, @tick_ms)
@@ -36,10 +33,11 @@ defmodule PhoenixKitConsole.Web.SitesLive do
     {:ok,
      socket
      |> assign(
-       user: join(socket, Context.current_user(socket)),
+       user: Context.current_user(socket),
        zone: Context.time_zone(socket),
        groups: [],
        orgs: [],
+       invites: [],
        reload_pending: false
      )
      |> Context.trail(:landing)
@@ -47,7 +45,8 @@ defmodule PhoenixKitConsole.Web.SitesLive do
      |> load()}
   end
 
-  defp load(%{assigns: %{user: nil}} = socket), do: assign(socket, groups: [], orgs: [])
+  defp load(%{assigns: %{user: nil}} = socket),
+    do: assign(socket, groups: [], orgs: [], invites: [])
 
   defp load(socket) do
     user = socket.assigns.user
@@ -86,7 +85,9 @@ defmodule PhoenixKitConsole.Web.SitesLive do
           else: []
       end)
 
-    assign(socket, groups: groups, orgs: orgs)
+    # Invitations wait here until the person accepts or declines one: opening the console
+    # joins nothing.
+    assign(socket, groups: groups, orgs: orgs, invites: Orgs.pending_invites(user))
   end
 
   defp subscribe(socket, orgs) do
@@ -100,6 +101,20 @@ defmodule PhoenixKitConsole.Web.SitesLive do
     end
 
     assign(socket, :subscribed, uuids)
+  end
+
+  @impl true
+  def handle_event("accept_invite", %{"invite" => uuid}, socket) when is_binary(uuid),
+    do: {:noreply, invite_done(socket, :accept, Orgs.accept_invite(socket.assigns.user, uuid))}
+
+  def handle_event("decline_invite", %{"invite" => uuid}, socket) when is_binary(uuid),
+    do: {:noreply, invite_done(socket, :decline, Orgs.decline_invite(socket.assigns.user, uuid))}
+
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp invite_done(socket, action, result) do
+    {kind, text} = invite_result(action, result)
+    socket |> put_flash(kind, text) |> load()
   end
 
   @impl true
@@ -132,7 +147,8 @@ defmodule PhoenixKitConsole.Web.SitesLive do
     assigns = assign(assigns, :headed, length(assigns.orgs) > 1)
 
     ~H"""
-    <div class="container flex flex-col mx-auto px-4 py-6" id="console-sites">
+    <div class="container flex flex-col mx-auto px-4 py-6 gap-6" id="console-sites">
+      <.pending_invites rows={@invites} />
       <%= if @groups == [] do %>
         <.empty_state
           variant="featured"

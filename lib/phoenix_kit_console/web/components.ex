@@ -36,6 +36,82 @@ defmodule PhoenixKitConsole.Web.Components do
   def state_label(:unlinked), do: gettext("Unlinked")
   def state_label(_), do: gettext("Unknown")
 
+  attr(:rows, :list, required: true, doc: "`Orgs.pending_invites/1`")
+
+  @doc """
+  The invitations waiting for the signed-in person, each with Accept and Decline
+  (`accept_invite` / `decline_invite` events, `phx-value-invite`). Nothing joins until
+  they press Accept.
+  """
+  def pending_invites(assigns) do
+    ~H"""
+    <section
+      :if={@rows != []}
+      class="rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-3"
+      id="pending-invites"
+    >
+      <h2 class="text-sm font-semibold">{gettext("Pending invitations")}</h2>
+      <ul class="divide-y divide-base-200">
+        <li
+          :for={row <- @rows}
+          class="flex flex-wrap items-center gap-x-3 gap-y-2 py-2 text-sm"
+          id={"pending-invite-#{row.invite.uuid}"}
+        >
+          <span class="min-w-0 wrap-anywhere">
+            {invite_text(row)}
+          </span>
+          <span class="ml-auto flex gap-2">
+            <button
+              type="button"
+              phx-click="accept_invite"
+              phx-value-invite={row.invite.uuid}
+              class="btn btn-primary btn-xs"
+              id={"accept-invite-#{row.invite.uuid}"}
+            >
+              {gettext("Accept")}
+            </button>
+            <button
+              type="button"
+              phx-click="decline_invite"
+              phx-value-invite={row.invite.uuid}
+              class="btn btn-ghost btn-xs"
+              id={"decline-invite-#{row.invite.uuid}"}
+            >
+              {gettext("Decline")}
+            </button>
+          </span>
+        </li>
+      </ul>
+    </section>
+    """
+  end
+
+  defp invite_text(%{invite: invite, org: org, inviter: %{} = inviter}),
+    do:
+      gettext("%{person} invited you to %{org}, as %{level}.",
+        person: PhoenixKit.Users.Auth.User.display_name(inviter),
+        org: org.name,
+        level: PhoenixKitConsole.Web.TeamLive.role_label(invite.role)
+      )
+
+  defp invite_text(%{invite: invite, org: org}),
+    do:
+      gettext("You are invited to %{org}, as %{level}.",
+        org: org.name,
+        level: PhoenixKitConsole.Web.TeamLive.role_label(invite.role)
+      )
+
+  @doc """
+  What a page shows after `Orgs.accept_invite/2` or `decline_invite/2`: `{flash kind, text}`.
+  """
+  def invite_result(:accept, :ok), do: {:info, gettext("You joined the team.")}
+
+  def invite_result(:accept, {:error, :already_member}),
+    do: {:info, gettext("You are already in that team.")}
+
+  def invite_result(:decline, :ok), do: {:info, gettext("Invitation declined.")}
+  def invite_result(_, _), do: {:error, gettext("That invitation is no longer open.")}
+
   attr(:datetime, :any, required: true, doc: "a DateTime, or nil")
   attr(:now, :any, required: true, doc: "the page's clock (`assign_clock/1`)")
   attr(:zone, :string, default: nil, doc: "the viewer's time zone (`Context.time_zone/1`)")

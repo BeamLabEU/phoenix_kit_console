@@ -139,16 +139,48 @@ defmodule PhoenixKitConsole.Web.LinkLiveTest do
     assert has_element?(view, ~s(#link-org option[value="#{alices.uuid}"][selected]))
   end
 
-  test "an invitation is taken up when the invited person comes straight here", %{conn: conn} do
+  test "an invitation is accepted here first, then the person picks its organisation",
+       %{conn: conn} do
     owner = user_fixture()
     invited = confirm(user_fixture())
+    own = Orgs.ensure_personal_org(invited)
     {:ok, team} = Orgs.create_team_org(owner, "Client X")
-    {:ok, _} = Orgs.invite(team, invited.email, "operator", owner)
+    {:ok, invite} = Orgs.invite(team, invited.email, "operator", owner)
 
     {:ok, view, _html} = live(sign_in(conn, invited), link_path(site_params(key_pair())))
 
-    assert has_element?(view, ~s(#link-org option[value="#{team.uuid}"]))
+    # Opening the page joins nothing: the invitation waits to be accepted.
+    assert Orgs.role(team.uuid, invited.uuid) == nil
+    assert has_element?(view, "#pending-invite-#{invite.uuid}", "Client X")
+    refute has_element?(view, ~s(#link-org option[value="#{team.uuid}"]))
+
+    view |> element("#accept-invite-#{invite.uuid}") |> render_click()
     assert Orgs.role(team.uuid, invited.uuid) == "operator"
+    refute has_element?(view, "#pending-invite-#{invite.uuid}")
+
+    # The team's organisation is offered now; the person's own stays the one picked.
+    assert has_element?(view, ~s(#link-org option[value="#{team.uuid}"]))
+    assert has_element?(view, ~s(#link-org option[value="#{own.uuid}"][selected]))
+  end
+
+  test "an invitation declined here goes, and nobody is told", %{conn: conn} do
+    owner = user_fixture()
+    invited = confirm(user_fixture())
+    {:ok, team} = Orgs.create_team_org(owner, "Client X")
+    {:ok, invite} = Orgs.invite(team, invited.email, "operator", owner)
+
+    {:ok, view, _html} = live(sign_in(conn, invited), link_path(site_params(key_pair())))
+    view |> element("#decline-invite-#{invite.uuid}") |> render_click()
+
+    assert Orgs.invites(team.uuid) == []
+    assert Orgs.role(team.uuid, invited.uuid) == nil
+    refute has_element?(view, ~s(#link-org option[value="#{team.uuid}"]))
+
+    refute Repo.exists?(
+             from(e in PhoenixKit.Activity.Entry,
+               where: e.target_uuid == ^owner.uuid
+             )
+           )
   end
 
   test "deny sends the browser back with error=denied", %{conn: conn} do

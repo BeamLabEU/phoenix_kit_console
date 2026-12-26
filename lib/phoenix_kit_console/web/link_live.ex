@@ -7,6 +7,10 @@ defmodule PhoenixKitConsole.Web.LinkLive do
   personal organisation comes first and is the one preselected; an organisation they don't
   own says what they are in it, so a site never lands in someone else's by default.
 
+  The person's pending invitations are listed above, to accept or decline. Accepting one
+  only adds its organisation to the choice (when its level may approve links): the person
+  still picks it and approves.
+
   Approve sends the browser back to the site's callback with a single-use code; Deny sends it
   back with `error=denied`. A request whose parameters don't check out (a callback on
   another address, a bad key) shows why and sends nothing anywhere.
@@ -16,7 +20,7 @@ defmodule PhoenixKitConsole.Web.LinkLive do
 
   alias PhoenixKit.Utils.Routes
   alias PhoenixKitConsole.{Authz, Linking, Orgs}
-  alias PhoenixKitConsole.Web.{Context, TeamLive}
+  alias PhoenixKitConsole.Web.{Components, TeamLive}
 
   @impl true
   def mount(params, _session, socket) do
@@ -29,6 +33,7 @@ defmodule PhoenixKitConsole.Web.LinkLive do
       |> assign(:page_section_path, Routes.path("/admin/console"))
       |> assign(:user, user)
       |> assign(:picked, "new")
+      |> assign(:invites, [])
 
     socket =
       case user && request(params) do
@@ -37,11 +42,19 @@ defmodule PhoenixKitConsole.Web.LinkLive do
 
         {:ok, request} ->
           own = Orgs.ensure_personal_org(user)
-          # Someone invited in order to link a site comes straight here from that site.
-          Context.join_invites(socket, user)
           orgs = approvable_orgs(user, own)
 
-          assign(socket, request: request, error: nil, orgs: orgs, picked: first_pick(orgs))
+          # Someone invited in order to link a site comes straight here from that site: their
+          # invitations are listed to accept first, which adds the organisation to the choice
+          # (the person's own stays preselected).
+          assign(socket,
+            request: request,
+            error: nil,
+            orgs: orgs,
+            own: own,
+            picked: first_pick(orgs),
+            invites: Orgs.pending_invites(user)
+          )
 
         {:error, reason} ->
           assign(socket, request: nil, error: reason, orgs: [])
@@ -149,10 +162,37 @@ defmodule PhoenixKitConsole.Web.LinkLive do
     end
   end
 
+  def handle_event("accept_invite", %{"invite" => uuid}, %{assigns: %{request: req}} = socket)
+      when is_binary(uuid) and not is_nil(req),
+      do: {:noreply, invite_done(socket, :accept, Orgs.accept_invite(socket.assigns.user, uuid))}
+
+  def handle_event("decline_invite", %{"invite" => uuid}, %{assigns: %{request: req}} = socket)
+      when is_binary(uuid) and not is_nil(req),
+      do:
+        {:noreply, invite_done(socket, :decline, Orgs.decline_invite(socket.assigns.user, uuid))}
+
   def handle_event("deny", _params, %{assigns: %{request: req}} = socket) when not is_nil(req),
     do: {:noreply, redirect(socket, external: Linking.deny_url(req))}
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  # The choice is read again (an accepted team's organisation joins it); what was picked
+  # stays picked, so accepting never moves the site into the new team by itself.
+  defp invite_done(socket, action, result) do
+    {kind, text} = Components.invite_result(action, result)
+    user = socket.assigns.user
+    orgs = approvable_orgs(user, socket.assigns.own)
+
+    picked =
+      if socket.assigns.picked == "new" or
+           Enum.any?(orgs, fn {org, _} -> org.uuid == socket.assigns.picked end),
+         do: socket.assigns.picked,
+         else: first_pick(orgs)
+
+    socket
+    |> put_flash(kind, text)
+    |> assign(orgs: orgs, picked: picked, invites: Orgs.pending_invites(user))
+  end
 
   # The organisation the site joins: one the person may approve into, or a new one they
   # start here (and own).
@@ -205,6 +245,13 @@ defmodule PhoenixKitConsole.Web.LinkLive do
             <.icon name="hero-arrow-left" class="w-4 h-4" /> {gettext("Back to the console")}
           </.link>
         </div>
+
+        <Components.pending_invites :if={@request} rows={@invites} />
+        <p :if={@request && @invites != []} class="text-sm text-base-content/70" id="link-invites-help">
+          {gettext(
+            "Accept an invitation to link this site into that team's organisation; then choose it below."
+          )}
+        </p>
 
         <.form_section :if={@request} title={@request.name} icon="hero-link" id="link-request" body_class="space-y-4">
           <p class="text-sm text-base-content/70">

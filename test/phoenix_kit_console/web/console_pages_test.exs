@@ -185,7 +185,7 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
         |> form("#console-add-member-form", %{"email" => member.email, "role" => "viewer"})
         |> render_submit()
 
-      # An invitation: the email alone, until they open the console.
+      # An invitation: the email alone, until they accept it.
       assert html =~ "Invited"
       assert html =~ String.downcase(member.email)
       assert Orgs.role(org.uuid, member.uuid) == nil
@@ -199,8 +199,14 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
         |> Ecto.Changeset.change(confirmed_at: DateTime.utc_now() |> DateTime.truncate(:second))
         |> PhoenixKit.RepoHelper.repo().update!()
 
-      {:ok, _view, _} = live(sign_in(build_conn(), member), "/admin/console")
+      # Opening the console lists the invitation; it joins only when accepted.
+      {:ok, view, html} = live(sign_in(build_conn(), member), "/admin/console")
+      assert html =~ "pending-invites"
+      assert Orgs.role(org.uuid, member.uuid) == nil
+      [%{uuid: invite_uuid}] = Orgs.invites(org.uuid)
+      render_click(view, "accept_invite", %{"invite" => invite_uuid})
       assert Orgs.role(org.uuid, member.uuid) == "viewer"
+      refute render(view) =~ "pending-invite-#{invite_uuid}"
 
       {:ok, _view, html} =
         live(sign_in(build_conn(), member), "/admin/console/sites/#{s.site_id}/team")
