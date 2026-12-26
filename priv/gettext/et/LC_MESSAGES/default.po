@@ -11,42 +11,42 @@ msgstr ""
 "Language: et\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: lib/phoenix_kit_console/team_notices.ex:28
+#: lib/phoenix_kit_console/team_notices.ex:37
 #, elixir-autogen, elixir-format
 msgid "%{actor} added you to the team of %{sites}, as %{level}."
 msgstr "%{actor} lisas sind saidi %{sites} meeskonda, tasemega %{level}."
 
-#: lib/phoenix_kit_console/team_notices.ex:77
+#: lib/phoenix_kit_console/team_notices.ex:94
 #, elixir-autogen, elixir-format
 msgid "%{actor} changed your access to %{sites} to %{level}."
 msgstr "%{actor} muutis sinu ligipääsu saidile %{sites}: nüüd %{level}."
 
-#: lib/phoenix_kit_console/team_notices.ex:44
+#: lib/phoenix_kit_console/team_notices.ex:60
 #, elixir-autogen, elixir-format
 msgid "%{actor} invited you to the team of %{sites}, as %{level}. Open the console to join."
 msgstr "%{actor} kutsus sind saidi %{sites} meeskonda, tasemega %{level}. Liitumiseks ava konsool."
 
-#: lib/phoenix_kit_console/team_notices.ex:92
+#: lib/phoenix_kit_console/team_notices.ex:109
 #, elixir-autogen, elixir-format
 msgid "%{actor} removed you from the team of %{sites}."
 msgstr "%{actor} eemaldas sind saidi %{sites} meeskonnast."
 
-#: lib/phoenix_kit_console/team_notices.ex:176
+#: lib/phoenix_kit_console/team_notices.ex:303
 #, elixir-autogen, elixir-format
 msgid "%{a} and %{b}"
 msgstr "%{a} ja %{b}"
 
-#: lib/phoenix_kit_console/team_notices.ex:177
+#: lib/phoenix_kit_console/team_notices.ex:304
 #, elixir-autogen, elixir-format
 msgid "%{a}, %{b} and %{count} more"
 msgstr "%{a}, %{b} ja veel %{count}"
 
-#: lib/phoenix_kit_console/web/team_live.ex:505
+#: lib/phoenix_kit_console/web/team_live.ex:534
 #, elixir-autogen, elixir-format
 msgid "%{email} won't be able to join with it."
 msgstr "%{email} ei saa selle kutsega enam liituda."
 
-#: lib/phoenix_kit_console/web/team_live.ex:456
+#: lib/phoenix_kit_console/web/team_live.ex:485
 #, elixir-autogen, elixir-format
 msgid "%{name} will no longer see these sites."
 msgstr "%{name} ei näe neid saite enam."
@@ -71,7 +71,7 @@ msgstr "%{n} min tagasi"
 msgid "%{n}s ago"
 msgstr "%{n} s tagasi"
 
-#: lib/phoenix_kit_console/team_notices.ex:61
+#: lib/phoenix_kit_console/team_notices.ex:78
 #, elixir-autogen, elixir-format
 msgid "%{person} joined the team of %{sites}."
 msgstr "%{person} liitus saidi %{sites} meeskonnaga."
@@ -111,15 +111,15 @@ msgstr "Aktsepteeri see paigaldus"
 msgid "Accepted. The installation counts again from its next check-in."
 msgstr "Aktsepteeritud. Paigaldus läheb jälle arvesse alates järgmisest ühendusevõtust."
 
-#: lib/phoenix_kit_console/web/team_live.ex:441
-#: lib/phoenix_kit_console/web/team_live.ex:490
-#: lib/phoenix_kit_console/web/team_live.ex:555
+#: lib/phoenix_kit_console/web/team_live.ex:470
+#: lib/phoenix_kit_console/web/team_live.ex:519
+#: lib/phoenix_kit_console/web/team_live.ex:586
 #, elixir-autogen, elixir-format
 msgid "Access level"
 msgstr "Ligipääsutase"
 
-#: lib/phoenix_kit_console/web/team_live.ex:161
-#: lib/phoenix_kit_console/web/team_live.ex:169
+#: lib/phoenix_kit_console/web/team_live.ex:162
+#: lib/phoenix_kit_console/web/team_live.ex:170
 #, elixir-autogen, elixir-format
 msgid "Access level changed."
 msgstr "Ligipääsutase muudetud."
@@ -130,18 +130,18 @@ msgstr "Ligipääsutase muudetud."
 msgid "Add a site"
 msgstr "Lisa sait"
 
-#: lib/phoenix_kit_console/web/sites_live.ex:340
-#: lib/phoenix_kit_console/web/sites_live.ex:345
+#: lib/phoenix_kit_console/web/sites_live.ex:342
+#: lib/phoenix_kit_console/web/sites_live.ex:347
 #, elixir-autogen, elixir-format
 msgid "Add site"
 msgstr "Lisa sait"
 
-#: lib/phoenix_kit_console/web/sites_live.ex:147
+#: lib/phoenix_kit_console/web/sites_live.ex:149
 #, elixir-autogen, elixir-format
 msgid "Add your first site"
 msgstr "Lisa oma esimene sait"
 
-#: lib/phoenix_kit_console/web/team_live.ex:591
+#: lib/phoenix_kit_console/web/team_live.ex:622
 #, elixir-autogen, elixir-format
 msgid "Adding…"
 msgstr "Lisamine…"
@@ -177,27 +177,27 @@ msgstr "Tagasi saitide juurde"
 msgid "Came back from a restore"
 msgstr "Tuli tagasi taastamisest"
 
-#: lib/phoenix_kit_console/web/team_live.ex:507
+#: lib/phoenix_kit_console/web/team_live.ex:536
 #, elixir-autogen, elixir-format
 msgid "Cancel invitation"
 msgstr "Tühista kutse"
 
-#: lib/phoenix_kit_console/web/team_live.ex:503
+#: lib/phoenix_kit_console/web/team_live.ex:532
 #, elixir-autogen, elixir-format
 msgid "Cancel the invitation"
 msgstr "Tühista kutse"
 
-#: lib/phoenix_kit_console/web/team_live.ex:506
+#: lib/phoenix_kit_console/web/team_live.ex:535
 #, elixir-autogen, elixir-format
 msgid "Cancel the invitation?"
 msgstr "Kas tühistada kutse?"
 
-#: lib/phoenix_kit_console/web/sites_live.ex:226
+#: lib/phoenix_kit_console/web/sites_live.ex:228
 #, elixir-autogen, elixir-format
 msgid "Checked in"
 msgstr "Võttis ühendust"
 
-#: lib/phoenix_kit_console/web/team_live.ex:531
+#: lib/phoenix_kit_console/web/team_live.ex:560
 #, elixir-autogen, elixir-format
 msgid "Clear"
 msgstr "Tühjenda"
@@ -210,7 +210,7 @@ msgstr "Tühjenda"
 msgid "Console"
 msgstr "Konsool"
 
-#: lib/phoenix_kit_console/team_notices.ex:133
+#: lib/phoenix_kit_console/team_notices.ex:260
 #, elixir-autogen, elixir-format
 msgid "Console team"
 msgstr "Konsooli meeskond"
@@ -240,7 +240,7 @@ msgstr "Keeldu"
 msgid "Details"
 msgstr "Üksikasjad"
 
-#: lib/phoenix_kit_console/web/team_live.ex:541
+#: lib/phoenix_kit_console/web/team_live.ex:570
 #, elixir-autogen, elixir-format
 msgid "Email"
 msgstr "E-post"
@@ -266,40 +266,25 @@ msgstr "Ebaõnnestunud tööd, 24 h"
 msgid "Give the new organisation a name."
 msgstr "Anna uuele organisatsioonile nimi."
 
-#: lib/phoenix_kit_console/web/team_live.ex:550
-#, elixir-autogen, elixir-format
-msgid "If they have an account here, they get a notification. They join when they next open the console."
-msgstr "Kui tal on siin konto, saab ta teavituse. Ta liitub, kui järgmine kord konsooli avab."
-
 #: lib/phoenix_kit_console/web/add_site_live.ex:43
 #, elixir-autogen, elixir-format
 msgid "In the site you want to add, go to its admin, then Settings → Console."
 msgstr "Ava lisatava saidi haldusliides ja mine sealt Seaded → Konsool."
 
-#: lib/phoenix_kit_console/web/team_live.ex:177
+#: lib/phoenix_kit_console/web/team_live.ex:178
 #, elixir-autogen, elixir-format
 msgid "Invitation cancelled."
 msgstr "Kutse tühistatud."
 
-#: lib/phoenix_kit_console/web/team_live.ex:592
+#: lib/phoenix_kit_console/web/team_live.ex:623
 #, elixir-autogen, elixir-format
 msgid "Invite"
 msgstr "Kutsu"
 
-#: lib/phoenix_kit_console/web/team_live.ex:517
+#: lib/phoenix_kit_console/web/team_live.ex:546
 #, elixir-autogen, elixir-format
 msgid "Invite someone"
 msgstr "Kutsu keegi"
-
-#: lib/phoenix_kit_console/web/team_live.ex:145
-#, elixir-autogen, elixir-format
-msgid "Invited %{email}. They join when they next open the console."
-msgstr "Kutse saadetud: %{email}. Ta liitub, kui järgmine kord konsooli avab."
-
-#: lib/phoenix_kit_console/web/team_live.ex:476
-#, elixir-autogen, elixir-format
-msgid "Invited · joins when they open the console"
-msgstr "Kutsutud · liitub, kui avab konsooli"
 
 #: lib/phoenix_kit_console/web/core_overview.ex:277
 #, elixir-autogen, elixir-format
@@ -312,7 +297,7 @@ msgstr "Tööjärjekorrad"
 msgid "Link a site"
 msgstr "Seo sait"
 
-#: lib/phoenix_kit_console/web/sites_live.ex:140
+#: lib/phoenix_kit_console/web/sites_live.ex:142
 #, elixir-autogen, elixir-format
 msgid "Link your PhoenixKit sites to see them in one place: whether they are up, their versions, and what each one chooses to share."
 msgstr "Seo oma PhoenixKiti saidid, et näha neid ühes kohas: kas nad töötavad, nende versioonid ja see, mida iga sait otsustab jagada."
@@ -348,7 +333,7 @@ msgstr "Nimi"
 msgid "Name of the new organisation"
 msgstr "Uue organisatsiooni nimi"
 
-#: lib/phoenix_kit_console/web/sites_live.ex:353
+#: lib/phoenix_kit_console/web/sites_live.ex:355
 #, elixir-autogen, elixir-format
 msgid "Needs attention"
 msgstr "Vajab tähelepanu"
@@ -358,7 +343,7 @@ msgstr "Vajab tähelepanu"
 msgid "New organisation…"
 msgstr "Uus organisatsioon…"
 
-#: lib/phoenix_kit_console/web/team_live.ex:291
+#: lib/phoenix_kit_console/web/team_live.ex:305
 #, elixir-autogen, elixir-format
 msgid "No account here has that email address."
 msgstr "Ühelgi siinsel kontol pole sellist e-posti aadressi."
@@ -369,17 +354,17 @@ msgid "No check-in has arrived for a while (they come about every %{n} seconds).
 msgstr "Sait pole mõnda aega ühendust võtnud (tavaliselt võtab umbes iga %{n} s järel)."
 
 #: lib/phoenix_kit_console/web/site_live.ex:855
-#: lib/phoenix_kit_console/web/sites_live.ex:228
+#: lib/phoenix_kit_console/web/sites_live.ex:230
 #, elixir-autogen, elixir-format
 msgid "No check-in yet"
 msgstr "Pole veel ühendust võtnud"
 
-#: lib/phoenix_kit_console/web/team_live.ex:537
+#: lib/phoenix_kit_console/web/team_live.ex:566
 #, elixir-autogen, elixir-format
 msgid "No matches"
 msgstr "Vasteid pole"
 
-#: lib/phoenix_kit_console/web/sites_live.ex:138
+#: lib/phoenix_kit_console/web/sites_live.ex:140
 #, elixir-autogen, elixir-format
 msgid "No sites yet"
 msgstr "Saite veel pole"
@@ -437,7 +422,7 @@ msgstr "Võrgus, loome reaalajas ühendust…"
 msgid "Only an owner can accept an installation."
 msgstr "Paigaldust saab aktsepteerida ainult omanik."
 
-#: lib/phoenix_kit_console/web/team_live.ex:290
+#: lib/phoenix_kit_console/web/team_live.ex:304
 #, elixir-autogen, elixir-format
 msgid "Only an owner can change the team."
 msgstr "Meeskonda saab muuta ainult omanik."
@@ -447,13 +432,13 @@ msgstr "Meeskonda saab muuta ainult omanik."
 msgid "Only an owner can revoke a site."
 msgstr "Saidi seost saab tühistada ainult omanik."
 
-#: lib/phoenix_kit_console/web/sites_live.ex:258
-#: lib/phoenix_kit_console/web/sites_live.ex:264
+#: lib/phoenix_kit_console/web/sites_live.ex:260
+#: lib/phoenix_kit_console/web/sites_live.ex:266
 #, elixir-autogen, elixir-format
 msgid "Open"
 msgstr "Ava"
 
-#: lib/phoenix_kit_console/team_notices.ex:141
+#: lib/phoenix_kit_console/team_notices.ex:268
 #, elixir-autogen, elixir-format
 msgid "Open the console"
 msgstr "Ava konsool"
@@ -463,8 +448,8 @@ msgstr "Ava konsool"
 msgid "Open the site's console settings"
 msgstr "Ava saidi konsooliseaded"
 
-#: lib/phoenix_kit_console/team_notices.ex:192
-#: lib/phoenix_kit_console/web/team_live.ex:319
+#: lib/phoenix_kit_console/team_notices.ex:319
+#: lib/phoenix_kit_console/web/team_live.ex:348
 #, elixir-autogen, elixir-format
 msgid "Operator"
 msgstr "Operaator"
@@ -474,13 +459,13 @@ msgstr "Operaator"
 msgid "Organisation"
 msgstr "Organisatsioon"
 
-#: lib/phoenix_kit_console/team_notices.ex:191
-#: lib/phoenix_kit_console/web/team_live.ex:318
+#: lib/phoenix_kit_console/team_notices.ex:318
+#: lib/phoenix_kit_console/web/team_live.ex:347
 #, elixir-autogen, elixir-format
 msgid "Owner"
 msgstr "Omanik"
 
-#: lib/phoenix_kit_console/web/team_live.ex:520
+#: lib/phoenix_kit_console/web/team_live.ex:549
 #, elixir-autogen, elixir-format
 msgid "Person"
 msgstr "Isik"
@@ -500,22 +485,22 @@ msgstr "Vajuta „Ühenda“ ja kinnita seejärel siin"
 msgid "Problem"
 msgstr "Probleem"
 
-#: lib/phoenix_kit_console/web/team_live.ex:458
+#: lib/phoenix_kit_console/web/team_live.ex:487
 #, elixir-autogen, elixir-format
 msgid "Remove"
 msgstr "Eemalda"
 
-#: lib/phoenix_kit_console/web/team_live.ex:454
+#: lib/phoenix_kit_console/web/team_live.ex:483
 #, elixir-autogen, elixir-format
 msgid "Remove from the team"
 msgstr "Eemalda meeskonnast"
 
-#: lib/phoenix_kit_console/web/team_live.ex:457
+#: lib/phoenix_kit_console/web/team_live.ex:486
 #, elixir-autogen, elixir-format
 msgid "Remove from the team?"
 msgstr "Kas eemaldada meeskonnast?"
 
-#: lib/phoenix_kit_console/web/team_live.ex:191
+#: lib/phoenix_kit_console/web/team_live.ex:192
 #, elixir-autogen, elixir-format
 msgid "Removed from the team."
 msgstr "Meeskonnast eemaldatud."
@@ -546,20 +531,20 @@ msgstr "Tühista seos"
 msgid "Revoked"
 msgstr "Tühistatud"
 
-#: lib/phoenix_kit_console/web/team_live.ex:536
+#: lib/phoenix_kit_console/web/team_live.ex:565
 #, elixir-autogen, elixir-format
 msgid "Searching…"
 msgstr "Otsimine…"
 
-#: lib/phoenix_kit_console/web/team_live.ex:328
+#: lib/phoenix_kit_console/web/team_live.ex:357
 #, elixir-autogen, elixir-format
 msgid "Sees everything, changes nothing."
 msgstr "Näeb kõike, ei muuda midagi."
 
 #: lib/phoenix_kit_console.ex:242
 #: lib/phoenix_kit_console/web/site_live.ex:179
-#: lib/phoenix_kit_console/web/sites_live.ex:268
-#: lib/phoenix_kit_console/web/sites_live.ex:274
+#: lib/phoenix_kit_console/web/sites_live.ex:270
+#: lib/phoenix_kit_console/web/sites_live.ex:276
 #, elixir-autogen, elixir-format
 msgid "Settings"
 msgstr "Seaded"
@@ -590,46 +575,46 @@ msgstr "Registreerumine avatud"
 msgid "Site key"
 msgstr "Saidi võti"
 
-#: lib/phoenix_kit_console/team_notices.ex:199
+#: lib/phoenix_kit_console/team_notices.ex:326
 #, elixir-autogen, elixir-format
 msgid "Someone"
 msgstr "Keegi"
 
 #: lib/phoenix_kit_console/web/site_live.ex:967
-#: lib/phoenix_kit_console/web/sites_live.ex:247
+#: lib/phoenix_kit_console/web/sites_live.ex:249
 #, elixir-autogen, elixir-format
 msgid "Status"
 msgstr "Olek"
 
 #: lib/phoenix_kit_console.ex:241
-#: lib/phoenix_kit_console/web/sites_live.ex:170
+#: lib/phoenix_kit_console/web/sites_live.ex:172
 #: lib/phoenix_kit_console/web/team_live.ex:85
 #: lib/phoenix_kit_console/web/team_live.ex:87
 #, elixir-autogen, elixir-format
 msgid "Team"
 msgstr "Meeskond"
 
-#: lib/phoenix_kit_console/web/team_live.ex:292
+#: lib/phoenix_kit_console/web/team_live.ex:306
 #, elixir-autogen, elixir-format
 msgid "That account is already in the team."
 msgstr "See konto on juba meeskonnas."
 
-#: lib/phoenix_kit_console/web/team_live.ex:315
+#: lib/phoenix_kit_console/web/team_live.ex:344
 #, elixir-autogen, elixir-format
 msgid "That didn't work."
 msgstr "See ei õnnestunud."
 
-#: lib/phoenix_kit_console/web/team_live.ex:293
+#: lib/phoenix_kit_console/web/team_live.ex:307
 #, elixir-autogen, elixir-format
 msgid "That email is already invited."
 msgstr "See e-posti aadress on juba kutsutud."
 
-#: lib/phoenix_kit_console/web/team_live.ex:300
+#: lib/phoenix_kit_console/web/team_live.ex:329
 #, elixir-autogen, elixir-format
 msgid "That has changed in the meantime."
 msgstr "See on vahepeal muutunud."
 
-#: lib/phoenix_kit_console/web/team_live.ex:294
+#: lib/phoenix_kit_console/web/team_live.ex:308
 #, elixir-autogen, elixir-format
 msgid "That isn't an email address."
 msgstr "See ei ole e-posti aadress."
@@ -644,17 +629,17 @@ msgstr "Seda saiti sinu konsoolis pole."
 msgid "The console can't start live view for this site itself: its address isn't https, or wake-up calls get no answer (a firewall, a private network, a password in front of it, or the site is paused). It still goes live at its next check-in, within a few minutes. To make it instant, the site's admin can turn on \"Always stay connected\" in its Settings → Console."
 msgstr "Konsool ei saa selle saidi reaalajavaadet ise käivitada: saidi aadress ei ole https või äratuskutsed jäävad vastuseta (tulemüür, privaatvõrk, saidi ees olev parool või sait on peatatud). Reaalajavaade käivitub siiski saidi järgmisel ühendusevõtul, mõne minuti jooksul. Et see toimuks kohe, saab saidi administraator lülitada sisse valiku „Püsi alati ühenduses“ saidi lehel Seaded → Konsool."
 
-#: lib/phoenix_kit_console/web/team_live.ex:394
+#: lib/phoenix_kit_console/web/team_live.ex:423
 #, elixir-autogen, elixir-format
 msgid "The people who see the %{count} sites of %{org}. The same team sees all of them."
 msgstr "Inimesed, kes näevad organisatsiooni %{org} saite (%{count}). Sama meeskond näeb neid kõiki."
 
-#: lib/phoenix_kit_console/web/team_live.ex:399
+#: lib/phoenix_kit_console/web/team_live.ex:428
 #, elixir-autogen, elixir-format
 msgid "The people who see this site, and what each of them may do."
 msgstr "Inimesed, kes seda saiti näevad, ja see, mida igaüks neist teha tohib."
 
-#: lib/phoenix_kit_console/web/team_live.ex:389
+#: lib/phoenix_kit_console/web/team_live.ex:418
 #, elixir-autogen, elixir-format
 msgid "The people who see your %{count} sites. The same team sees all of them."
 msgstr "Inimesed, kes näevad sinu saite (%{count}). Sama meeskond näeb neid kõiki."
@@ -749,12 +734,12 @@ msgstr "Saidi nimi ja see, mida ta jagab, määratakse saidil endal, lehel Seade
 msgid "The site's return address is not on the site itself, so it is refused."
 msgstr "Saidi tagasipöördumisaadress ei asu saidil endal, seega see lükatakse tagasi."
 
-#: lib/phoenix_kit_console/web/team_live.ex:301
+#: lib/phoenix_kit_console/web/team_live.ex:330
 #, elixir-autogen, elixir-format
 msgid "The team needs at least one owner."
 msgstr "Meeskonnal peab olema vähemalt üks omanik."
 
-#: lib/phoenix_kit_console/web/team_live.ex:426
+#: lib/phoenix_kit_console/web/team_live.ex:455
 #, elixir-autogen, elixir-format
 msgid "The team needs at least one owner. Make someone else an owner first."
 msgstr "Meeskonnal peab olema vähemalt üks omanik. Tee kõigepealt keegi teine omanikuks."
@@ -789,12 +774,7 @@ msgstr "Kokku"
 msgid "Try again"
 msgstr "Proovi uuesti"
 
-#: lib/phoenix_kit_console/web/site_live.ex:935
-#, elixir-autogen, elixir-format
-msgid "Two installations of this site checked in with the same link: its database was probably copied to another server (staging made from production). Nothing from it counts until you decide. Revoke the link in Settings, then link the copy you keep again."
-msgstr "Selle saidi kaks paigaldust võtsid ühendust sama seosega: tõenäoliselt kopeeriti saidi andmebaas teise serverisse (näiteks testkeskkond tehti töökeskkonnast). Kuni sa pole otsustanud, ei lähe sellelt saidilt midagi arvesse. Tühista seos seadetes ja seo seejärel uuesti see koopia, mille alles jätad."
-
-#: lib/phoenix_kit_console/web/team_live.ex:534
+#: lib/phoenix_kit_console/web/team_live.ex:563
 #, elixir-autogen, elixir-format
 msgid "Type a name or email…"
 msgstr "Sisesta nimi või e-post…"
@@ -827,18 +807,18 @@ msgstr "Kasutajad"
 msgid "Versions"
 msgstr "Versioonid"
 
-#: lib/phoenix_kit_console/team_notices.ex:193
-#: lib/phoenix_kit_console/web/team_live.ex:320
+#: lib/phoenix_kit_console/team_notices.ex:320
+#: lib/phoenix_kit_console/web/team_live.ex:349
 #, elixir-autogen, elixir-format
 msgid "Viewer"
 msgstr "Vaataja"
 
-#: lib/phoenix_kit_console/web/sites_live.ex:286
+#: lib/phoenix_kit_console/web/sites_live.ex:288
 #, elixir-autogen, elixir-format
 msgid "Visit"
 msgstr "Külasta"
 
-#: lib/phoenix_kit_console/web/sites_live.ex:280
+#: lib/phoenix_kit_console/web/sites_live.ex:282
 #, elixir-autogen, elixir-format
 msgid "Visit site"
 msgstr "Külasta saiti"
@@ -879,13 +859,13 @@ msgstr "Kuni kellelgi on see sait siin avatud, hoiab sait konsooliga otseühendu
 msgid "You can't link sites into that organisation."
 msgstr "Sa ei saa sellesse organisatsiooni saite siduda."
 
-#: lib/phoenix_kit_console/web/team_live.ex:298
+#: lib/phoenix_kit_console/web/team_live.ex:327
 #, elixir-autogen, elixir-format
 msgid "Your personal sites have one owner. To share ownership, use a team organisation."
 msgstr "Sinu isiklikel saitidel on üks omanik. Omanikuõiguse jagamiseks kasuta meeskonna organisatsiooni."
 
-#: lib/phoenix_kit_console/team_notices.ex:184
-#: lib/phoenix_kit_console/team_notices.ex:189
+#: lib/phoenix_kit_console/team_notices.ex:311
+#: lib/phoenix_kit_console/team_notices.ex:316
 #, elixir-autogen, elixir-format
 msgid "a console organisation"
 msgstr "konsooli organisatsioon"
@@ -912,7 +892,7 @@ msgstr "just praegu"
 msgid "last check-in"
 msgstr "viimane ühendusevõtt"
 
-#: lib/phoenix_kit_console/web/team_live.ex:546
+#: lib/phoenix_kit_console/web/team_live.ex:575
 #, elixir-autogen, elixir-format
 msgid "name@example.com"
 msgstr "nimi@example.com"
@@ -942,7 +922,7 @@ msgstr "uueneb umbes iga %{n} s järel"
 msgid "yes"
 msgstr "jah"
 
-#: lib/phoenix_kit_console/web/team_live.ex:415
+#: lib/phoenix_kit_console/web/team_live.ex:444
 #, elixir-autogen, elixir-format
 msgid "you"
 msgstr "sina"
@@ -997,29 +977,17 @@ msgstr "Viimased 24 tundi"
 msgid "No history for this period yet: the console keeps a number from the site's check-ins once it changes."
 msgstr "Selle perioodi kohta pole veel ajalugu: konsool salvestab arvu saidi sisseregistreerimistest, kui see muutub."
 
-#: lib/phoenix_kit_console/web/site_live.ex:666
-#, elixir-autogen, elixir-format
-msgid "The console couldn't store what the site's last check-in shared; the site sends it again."
-msgstr "Konsool ei saanud salvestada seda, mida sait viimases sisseregistreerimises jagas; sait saadab selle uuesti."
-
 #: lib/phoenix_kit_console/web/site_live.ex:660
 #, elixir-autogen, elixir-format
 msgid "The console refused the site's list of shared items (too many, or not well formed), so nothing it shares is updated. Its admin can switch some items off in the site's Settings → Console."
 msgstr "Konsool lükkas saidi jagatavate üksuste loendi tagasi (liiga palju või vigane), seega ei uuendata midagi, mida sait jagab. Saidi administraator saab mõned üksused välja lülitada saidi lehel Seaded → Konsool."
-
-#: lib/phoenix_kit_console/web/site_live.ex:643
-#, elixir-autogen, elixir-format
-msgid "The site's last check-in sent more than this console stores at once: %{count} item waits for its next check-in."
-msgid_plural "The site's last check-in sent more than this console stores at once: %{count} items wait for its next check-in."
-msgstr[0] "Saidi viimane sisseregistreerimine saatis rohkem, kui see konsool korraga salvestab: %{count} üksus ootab järgmist sisseregistreerimist."
-msgstr[1] "Saidi viimane sisseregistreerimine saatis rohkem, kui see konsool korraga salvestab: %{count} üksust ootavad järgmist sisseregistreerimist."
 
 #: lib/phoenix_kit_console/web/site_live.ex:725
 #, elixir-autogen, elixir-format
 msgid "Year"
 msgstr "Aasta"
 
-#: lib/phoenix_kit_console/web/team_live.ex:378
+#: lib/phoenix_kit_console/web/team_live.ex:407
 #, elixir-autogen, elixir-format
 msgid "%{org} has no sites yet. The people here will see every site linked into it, and what each of them may do is set below."
 msgstr "Organisatsioonil %{org} pole veel saite. Siinsed inimesed näevad iga saiti, mis sellega seotakse; mida igaüks teha tohib, on määratud allpool."
@@ -1049,7 +1017,7 @@ msgstr "Loo organisatsioon"
 msgid "Creating…"
 msgstr "Loon…"
 
-#: lib/phoenix_kit_console/web/team_live.ex:323
+#: lib/phoenix_kit_console/web/team_live.ex:352
 #, elixir-autogen, elixir-format
 msgid "Everything: the team, and linking and revoking sites."
 msgstr "Kõik: meeskond ning saitide sidumine ja seose tühistamine."
@@ -1061,13 +1029,13 @@ msgstr "Sait lõpetab aruandmise, kuni selle admin ta uuesti seob."
 
 #: lib/phoenix_kit_console.ex:244
 #: lib/phoenix_kit_console/web/new_org_live.ex:19
-#: lib/phoenix_kit_console/web/sites_live.ex:150
-#: lib/phoenix_kit_console/web/sites_live.ex:192
+#: lib/phoenix_kit_console/web/sites_live.ex:152
+#: lib/phoenix_kit_console/web/sites_live.ex:194
 #, elixir-autogen, elixir-format
 msgid "New organisation"
 msgstr "Uus organisatsioon"
 
-#: lib/phoenix_kit_console/web/sites_live.ex:174
+#: lib/phoenix_kit_console/web/sites_live.ex:176
 #, elixir-autogen, elixir-format
 msgid "No sites in this organisation yet. Choose it when you approve a site."
 msgstr "Selles organisatsioonis pole veel saite. Vali see saidi kinnitamisel."
@@ -1077,7 +1045,7 @@ msgstr "Selles organisatsioonis pole veel saite. Vali see saidi kinnitamisel."
 msgid "Revoke this site's link?"
 msgstr "Tühistada selle saidi seos?"
 
-#: lib/phoenix_kit_console/web/team_live.ex:326
+#: lib/phoenix_kit_console/web/team_live.ex:355
 #, elixir-autogen, elixir-format
 msgid "Sees everything and can approve new sites into the organisation."
 msgstr "Näeb kõike ja saab kinnitada organisatsiooni uusi saite."
@@ -1087,12 +1055,12 @@ msgstr "Näeb kõike ja saab kinnitada organisatsiooni uusi saite."
 msgid "That organisation isn't in your console."
 msgstr "Seda organisatsiooni sinu konsoolis pole."
 
-#: lib/phoenix_kit_console/web/team_live.ex:385
+#: lib/phoenix_kit_console/web/team_live.ex:414
 #, elixir-autogen, elixir-format
 msgid "The people who see the sites of %{org}, and what each of them may do."
 msgstr "Inimesed, kes näevad organisatsiooni %{org} saite, ja see, mida igaüks neist teha tohib."
 
-#: lib/phoenix_kit_console/web/team_live.ex:383
+#: lib/phoenix_kit_console/web/team_live.ex:412
 #, elixir-autogen, elixir-format
 msgid "The people who see your sites, and what each of them may do."
 msgstr "Inimesed, kes näevad sinu saite, ja see, mida igaüks neist teha tohib."
@@ -1112,7 +1080,7 @@ msgstr "Siin pole ühtegi sidumistaotlust."
 msgid "To link a site, start on that site: in its admin, open Settings → Console, enter this console's address and press Connect. It brings you back here with everything filled in."
 msgstr "Saidi sidumiseks alusta sellest saidist: ava selle adminis Seaded → Konsool, sisesta selle konsooli aadress ja vajuta Ühenda. See toob sind siia tagasi, kõik juba täidetud."
 
-#: lib/phoenix_kit_console/web/sites_live.ex:324
+#: lib/phoenix_kit_console/web/sites_live.ex:326
 #, elixir-autogen, elixir-format
 msgid "Unlinked %{date}"
 msgstr "Seos eemaldatud %{date}"
@@ -1122,7 +1090,7 @@ msgstr "Seos eemaldatud %{date}"
 msgid "Unlinked since %{date}: its link was revoked here, or the site removed it. It no longer reports, and what it shared is gone. Its admin can link it again from the site's Settings → Console."
 msgstr "Seos eemaldatud alates %{date}: see tühistati siin või eemaldas sait selle ise. Sait ei anna enam aru ja see, mida ta jagas, on kustutatud. Selle admin saab saidi uuesti siduda saidi menüüst Seaded → Konsool."
 
-#: lib/phoenix_kit_console/web/sites_live.ex:311
+#: lib/phoenix_kit_console/web/sites_live.ex:313
 #, elixir-autogen, elixir-format
 msgid "Unlinked sites (%{count})"
 msgstr "Seoseta saidid (%{count})"
@@ -1138,72 +1106,72 @@ msgstr "Tunnis saad kinnitada kuni %{limit} seost. Järgmise saad kinnitada %{mi
 msgid "You can start up to %{limit} organisations an hour. Try again later."
 msgstr "Tunnis saad luua kuni %{limit} organisatsiooni. Proovi hiljem uuesti."
 
-#: lib/phoenix_kit_console/web/sites_live.ex:329
+#: lib/phoenix_kit_console/web/sites_live.ex:331
 #, elixir-autogen, elixir-format
 msgid "The %{shown} most recent are shown."
 msgstr "Näidatakse %{shown} viimast."
 
-#: lib/phoenix_kit_console/web/team_live.ex:627
+#: lib/phoenix_kit_console/web/team_live.ex:681
 #, elixir-autogen, elixir-format
 msgid "%{org} and its team and invitations go. It has no sites."
 msgstr "%{org} kustutatakse koos meeskonna ja kutsetega. Sellel pole saite."
 
-#: lib/phoenix_kit_console/web/team_live.ex:207
+#: lib/phoenix_kit_console/web/team_live.ex:221
 #, elixir-autogen, elixir-format
 msgid "%{org} was deleted."
 msgstr "%{org} on kustutatud."
 
-#: lib/phoenix_kit_console/web/team_live.ex:308
+#: lib/phoenix_kit_console/web/team_live.ex:337
 #, elixir-autogen, elixir-format
 msgid "A site was approved into this organisation in the last hour. It can be deleted an hour after the last approval."
 msgstr "Sellesse organisatsiooni kinnitati viimase tunni jooksul sait. Selle saab kustutada tund pärast viimast kinnitust."
 
-#: lib/phoenix_kit_console/web/team_live.ex:629
+#: lib/phoenix_kit_console/web/team_live.ex:683
 #, elixir-autogen, elixir-format
 msgid "Delete"
 msgstr "Kustuta"
 
-#: lib/phoenix_kit_console/web/team_live.ex:633
+#: lib/phoenix_kit_console/web/team_live.ex:687
 #, elixir-autogen, elixir-format
 msgid "Delete the organisation"
 msgstr "Kustuta organisatsioon"
 
-#: lib/phoenix_kit_console/web/team_live.ex:628
+#: lib/phoenix_kit_console/web/team_live.ex:682
 #, elixir-autogen, elixir-format
 msgid "Delete the organisation?"
 msgstr "Kas kustutada organisatsioon?"
 
-#: lib/phoenix_kit_console/web/team_live.ex:612
+#: lib/phoenix_kit_console/web/team_live.ex:666
 #, elixir-autogen, elixir-format
 msgid "Leave"
 msgstr "Lahku"
 
-#: lib/phoenix_kit_console/web/team_live.ex:616
+#: lib/phoenix_kit_console/web/team_live.ex:670
 #, elixir-autogen, elixir-format
 msgid "Leave the organisation"
 msgstr "Lahku organisatsioonist"
 
-#: lib/phoenix_kit_console/web/team_live.ex:611
+#: lib/phoenix_kit_console/web/team_live.ex:665
 #, elixir-autogen, elixir-format
 msgid "Leave the organisation?"
 msgstr "Kas lahkuda organisatsioonist?"
 
-#: lib/phoenix_kit_console/web/team_live.ex:304
+#: lib/phoenix_kit_console/web/team_live.ex:333
 #, elixir-autogen, elixir-format
 msgid "Only an organisation without sites can be deleted. Revoke its sites first."
 msgstr "Kustutada saab ainult saitideta organisatsiooni. Tühista kõigepealt selle saidid."
 
-#: lib/phoenix_kit_console/web/team_live.ex:220
+#: lib/phoenix_kit_console/web/team_live.ex:234
 #, elixir-autogen, elixir-format
 msgid "You left %{org}."
 msgstr "Lahkusid organisatsioonist %{org}."
 
-#: lib/phoenix_kit_console/web/team_live.ex:610
+#: lib/phoenix_kit_console/web/team_live.ex:664
 #, elixir-autogen, elixir-format
 msgid "You will no longer see the sites of %{org}."
 msgstr "Sa ei näe enam organisatsiooni %{org} saite."
 
-#: lib/phoenix_kit_console/web/team_live.ex:313
+#: lib/phoenix_kit_console/web/team_live.ex:342
 #, elixir-autogen, elixir-format
 msgid "Your personal organisation can't be left or deleted."
 msgstr "Isiklikust organisatsioonist ei saa lahkuda ega seda kustutada."
@@ -1232,3 +1200,81 @@ msgstr "Sait ei jaga midagi PhoenixKitist endast. See, mida ta jagab, on tema mo
 #, elixir-autogen, elixir-format
 msgid "The site shows both key fingerprints on its Console settings page; they match these."
 msgstr "Sait näitab mõlema võtme sõrmejälge oma konsooliseadete lehel; need kattuvad siinsetega."
+
+#: lib/phoenix_kit_console/team_notices.ex:146
+#, elixir-autogen, elixir-format
+msgid "%{actor} deleted the console organisation %{org}."
+msgstr "%{actor} kustutas konsooli organisatsiooni %{org}."
+
+#: lib/phoenix_kit_console/team_notices.ex:126
+#, elixir-autogen, elixir-format
+msgid "%{person} left the team of %{sites}."
+msgstr "%{person} lahkus saidi %{sites} meeskonnast."
+
+#: lib/phoenix_kit_console/web/team_live.ex:579
+#, elixir-autogen, elixir-format
+msgid "If they have an account here, they get a notification. They join when they next open the console, once that email address is confirmed."
+msgstr "Kui tal on siin konto, saab ta teavituse. Ta liitub, kui avab järgmine kord konsooli, kui see e-posti aadress on kinnitatud."
+
+#: lib/phoenix_kit_console/web/team_live.ex:145
+#, elixir-autogen, elixir-format
+msgid "Invited %{email}. They join when they next open the console with that email address confirmed."
+msgstr "%{email} on kutsutud. Ta liitub, kui avab järgmine kord konsooli kinnitatud e-posti aadressiga."
+
+#: lib/phoenix_kit_console/web/team_live.ex:505
+#, elixir-autogen, elixir-format
+msgid "Invited · joins when they open the console with this email confirmed"
+msgstr "Kutsutud · liitub, kui avab konsooli selle kinnitatud e-posti aadressiga"
+
+#: lib/phoenix_kit_console/web/team_live.ex:631
+#: lib/phoenix_kit_console/web/team_live.ex:636
+#, elixir-autogen, elixir-format
+msgid "Organisation name"
+msgstr "Organisatsiooni nimi"
+
+#: lib/phoenix_kit_console/web/team_live.ex:647
+#, elixir-autogen, elixir-format
+msgid "Rename"
+msgstr "Nimeta ümber"
+
+#: lib/phoenix_kit_console/web/team_live.ex:646
+#, elixir-autogen, elixir-format
+msgid "Saving…"
+msgstr "Salvestamine…"
+
+#: lib/phoenix_kit_console/web/site_live.ex:666
+#, elixir-autogen, elixir-format
+msgid "The console couldn't store what the site's last check-in shared. The site sends it again with its next update, which for hourly or daily items can take up to an hour or a day."
+msgstr "Konsool ei saanud salvestada seda, mida sait viimases sisseregistreerimises jagas. Sait saadab selle uuesti järgmise uuendusega, mis tunni- või päevapõhiste üksuste puhul võib võtta kuni tunni või päeva."
+
+#: lib/phoenix_kit_console/web/team_live.ex:208
+#, elixir-autogen, elixir-format
+msgid "The organisation is now called %{org}."
+msgstr "Organisatsiooni nimi on nüüd %{org}."
+
+#: lib/phoenix_kit_console/web/team_live.ex:323
+#, elixir-autogen, elixir-format
+msgid "The organisation needs a name."
+msgstr "Organisatsioonil peab olema nimi."
+
+#: lib/phoenix_kit_console/web/site_live.ex:643
+#, elixir-autogen, elixir-format
+msgid "The site's last check-in sent more than this console stores at once: %{count} item was left for later. The site sends it again with its next update, which for an hourly or daily item can take up to an hour or a day."
+msgid_plural "The site's last check-in sent more than this console stores at once: %{count} items were left for later. The site sends them again with their next update, which for hourly or daily items can take up to an hour or a day."
+msgstr[0] "Saidi viimane sisseregistreerimine saatis rohkem, kui see konsool korraga salvestab: %{count} üksus jäi hilisemaks. Sait saadab selle uuesti järgmise uuendusega, mis tunni- või päevapõhise üksuse puhul võib võtta kuni tunni või päeva."
+msgstr[1] "Saidi viimane sisseregistreerimine saatis rohkem, kui see konsool korraga salvestab: %{count} üksust jäid hilisemaks. Sait saadab need uuesti järgmise uuendusega, mis tunni- või päevapõhiste üksuste puhul võib võtta kuni tunni või päeva."
+
+#: lib/phoenix_kit_console/web/team_live.ex:312
+#, elixir-autogen, elixir-format
+msgid "This organisation already has %{count} open invitations. Cancel some before inviting more."
+msgstr "Sellel organisatsioonil on juba %{count} avatud kutset. Tühista mõni, enne kui kutsud juurde."
+
+#: lib/phoenix_kit_console/web/site_live.ex:935
+#, elixir-autogen, elixir-format
+msgid "Two installations of this site checked in with the same link: its database was probably copied to another server (staging made from production). Nothing from it counts until you decide. First find the other installation and stop it, or switch its console link off, so it can't link again. Then revoke the link in Settings and link the copy you keep again. Revoking removes what this console kept for the site: its snapshots and history."
+msgstr "Selle saidi kaks paigaldust registreerusid sama lingiga: selle andmebaas kopeeriti tõenäoliselt teisele serverile (tootmisest tehtud testkeskkond). Sellest ei arvestata midagi, kuni sa otsustad. Leia esmalt teine paigaldus ja peata see või lülita selle konsoolilink välja, et see ei saaks uuesti linkida. Seejärel tühista link seadetes ja lingi alles jäetav koopia uuesti. Tühistamine eemaldab selle, mida konsool saidi kohta hoidis: hetkeseisud ja ajaloo."
+
+#: lib/phoenix_kit_console/web/team_live.ex:319
+#, elixir-autogen, elixir-format
+msgid "You have sent %{count} invitations in the last hour. Try again later."
+msgstr "Oled viimase tunni jooksul saatnud %{count} kutset. Proovi hiljem uuesti."
