@@ -1,16 +1,20 @@
 defmodule PhoenixKitConsole.Web.TeamLive do
   @moduledoc """
-  A site's Team (`/admin/console/sites/:id/team`): the accounts of this console that see
-  the site, and at which of three levels (`PhoenixKitConsole.Authz`):
+  A site's Team (`/admin/console/sites/:id/team`, `:index`) or an organisation's
+  (`/admin/console/orgs/:id/team`, `:org`, opened from the console's organisation headings,
+  so a team organisation with no site yet, or only revoked ones, can still manage its people):
+  the accounts of this console that see its sites, and at which of three levels
+  (`PhoenixKitConsole.Authz`):
 
-    * **Owner**: everything, including the team and the sites themselves
-    * **Operator**: sees everything and can send commands to the sites
+    * **Owner**: everything: the team, and linking and revoking sites
+    * **Operator**: sees everything and can approve new sites into the organisation
     * **Viewer**: sees everything, changes nothing
 
   The team belongs to the organisation that owns the site, so it is the same on each of
   that organisation's sites; the page says so when there is more than one. Changes are
-  checked again by `PhoenixKitConsole.Orgs`. A site outside the person's organisations
-  doesn't open (back to the console).
+  checked again by `PhoenixKitConsole.Orgs`. A site or organisation outside the person's
+  organisations doesn't open (back to the console), and membership is read again on every
+  reload, so someone removed meanwhile is sent back too.
 
   Adding someone is an invitation (`PhoenixKitConsole.Orgs.invite/4`): it shows as the email
   alone and becomes a membership, with name and picture, when that account opens the console.
@@ -34,6 +38,8 @@ defmodule PhoenixKitConsole.Web.TeamLive do
      assign(socket,
        user: Context.current_user(socket),
        site: nil,
+       org: nil,
+       site_count: 0,
        members: [],
        invites: [],
        add_user: nil,
@@ -47,11 +53,18 @@ defmodule PhoenixKitConsole.Web.TeamLive do
 
   @impl true
   def handle_params(%{"id" => id}, _uri, socket) do
-    {:noreply, socket |> assign(:site_id, id) |> load()}
+    {:noreply, socket |> assign(:target_id, id) |> load()}
   end
 
+  # The site's page, or the organisation's: either way the organisation comes from the
+  # person's own memberships, read again on every reload.
+  defp resolve(%{assigns: %{live_action: :org, target_id: id}} = socket),
+    do: Context.assign_org(socket, id)
+
+  defp resolve(socket), do: Context.assign_site(socket, socket.assigns.target_id)
+
   defp load(socket) do
-    socket = Context.assign_site(socket, socket.assigns.site_id)
+    socket = resolve(socket)
 
     case socket.assigns.org do
       nil ->
@@ -59,7 +72,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
 
       org ->
         socket
-        |> Context.site_trail(socket.assigns.site, gettext("Team"))
+        |> put_trail()
         |> assign(
           members: Orgs.members(org.uuid),
           invites: Orgs.invites(org.uuid),
@@ -67,6 +80,11 @@ defmodule PhoenixKitConsole.Web.TeamLive do
         )
     end
   end
+
+  defp put_trail(%{assigns: %{site: nil, org: org}} = socket),
+    do: Context.trail(socket, gettext("Team"), [%{label: org.name, path: Context.sites_path()}])
+
+  defp put_trail(socket), do: Context.site_trail(socket, socket.assigns.site, gettext("Team"))
 
   # A check-in or a live value changes nothing shown here, and a site that streams sends one
   # a second to every open page of its organisation: only the other events re-read the team.
@@ -124,7 +142,8 @@ defmodule PhoenixKitConsole.Web.TeamLive do
              |> assign(add_user: nil, add_role: "viewer")
              |> put_flash(
                :info,
-               gettext("Invited %{email}. They join when they next open the console.",
+               gettext(
+                 "Invited %{email}. They join when they accept it in the console, with that email address confirmed.",
                  email: String.downcase(String.trim(email))
                )
              )
@@ -161,14 +180,60 @@ defmodule PhoenixKitConsole.Web.TeamLive do
   end
 
   def handle_event("remove_member", %{"membership" => uuid}, socket) do
-    result(
-      socket,
-      Orgs.remove_member(socket.assigns.org, uuid, socket.assigns.user),
-      gettext("Removed from the team.")
-    )
+    # An owner removing their own row has left: the page they are on is no longer theirs.
+    own? =
+      Enum.any?(
+        socket.assigns.members,
+        &(&1.membership.uuid == uuid and &1.membership.user_uuid == socket.assigns.user.uuid)
+      )
+
+    case Orgs.remove_member(socket.assigns.org, uuid, socket.assigns.user) do
+      :ok when own? -> left(socket)
+      other -> result(socket, other, gettext("Removed from the team."))
+    end
+  end
+
+  def handle_event("leave_org", _params, socket) do
+    case Orgs.leave(socket.assigns.org, socket.assigns.user) do
+      :ok -> left(socket)
+      error -> result(socket, error, nil)
+    end
+  end
+
+  def handle_event("rename_org", %{"name" => name}, socket) do
+    case Orgs.rename(socket.assigns.org, name, socket.assigns.user) do
+      {:ok, org} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, gettext("The organisation is now called %{org}.", org: org.name))
+         |> load()}
+
+      error ->
+        result(socket, error, nil)
+    end
+  end
+
+  def handle_event("delete_org", _params, socket) do
+    case Orgs.delete_org(socket.assigns.org, socket.assigns.user) do
+      :ok ->
+        {:noreply,
+         socket
+         |> put_flash(:info, gettext("%{org} was deleted.", org: socket.assigns.org.name))
+         |> push_navigate(to: Context.sites_path())}
+
+      error ->
+        result(socket, error, nil)
+    end
   end
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp left(socket) do
+    {:noreply,
+     socket
+     |> put_flash(:info, gettext("You left %{org}.", org: socket.assigns.org.name))
+     |> push_navigate(to: Context.sites_path())}
+  end
 
   # The picked account (only for someone allowed to search), else the typed email.
   defp added_email(%{"user" => uuid}, %{assigns: %{can_search: true}})
@@ -201,7 +266,8 @@ defmodule PhoenixKitConsole.Web.TeamLive do
     q
     |> Auth.search_users()
     |> Enum.reject(
-      &(MapSet.member?(in_team, &1.uuid) or MapSet.member?(invited, String.downcase(&1.email)))
+      &(MapSet.member?(in_team, &1.uuid) or
+          MapSet.member?(invited, String.downcase(&1[:email] || "")))
     )
     |> Enum.map(fn u ->
       name = person_name(u)
@@ -210,7 +276,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
         kind: "user",
         uuid: u.uuid,
         label: name,
-        sublabel: if(name != u.email, do: u.email),
+        sublabel: if(name != u[:email], do: u[:email]),
         icon: "hero-user"
       }
     end)
@@ -222,7 +288,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
     cond do
       full != "" -> full
       u[:username] not in [nil, ""] -> u.username
-      true -> u.email
+      true -> u[:email] || ""
     end
   end
 
@@ -241,12 +307,40 @@ defmodule PhoenixKitConsole.Web.TeamLive do
   defp member_error(:already_invited), do: gettext("That email is already invited.")
   defp member_error(:invalid_email), do: gettext("That isn't an email address.")
 
+  defp member_error(:too_many_invites),
+    do:
+      gettext(
+        "This organisation already has %{count} open invitations. Cancel some before inviting more.",
+        count: Orgs.open_invites_per_org()
+      )
+
+  defp member_error(:too_many_invites_sent),
+    do:
+      gettext("You have sent %{count} invitations in the last hour. Try again later.",
+        count: Orgs.invites_per_hour()
+      )
+
+  defp member_error(:org_name), do: gettext("The organisation needs a name.")
+
   defp member_error(:personal_owner),
     do:
       gettext("Your personal sites have one owner. To share ownership, use a team organisation.")
 
   defp member_error(:not_found), do: gettext("That has changed in the meantime.")
   defp member_error(:last_owner), do: gettext("The team needs at least one owner.")
+
+  defp member_error(:has_sites),
+    do: gettext("Only an organisation without sites can be deleted. Revoke its sites first.")
+
+  defp member_error(:recent_approvals),
+    do:
+      gettext(
+        "A site was approved into this organisation in the last hour. It can be deleted an hour after the last approval."
+      )
+
+  defp member_error(:personal_org),
+    do: gettext("Your personal organisation can't be left or deleted.")
+
   defp member_error(_), do: gettext("That didn't work.")
 
   @doc false
@@ -255,10 +349,11 @@ defmodule PhoenixKitConsole.Web.TeamLive do
   def role_label("viewer"), do: gettext("Viewer")
   def role_label(other), do: other
 
-  defp role_text("owner"),
-    do: gettext("Everything, including the team and linking or removing sites.")
+  defp role_text("owner"), do: gettext("Everything: the team, and linking and revoking sites.")
 
-  defp role_text("operator"), do: gettext("Sees everything and can send commands to the sites.")
+  defp role_text("operator"),
+    do: gettext("Sees everything and can approve new sites into the organisation.")
+
   defp role_text("viewer"), do: gettext("Sees everything, changes nothing.")
   defp role_text(_), do: ""
 
@@ -269,8 +364,12 @@ defmodule PhoenixKitConsole.Web.TeamLive do
   defp member_name(%{user: %User{} = user}), do: User.display_name(user)
   defp member_name(%{email: email}), do: email
 
+  # The address mail reaches them at, never the placeholder login of an organisation account.
+  defp member_email(%{user: %User{} = user}), do: User.delivery_email(user)
+  defp member_email(%{email: email}), do: email
+
   @impl true
-  def render(%{site: nil} = assigns), do: ~H""
+  def render(%{org: nil} = assigns), do: ~H""
 
   def render(assigns) do
     assigns =
@@ -287,11 +386,34 @@ defmodule PhoenixKitConsole.Web.TeamLive do
         owners: Enum.count(assigns.members, &(&1.membership.role == "owner"))
       )
 
+    # The last owner can't leave (they delete it, or make someone else owner first), which
+    # covers the owner of a personal organisation; someone invited into one can.
+    assigns =
+      assign(assigns,
+        sole_owner:
+          assigns.owners == 1 and
+            Enum.any?(
+              assigns.members,
+              &(&1.membership.user_uuid == assigns.me and &1.membership.role == "owner")
+            )
+      )
+
     ~H"""
     <div class="container flex flex-col mx-auto px-4 py-6" id="console-team">
       <div class="w-full max-w-3xl mx-auto space-y-6">
         <p class="text-sm text-base-content/70" id="team-scope">
           <%= cond do %>
+            <% is_nil(@site) and @site_count == 0 -> %>
+              {gettext(
+                "%{org} has no sites yet. The people here will see every site linked into it, and what each of them may do is set below.",
+                org: @org.name
+              )}
+            <% is_nil(@site) and @org.type == "personal" -> %>
+              {gettext("The people who see your sites, and what each of them may do.")}
+            <% is_nil(@site) -> %>
+              {gettext("The people who see the sites of %{org}, and what each of them may do.",
+                org: @org.name
+              )}
             <% @site_count > 1 and @org.type == "personal" -> %>
               {gettext(
                 "The people who see your %{count} sites. The same team sees all of them.",
@@ -322,7 +444,9 @@ defmodule PhoenixKitConsole.Web.TeamLive do
                     ({gettext("you")})
                   </span>
                 </p>
-                <p class="text-xs text-base-content/60 truncate">{member.email}</p>
+                <p :if={member_email(member)} class="text-xs text-base-content/60 truncate">
+                  {member_email(member)}
+                </p>
               </div>
               <% sole_owner = m.role == "owner" and @owners == 1 %>
               <span
@@ -378,7 +502,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
               <div class="min-w-0 flex-1">
                 <p class="text-sm font-medium truncate">{invite.email}</p>
                 <p class="text-xs text-base-content/60">
-                  {gettext("Invited · joins when they open the console")}
+                  {gettext("Invited · joins when they open the console with this email confirmed")}
                 </p>
               </div>
               <form
@@ -452,7 +576,9 @@ defmodule PhoenixKitConsole.Web.TeamLive do
                 class="input input-sm w-full"
               />
               <span class="mt-1 block text-xs text-base-content/60">
-                {gettext("If they have an account here, they get a notification. They join when they next open the console.")}
+                {gettext(
+                  "If they have an account here, they get a notification. They join when they accept the invitation in the console, once that email address is confirmed."
+                )}
               </span>
             </label>
 
@@ -499,6 +625,68 @@ defmodule PhoenixKitConsole.Web.TeamLive do
             </div>
           </form>
         </.form_section>
+
+        <.form_section
+          :if={@org.type == "team" and @can_manage}
+          title={gettext("Organisation name")}
+          icon="hero-pencil-square"
+        >
+          <form id="rename-org-form" phx-submit="rename_org" class="flex flex-wrap items-end gap-2">
+            <label class="min-w-0 flex-1">
+              <span class="sr-only">{gettext("Organisation name")}</span>
+              <input
+                type="text"
+                name="name"
+                value={@org.name}
+                required
+                maxlength="200"
+                class="input input-sm w-full"
+              />
+            </label>
+            <button type="submit" class="btn btn-sm" phx-disable-with={gettext("Saving…")}>
+              {gettext("Rename")}
+            </button>
+          </form>
+        </.form_section>
+
+        <div
+          :if={not @sole_owner or (@org.type == "team" and @can_manage and @site_count == 0)}
+          class="flex flex-wrap justify-end gap-2"
+          id="team-org-actions"
+        >
+          <button
+            :if={not @sole_owner}
+            type="button"
+            id="leave-org"
+            phx-click="leave_org"
+            class="btn btn-ghost btn-sm text-error"
+            {confirm_attrs(
+              gettext("You will no longer see the sites of %{org}.", org: @org.name),
+              title: gettext("Leave the organisation?"),
+              label: gettext("Leave"),
+              danger: true
+            )}
+          >
+            <.icon name="hero-arrow-right-start-on-rectangle" class="h-4 w-4" /> {gettext(
+              "Leave the organisation"
+            )}
+          </button>
+          <button
+            :if={@org.type == "team" and @can_manage and @site_count == 0}
+            type="button"
+            id="delete-org"
+            phx-click="delete_org"
+            class="btn btn-ghost btn-sm text-error"
+            {confirm_attrs(
+              gettext("%{org} and its team and invitations go. It has no sites.", org: @org.name),
+              title: gettext("Delete the organisation?"),
+              label: gettext("Delete"),
+              danger: true
+            )}
+          >
+            <.icon name="hero-trash" class="h-4 w-4" /> {gettext("Delete the organisation")}
+          </button>
+        </div>
 
         <div :if={!@can_manage} class="grid gap-2 sm:grid-cols-3 text-xs" id="team-levels">
           <div :for={r <- @roles} class="rounded-lg border border-base-300 p-3">

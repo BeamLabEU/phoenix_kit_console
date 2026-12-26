@@ -227,6 +227,24 @@ defmodule PhoenixKitConsole.LinkingTest do
   end
 
   describe "expire_pending/0" do
+    test "an expired, never exchanged approval is kept for the hour the approval limit counts" do
+      user = user_fixture()
+      keys = key_pair()
+      {_code, _request, _org} = approved_code(user, keys)
+      expired = DateTime.add(DateTime.utc_now(), -300) |> DateTime.truncate(:second)
+      Repo.update_all(LinkRequest, set: [expires_at: expired, inserted_at: expired])
+
+      Linking.expire_pending()
+      assert [%LinkRequest{approved_by_uuid: by}] = Repo.all(LinkRequest)
+      assert by == user.uuid
+
+      hour_ago = DateTime.add(DateTime.utc_now(), -3_700) |> DateTime.truncate(:second)
+      Repo.update_all(LinkRequest, set: [inserted_at: hour_ago])
+
+      Linking.expire_pending()
+      assert Repo.all(LinkRequest) == []
+    end
+
     test "deletes a site never activated after 10 minutes, keeps an active one" do
       user = user_fixture()
       keys = key_pair()

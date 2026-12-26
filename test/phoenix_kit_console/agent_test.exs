@@ -13,7 +13,7 @@ defmodule PhoenixKitConsole.AgentTest do
     )
 
     on_exit(fn -> Application.delete_env(:phoenix_kit, :console_agent_req_options) end)
-    start_supervised!({Oban, repo: Repo, testing: :manual})
+    # Oban runs for the whole suite (`test_helper.exs`, `testing: :manual`).
     user = user_fixture()
     org = Orgs.ensure_personal_org(user)
 

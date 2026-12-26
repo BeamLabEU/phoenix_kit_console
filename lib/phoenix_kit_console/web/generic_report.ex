@@ -277,7 +277,9 @@ defmodule PhoenixKitConsole.Web.GenericReport do
   defp cell(v) when is_number(v), do: format(v)
   defp cell(v), do: text(v)
 
-  defp short_label(l), do: l |> String.slice(0, 19) |> String.replace("T", " ")
+  # A date-time loses its "T"; any other label keeps its letters.
+  defp short_label(l),
+    do: Regex.replace(~r/^(\d{4}-\d{2}-\d{2})T/, String.slice(l, 0, 19), "\\1 ")
 
   defp humanize(key) do
     key

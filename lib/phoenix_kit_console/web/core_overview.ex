@@ -12,7 +12,10 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
 
   import PhoenixKitWeb.Components.Core.Icon, only: [icon: 1]
 
-  import PhoenixKitConsole.Web.ItemCards, only: [item_cards: 1, format: 1, text: 1]
+  alias PhoenixKitConsole.Web.Components
+
+  import PhoenixKitConsole.Web.ItemCards,
+    only: [item_cards: 1, format: 1, history_spark: 1, text: 1]
 
   @tiles ~w(core.failed_jobs core.users core.job_queues core.migrations)
   @versions "core.versions"
@@ -20,6 +23,7 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
 
   attr(:items, :list, required: true, doc: "the site's core items (`PhoenixKitConsole.Items`)")
   attr(:now, :any, required: true)
+  attr(:zone, :string, default: nil)
   attr(:site, :map, required: true)
 
   def core_overview(assigns) do
@@ -35,21 +39,22 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
 
     ~H"""
     <div class="space-y-6" id="core-overview">
-      <.details :if={@details} item={@details} site={@site} />
+      <.details :if={@details} item={@details} site={@site} zone={@zone} />
 
       <div :if={@tiles != []} class="grid grid-cols-2 gap-4 xl:grid-cols-4" id="core-tiles">
-        <.tile :for={item <- @tiles} item={item} now={@now} />
+        <.tile :for={item <- @tiles} item={item} now={@now} zone={@zone} />
       </div>
 
-      <.versions :if={@versions} item={@versions} now={@now} />
+      <.versions :if={@versions} item={@versions} now={@now} zone={@zone} />
 
-      <.item_cards :if={@others != []} items={@others} now={@now} />
+      <.item_cards :if={@others != []} items={@others} now={@now} zone={@zone} />
     </div>
     """
   end
 
   attr(:item, :map, required: true)
   attr(:now, :any, required: true)
+  attr(:zone, :string, default: nil)
 
   defp tile(assigns) do
     ~H"""
@@ -60,7 +65,7 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
       ]}
       id={"tile-#{String.replace(@item.key, ".", "-")}"}
       data-attention={@item.attention}
-      title={updated_title(@item)}
+      title={updated_title(@item, @zone)}
     >
       <p class="text-xs font-medium uppercase tracking-wide text-base-content/60 truncate" title={@item.description}>
         {tile_label(@item)}
@@ -83,6 +88,7 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
     <p class="text-3xl font-bold tabular-nums leading-tight">
       {format(@item.data["value"])}<span :if={@item.unit} class="ml-1 text-sm font-normal text-base-content/50">{@item.unit}</span>
     </p>
+    <.history_spark item={@item} />
     """
   end
 
@@ -108,6 +114,7 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
 
   attr(:item, :map, required: true)
   attr(:now, :any, required: true)
+  attr(:zone, :string, default: nil)
 
   defp versions(assigns) do
     pairs =
@@ -134,7 +141,7 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
       assign(assigns, runtime: runtime, modules: modules, on: Enum.count(modules, & &1.on?))
 
     ~H"""
-    <div class="rounded-xl border border-base-300 bg-base-100" id="core-versions" title={updated_title(@item)}>
+    <div class="rounded-xl border border-base-300 bg-base-100" id="core-versions" title={updated_title(@item, @zone)}>
       <div class="flex items-center justify-between gap-3 border-b border-base-300 px-4 py-3">
         <h2 class="text-sm font-semibold">{gettext("Versions")}</h2>
       </div>
@@ -168,13 +175,14 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
   end
 
   # The exact time, on hover: the status line at the top says how fresh the page is.
-  defp updated_title(%{collected_at: %DateTime{} = at}),
-    do: gettext("Updated %{at}", at: Calendar.strftime(at, "%Y-%m-%d %H:%M:%S UTC"))
+  defp updated_title(%{collected_at: %DateTime{} = at}, zone),
+    do: gettext("Updated %{at}", at: Components.exact_time(at, zone))
 
-  defp updated_title(_item), do: nil
+  defp updated_title(_item, _zone), do: nil
 
   attr(:item, :map, required: true)
   attr(:site, :map, required: true)
+  attr(:zone, :string, default: nil)
 
   # The site's own details, as a header: its logo (only an https link on its own address),
   # name, address, time zone and whether sign-up is open.
@@ -205,7 +213,7 @@ defmodule PhoenixKitConsole.Web.CoreOverview do
     <div
       class="flex items-center gap-4 rounded-xl border border-base-300 bg-base-100 p-4 min-w-0"
       id="core-site-details"
-      title={updated_title(@item)}
+      title={updated_title(@item, @zone)}
     >
       <div class="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-base-200">
         <img :if={@logo} src={@logo} alt="" class="max-h-full max-w-full object-contain" referrerpolicy="no-referrer" />

@@ -276,6 +276,104 @@ defmodule PhoenixKitConsole.CheckInsTest do
     assert site(s.site_id).status == "unlinked"
   end
 
+  describe "an unlink notice with the site's chain tokens" do
+    defp unlink(s, body),
+      do: signed_post("/console/api/v1/unlink", "unlink", body, s.keys, link_id: s.link_id)
+
+    defp notices(action) do
+      Repo.aggregate(from(e in PhoenixKit.Activity.Entry, where: e.action == ^action), :count)
+    end
+
+    test "the current token unlinks; what the site shared is kept until an owner deletes it" do
+      s = linked_site()
+      PhoenixKitConsole.History.record(s.site_id, [{"x", 1}], DateTime.utc_now())
+
+      assert {200, %{"status" => "ok"}} =
+               unlink(s, %{"protocol_version" => 1, "presented" => s.token, "next" => nil})
+
+      assert link(s.link_id).status == "revoked"
+      assert site(s.site_id).status == "unlinked"
+      assert Sites.shared_data?(s.site_id)
+      assert notices("console.site_unlinked") == 1
+
+      # Only an owner deletes it, and only by asking.
+      other = user_fixture()
+      assert {:error, :forbidden} = Sites.delete_shared(site(s.site_id), other)
+      assert Sites.shared_data?(s.site_id)
+      assert :ok = Sites.delete_shared(site(s.site_id), s.user)
+      refute Sites.shared_data?(s.site_id)
+    end
+
+    test "a pair whose reply was lost unlinks too" do
+      s = linked_site()
+      n2 = token()
+      # The console moved on to n2; the site never heard, so it still holds the old token
+      # and n2 as its next one.
+      {200, _} = check_in(s.link_id, s.keys, s.token, n2)
+
+      assert {200, %{"status" => "ok"}} =
+               unlink(s, %{"protocol_version" => 1, "presented" => s.token, "next" => n2})
+
+      assert site(s.site_id).status == "unlinked"
+    end
+
+    test "tokens that don't continue the chain are refused: the site stays linked, owners told once a day" do
+      s = linked_site()
+      n2 = token()
+      {200, _} = check_in(s.link_id, s.keys, s.token, n2)
+
+      for body <- [
+            %{"presented" => token(), "next" => nil},
+            # The token the chain has moved past (a copy made before the last check-in).
+            %{"presented" => s.token, "next" => nil},
+            %{"presented" => s.token, "next" => token()},
+            %{"presented" => "", "next" => nil}
+          ] do
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert {409, %{"reason" => "unlink_refused"}} =
+                   unlink(s, Map.put(body, "protocol_version", 1))
+        end)
+
+        assert link(s.link_id).status == "active"
+        assert site(s.site_id).status == "active"
+      end
+
+      assert notices("console.unlink_refused") == 1
+      assert notices("console.site_unlinked") == 0
+
+      # The current one still works.
+      assert {200, %{"status" => "ok"}} = unlink(s, %{"presented" => n2, "next" => nil})
+    end
+
+    test "a notice without tokens is refused once the site advertised them, for good" do
+      s = linked_site()
+      n2 = token()
+      n3 = token()
+      caps = %{"capabilities" => %{"items" => 1, "unlink_token" => 1}}
+      {200, _} = check_in(s.link_id, s.keys, s.token, n2, extra: caps)
+      # A later check-in that no longer says so (a downgrade, or a copy pretending to be
+      # older) doesn't forget it.
+      {200, _} = check_in(s.link_id, s.keys, n2, n3)
+      assert link(s.link_id).capabilities["unlink_token"] == 1
+
+      ExUnit.CaptureLog.capture_log(fn ->
+        assert {409, _} = unlink(s, %{"protocol_version" => 1})
+      end)
+
+      assert site(s.site_id).status == "active"
+    end
+
+    test "malformed tokens are an invalid body" do
+      s = linked_site()
+
+      for body <- [%{"presented" => 1}, %{"presented" => s.token, "next" => "short"}] do
+        assert {422, %{"reason" => "invalid_body"}} = unlink(s, body)
+      end
+
+      assert link(s.link_id).status == "active"
+    end
+  end
+
   test "an unlink signed by another key is refused" do
     s = linked_site()
 
@@ -334,7 +432,8 @@ defmodule PhoenixKitConsole.CheckInsTest do
       "items" => 1,
       "kinds" => ["stat", %{"x" => 1}],
       "note" => "a\u0000b",
-      "deep" => %{"x" => 1}
+      "deep" => %{"x" => 1},
+      "commands" => false
     }
 
     n2 = token()
@@ -342,7 +441,13 @@ defmodule PhoenixKitConsole.CheckInsTest do
     assert {200, %{"status" => "ok"}} =
              check_in(s.link_id, s.keys, s.token, n2, extra: %{"capabilities" => caps})
 
-    assert link(s.link_id).capabilities == %{"items" => 1, "kinds" => ["stat"], "note" => "ab"}
+    # A plain "no" is kept: it is not the same as saying nothing.
+    assert link(s.link_id).capabilities == %{
+             "items" => 1,
+             "kinds" => ["stat"],
+             "note" => "ab",
+             "commands" => false
+           }
   end
 
   test "the wake-up only goes to the https port" do
@@ -363,5 +468,160 @@ defmodule PhoenixKitConsole.CheckInsTest do
     at = NaiveDateTime.utc_now() |> NaiveDateTime.add(-240) |> NaiveDateTime.truncate(:second)
     Repo.update_all("phoenix_kit_console_nonces", set: [inserted_at: at])
     assert PhoenixKitConsole.Nonces.prune() == 0
+  end
+
+  describe "open to any site (2026-12-22)" do
+    alias PhoenixKit.Users.RateLimiter.Backend
+
+    test "a link checks in at most check_ins_per_minute times; more is a 429 with a delay" do
+      steady_minute()
+      s = linked_site()
+      # linked_site/0 has already checked in once.
+      Application.put_env(:phoenix_kit_console, :check_ins_per_minute, 3)
+      on_exit(fn -> Application.put_env(:phoenix_kit_console, :check_ins_per_minute, 10_000) end)
+
+      n2 = token()
+      n3 = token()
+      assert {200, %{"ack" => true}} = check_in(s.link_id, s.keys, s.token, n2)
+      assert {200, %{"ack" => true}} = check_in(s.link_id, s.keys, n2, n3)
+
+      assert {429, %{"reason" => "rate_limited", "next_delay" => d}} =
+               check_in(s.link_id, s.keys, n3, token())
+
+      assert is_integer(d)
+    end
+
+    test "an address whose requests keep failing is stopped before the next is read" do
+      steady_minute()
+      s = linked_site()
+      Application.put_env(:phoenix_kit_console, :failed_requests_per_minute, 3)
+      Backend.set("console_api_fail:127.0.0.1", 60_000, 0)
+
+      on_exit(fn ->
+        Application.put_env(:phoenix_kit_console, :failed_requests_per_minute, 100_000)
+        Backend.set("console_api_fail:127.0.0.1", 60_000, 0)
+      end)
+
+      other = key_pair()
+
+      for _ <- 1..3,
+          do: assert({401, _} = check_in(s.link_id, other, s.token, token()))
+
+      # Even a valid check-in from that address waits now.
+      assert {429, %{"reason" => "rate_limited"}} = check_in(s.link_id, s.keys, s.token, token())
+    end
+
+    test "an address is stopped after requests_per_minute requests, good ones included" do
+      steady_minute()
+      s = linked_site()
+      Application.put_env(:phoenix_kit_console, :requests_per_minute, 2)
+      Backend.set("console_api:127.0.0.1", 60_000, 0)
+
+      on_exit(fn ->
+        Application.put_env(:phoenix_kit_console, :requests_per_minute, 100_000)
+        Backend.set("console_api:127.0.0.1", 60_000, 0)
+      end)
+
+      n2 = token()
+      n3 = token()
+      assert {200, %{"ack" => true}} = check_in(s.link_id, s.keys, s.token, n2)
+      assert {200, %{"ack" => true}} = check_in(s.link_id, s.keys, n2, n3)
+      assert {429, %{"reason" => "rate_limited"}} = check_in(s.link_id, s.keys, n3, token())
+    end
+
+    test "a requests_per_minute that isn't a positive integer is the default, never a block" do
+      steady_minute()
+      s = linked_site()
+      Backend.set("console_api:127.0.0.1", 60_000, 0)
+
+      on_exit(fn ->
+        Application.put_env(:phoenix_kit_console, :requests_per_minute, 100_000)
+        Backend.set("console_api:127.0.0.1", 60_000, 0)
+      end)
+
+      n2 = token()
+      Application.put_env(:phoenix_kit_console, :requests_per_minute, 0)
+      assert {200, %{"ack" => true}} = check_in(s.link_id, s.keys, s.token, n2)
+      Application.put_env(:phoenix_kit_console, :requests_per_minute, "600")
+      assert {200, %{"ack" => true}} = check_in(s.link_id, s.keys, n2, token())
+    end
+
+    test "a body over the limit is refused unread" do
+      s = linked_site()
+      body = String.duplicate("a", PhoenixKitConsole.Limits.body() + 1)
+
+      assert {413, %{"reason" => "too_large"}} =
+               signed_post("/console/api/v1/check-in", "check_in", body, s.keys,
+                 link_id: s.link_id
+               )
+
+      # Nothing of it was read: the chain stands where it was.
+      assert {200, %{"ack" => true}} = check_in(s.link_id, s.keys, s.token, token())
+    end
+
+    test "a code is exchanged at most ten times a minute" do
+      steady_minute()
+      keys = key_pair()
+      {code, request, _org} = approved_code(user_fixture(), keys)
+
+      for _ <- 1..10, do: assert({200, _} = exchange(code, keys, request))
+      assert {429, %{"reason" => "rate_limited"}} = exchange(code, keys, request)
+    end
+
+    test "a revoked link's key unlinks nothing" do
+      s = linked_site()
+      Repo.update_all(from(l in SiteLink, where: l.uuid == ^s.link_id), set: [status: "revoked"])
+      t = linked_site()
+
+      Repo.update_all(from(l in SiteLink, where: l.uuid == ^t.link_id),
+        set: [site_uuid: s.site_id]
+      )
+
+      Repo.update_all(from(x in Site, where: x.uuid == ^s.site_id), set: [status: "active"])
+
+      assert {200, %{"status" => "ok"}} =
+               signed_post("/console/api/v1/unlink", "unlink", %{}, s.keys, link_id: s.link_id)
+
+      assert Repo.get!(SiteLink, t.link_id).status == "active"
+      assert Repo.get!(Site, s.site_id).status == "active"
+    end
+
+    test "a forked or quarantined link's unlink notice unlinks nothing: it may be a copy's" do
+      for status <- ["forked", "quarantined"] do
+        s = linked_site()
+
+        Repo.update_all(from(l in SiteLink, where: l.uuid == ^s.link_id), set: [status: status])
+        Repo.update_all(from(x in Site, where: x.uuid == ^s.site_id), set: [status: status])
+
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert {200, %{"status" => ^status}} =
+                   signed_post("/console/api/v1/unlink", "unlink", %{}, s.keys,
+                     link_id: s.link_id
+                   )
+        end)
+
+        assert Repo.get!(SiteLink, s.link_id).status == status
+        assert Repo.get!(Site, s.site_id).status == status
+      end
+    end
+
+    test "a wake path with anything but plain path characters is not used" do
+      link = fn path ->
+        %SiteLink{bound_url: "https://shop.example", capabilities: %{"wake_path" => path}}
+      end
+
+      assert {:ok, "https://shop.example/console/wake"} =
+               PhoenixKitConsole.Live.wake_url(link.("/console/wake"))
+
+      for bad <- ["/wake\r\nX-Foo: 1", "/wake?x=1", "/wake#f", "/a b", "//evil.example/x"],
+          do: assert({:error, :no_wake_url} = PhoenixKitConsole.Live.wake_url(link.(bad)))
+    end
+
+    test "an acknowledged reply carries the console's limits" do
+      s = linked_site()
+
+      assert {200, %{"limits" => %{"items" => 200, "manifest" => 200, "body" => _, "item" => _}}} =
+               check_in(s.link_id, s.keys, s.token, token())
+    end
   end
 end

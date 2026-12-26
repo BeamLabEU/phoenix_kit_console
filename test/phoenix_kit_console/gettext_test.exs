@@ -30,9 +30,17 @@ defmodule PhoenixKitConsole.GettextTest do
   end
 
   test "every label declared as data is pinned for the extractor" do
+    types =
+      for type <- PhoenixKitConsole.notification_types(),
+          entry <- [type | type.sub_types],
+          field <- [:label, :description, :example],
+          text = Map.get(entry, field),
+          is_binary(text),
+          do: text
+
     declared =
       [PhoenixKitConsole.permission_metadata().label] ++
-        Enum.map(PhoenixKitConsole.admin_tabs(), & &1.label)
+        Enum.map(PhoenixKitConsole.admin_tabs(), & &1.label) ++ types
 
     assert Enum.sort(Enum.uniq(declared)) == Enum.sort(PhoenixKitConsole.translatable_labels())
   end

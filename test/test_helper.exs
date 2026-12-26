@@ -73,6 +73,18 @@ repo_available =
       )
 
       Ecto.Adapters.SQL.Sandbox.mode(PhoenixKitConsole.Test.Repo, :manual)
+
+      # Alert notices are Oban jobs inserted in the check-in's transaction; `:manual`
+      # keeps them in the table for the tests to find and run (`Oban.Testing`).
+      {:ok, _} =
+        Oban.start_link(
+          name: Oban,
+          repo: PhoenixKitConsole.Test.Repo,
+          testing: :manual,
+          queues: [],
+          plugins: []
+        )
+
       true
     rescue
       e ->
@@ -106,6 +118,17 @@ Application.put_env(:phoenix_kit_console, :test_repo_available, repo_available)
 
 # Exclude integration tests when DB is not available
 exclude = if repo_available, do: [], else: [:integration]
+
+# Tests for behaviour that exists in local core but not in the released pin.
+# They fail against Hex because the feature isn't there yet, so the default
+# run skips them:
+#
+#     PHOENIX_KIT_PATH=../phoenix_kit mix test --include needs_unreleased_core
+#
+# Currently: the console probe before Connect
+# (`PhoenixKit.ConsoleAgent.probe_console/2`, core > 3.13.0). Delete each from
+# the tests and this line once the pin catches up.
+exclude = exclude ++ [:needs_unreleased_core]
 
 # Force PhoenixKit's URL prefix cache to an empty string for tests so
 # `Paths.index()` etc. produce paths the test router can match. The test

@@ -9,6 +9,8 @@ defmodule PhoenixKitConsole.Items do
   whose manifest entry is missing counts as business (the safe side).
   """
 
+  use Gettext, backend: PhoenixKitConsole.Gettext
+
   alias PhoenixKitConsole.Schemas.{Site, SiteLink}
   alias PhoenixKitConsole.Snapshots
 
@@ -36,7 +38,9 @@ defmodule PhoenixKitConsole.Items do
   def reports(link, opts \\ []) do
     business? = Keyword.get(opts, :business, false)
 
+    # The host application shares no reports: its tab is always its cards.
     for %{"kind" => "report"} = m <- manifest(link),
+        m["source"] != "app",
         sensitivity = if(m["sensitivity"] == "ops", do: "ops", else: "business"),
         business? or sensitivity == "ops" do
       %{
@@ -69,6 +73,8 @@ defmodule PhoenixKitConsole.Items do
   @doc "A source's name for people: `core` is PhoenixKit, `web_analytics` Web Analytics."
   @spec source_label(String.t() | nil) :: String.t()
   def source_label("core"), do: "PhoenixKit"
+  # The host application's own items (`config :phoenix_kit, console_items:` on the site).
+  def source_label("app"), do: gettext("Custom")
 
   def source_label(source) when is_binary(source) do
     source
@@ -116,6 +122,7 @@ defmodule PhoenixKitConsole.Items do
           else: "business"
         ),
       attention: snapshot.attention,
+      notify: meta["notify"],
       error: snapshot.error || Snapshots.clean(item["error"], 200),
       collected_at: snapshot.collected_at,
       data: item["data"]
