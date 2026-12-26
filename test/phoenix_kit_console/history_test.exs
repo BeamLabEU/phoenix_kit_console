@@ -14,15 +14,33 @@ defmodule PhoenixKitConsole.HistoryTest do
   defp points(site),
     do: Repo.all(from(h in HistoryPoint, where: h.site_uuid == ^site, order_by: h.bucket))
 
-  # Thinning and deleting are off unless configured: these tests switch them on.
-  defp retention(settings) do
-    for {key, days} <- settings do
-      Application.put_env(:phoenix_kit_console, key, days)
-      on_exit(fn -> Application.delete_env(:phoenix_kit_console, key) end)
+  # Thinning and deleting are off unless switched on: these tests switch them on, with
+  # the ages (days) given.
+  defp retention(ages) do
+    alias PhoenixKit.Settings
+
+    {:ok, _} =
+      Settings.update_boolean_setting_with_module(
+        "console_history_thinning_enabled",
+        true,
+        "console"
+      )
+
+    on_exit(fn ->
+      Settings.update_boolean_setting_with_module(
+        "console_history_thinning_enabled",
+        false,
+        "console"
+      )
+    end)
+
+    for {step, days} <- ages do
+      {:ok, _} =
+        Settings.update_setting_with_module("console_history_#{step}_days", "#{days}", "console")
     end
   end
 
-  @retention [history_raw_days: 7, history_hourly_days: 90, history_daily_days: 730]
+  @retention [raw: 7, hourly: 90, daily: 730]
 
   defp stat(v), do: %{"kind" => "stat", "v" => 1, "data" => %{"value" => v}}
 
@@ -89,8 +107,15 @@ defmodule PhoenixKitConsole.HistoryTest do
     assert PhoenixKitConsole.PruneWorker.perform(%Oban.Job{}) == :ok
     assert points(site) == before
 
-    # A value that isn't a positive number of days is "not configured", never a default.
-    retention(history_raw_days: 0, history_hourly_days: "90", history_daily_days: -1)
+    # Ages set in config (or on the page) without the switch delete nothing either.
+    for key <- [:history_raw_days, :history_hourly_days, :history_daily_days] do
+      Application.put_env(:phoenix_kit_console, key, 1)
+      on_exit(fn -> Application.delete_env(:phoenix_kit_console, key) end)
+    end
+
+    {:ok, _} =
+      PhoenixKit.Settings.update_setting_with_module("console_history_daily_days", "1", "console")
+
     assert %{hourly: 0, daily: 0, deleted: 0} = History.compact(now)
     assert points(site) == before
   end
@@ -142,7 +167,7 @@ defmodule PhoenixKitConsole.HistoryTest do
   end
 
   test "a chart keeps the points compaction already made coarser than its own resolution" do
-    retention(Keyword.put(@retention, :history_hourly_days, 14))
+    retention(Keyword.put(@retention, :hourly, 14))
 
     site = linked_site().site_id
     now = DateTime.utc_now() |> DateTime.truncate(:second)

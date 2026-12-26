@@ -43,6 +43,7 @@ defmodule PhoenixKitConsole.Test.Router do
       live("/console/sites/:id/team", TeamLive, :index)
       live("/console/sites/:id/settings", SiteLive, :settings)
       live("/console/sites/:id/m/:source", SiteLive, :source)
+      live("/settings/console", SettingsLive, :index)
     end
   end
 end

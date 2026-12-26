@@ -3,11 +3,10 @@ defmodule PhoenixKitConsole.PruneWorker do
   Cron, every 5 minutes: forgets used nonces past the clock window, deletes links that were
   never confirmed by their site (10 minutes) and expired or old link requests.
 
-  What sites shared is deleted or thinned **only when configured** (all off by default, so
-  nothing a site shared is deleted on its own): snapshots not updated for
-  `config :phoenix_kit_console, snapshot_retention_days:` days (`Snapshots.prune/0`), and
-  history by `history_raw_days`, `history_hourly_days` and `history_daily_days`
-  (`PhoenixKitConsole.History.compact/1`).
+  What sites shared is deleted or thinned **only when an admin switched it on** (Admin →
+  Settings → Console; both off by default, so nothing a site shared is deleted on its
+  own): old snapshots (`Snapshots.prune/0`) and history (`History.compact/1`). See
+  `PhoenixKitConsole.Retention`.
   """
   use Oban.Worker, queue: :default, max_attempts: 1, unique: [period: 240]
 

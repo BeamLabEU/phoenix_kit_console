@@ -110,6 +110,32 @@ defmodule PhoenixKitConsole do
   @impl PhoenixKit.Module
   def css_sources, do: [:phoenix_kit_console]
 
+  @doc """
+  Admin → Settings → Console: the opt-in switches for deleting old snapshots and thinning
+  history (`PhoenixKitConsole.Retention`), for the site's own admins only.
+  """
+  @impl PhoenixKit.Module
+  def settings_tabs do
+    [
+      %Tab{
+        id: :admin_settings_console,
+        label: "Console",
+        gettext_backend: PhoenixKitConsole.Gettext,
+        gettext_domain: "default",
+        icon: "hero-signal",
+        path: "console",
+        priority: 660,
+        level: :admin,
+        permission: module_key(),
+        parent: :admin_settings,
+        # Every customer of a public console holds `console`; the page is for the site's
+        # admins (SettingsLive sends everyone else back).
+        visible: &PhoenixKitConsole.Web.SettingsLive.allowed?/1,
+        live_view: {PhoenixKitConsole.Web.SettingsLive, :index}
+      }
+    ]
+  end
+
   @impl PhoenixKit.Module
   def admin_tabs do
     [

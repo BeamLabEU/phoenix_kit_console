@@ -577,8 +577,27 @@ defmodule PhoenixKitConsole.SnapshotsTest do
     assert PhoenixKitConsole.PruneWorker.perform(%Oban.Job{}) == :ok
     assert [_] = Snapshots.for_site(s.site_id)
 
+    # An age in config alone is not the switch.
     Application.put_env(:phoenix_kit_console, :snapshot_retention_days, 30)
     on_exit(fn -> Application.delete_env(:phoenix_kit_console, :snapshot_retention_days) end)
+    assert Snapshots.prune() == 0
+
+    {:ok, _} =
+      PhoenixKit.Settings.update_boolean_setting_with_module(
+        "console_snapshot_prune_enabled",
+        true,
+        "console"
+      )
+
+    on_exit(fn ->
+      PhoenixKit.Settings.update_boolean_setting_with_module(
+        "console_snapshot_prune_enabled",
+        false,
+        "console"
+      )
+    end)
+
+    assert Snapshots.retention_days() == 30
     assert Snapshots.prune() == 1
 
     {200, _} = check_in(s.link_id, s.keys, token(), token())

@@ -8,14 +8,12 @@ defmodule PhoenixKitConsole.History do
   **console's** clock (one upsert each: `last`, `min`, `max`, `sum`, `count` of the
   changes), so a busy number is at most one row per 5 minutes.
 
-  **Kept until deleted, unless thinning is configured** (`compact/1`, from the 5-minute
-  prune job). Each step is off by default and runs only when its
-  `config :phoenix_kit_console, …` number of days is set: `history_raw_days` turns
-  5-minute buckets older than it into hourly ones, `history_hourly_days` hourly ones into
-  daily ones, and `history_daily_days` deletes daily ones older than it (so it deletes
-  only what the two thinning steps made daily). Only closed buckets are touched, so
-  compaction never races a write. Charts fold finer rows to their own resolution when
-  they are read, so nothing has to be thinned for them.
+  **Kept until deleted, unless thinning is switched on** (`compact/1`, from the 5-minute
+  prune job; off by default, `PhoenixKitConsole.Retention`): then 5-minute buckets older
+  than the raw age (7 days) become hourly ones, hourly ones older than the hourly age (90)
+  daily ones, and daily ones older than the daily age (730) are deleted. Only closed
+  buckets are touched, so compaction never races a write. Charts fold finer rows to their
+  own resolution when they are read, so nothing has to be thinned for them.
 
   **Bounded per site:** at most `history_max_keys` (50) keys have history; a key the
   manifest no longer declares, or now marks as personal data, loses its history
@@ -191,7 +189,7 @@ defmodule PhoenixKitConsole.History do
       )
       |> repo().one()
 
-    # Every resolution: with a short `history_hourly_days` part of the window is daily
+    # Every resolution: with a short hourly age part of the window is daily
     # rows already. Finer rows are folded to the chart's bucket, a coarser one is one point.
     # The database keeps only the latest row of each chart bucket: history is kept forever
     # unless thinning is configured, so a year of 5-minute rows must not reach the page.
@@ -302,24 +300,23 @@ defmodule PhoenixKitConsole.History do
     now = (now || DateTime.utc_now()) |> DateTime.truncate(:second)
 
     # Only buckets that are closed for good: older than the window, by whole target buckets.
-    # Each step runs only when its number of days is configured: unset, nothing is thinned
-    # or deleted.
+    # Only while thinning is switched on: off, nothing is thinned or deleted.
     hourly =
-      when_configured(:history_raw_days, fn days ->
+      when_configured(:raw, fn days ->
         drain(fn ->
           roll_up(@raw, @hour, "hour", bucket_of(DateTime.add(now, -days * 86_400), 3_600))
         end)
       end)
 
     daily =
-      when_configured(:history_hourly_days, fn days ->
+      when_configured(:hourly, fn days ->
         drain(fn ->
           roll_up(@hour, @day, "day", bucket_of(DateTime.add(now, -days * 86_400), 86_400))
         end)
       end)
 
     deleted =
-      when_configured(:history_daily_days, fn days ->
+      when_configured(:daily, fn days ->
         drain(fn -> expire_daily(DateTime.add(now, -days * 86_400)) end)
       end)
 
@@ -442,14 +439,9 @@ defmodule PhoenixKitConsole.History do
     DateTime.from_unix!(unix - rem(unix, seconds))
   end
 
-  # A positive number of days, or nil: not configured (or not a usable number) means the
-  # step is off, never a default that deletes.
-  defp days(key) do
-    case Application.get_env(:phoenix_kit_console, key) do
-      n when is_integer(n) and n > 0 -> n
-      _ -> nil
-    end
-  end
+  # The step's age while thinning is switched on, else nil: off means nothing is thinned or
+  # deleted (`PhoenixKitConsole.Retention`).
+  defp days(step), do: PhoenixKitConsole.Retention.history_days(step)
 
   defp table do
     case HistoryPoint.__schema__(:prefix) do
