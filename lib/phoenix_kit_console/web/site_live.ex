@@ -641,8 +641,8 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     count = String.to_integer(n)
 
     ngettext(
-      "The site's last check-in sent more than this console stores at once: %{count} item waits for its next check-in.",
-      "The site's last check-in sent more than this console stores at once: %{count} items wait for its next check-in.",
+      "The site's last check-in sent more than this console stores at once: %{count} item was left for later. The site sends it again with its next update, which for an hourly or daily item can take up to an hour or a day.",
+      "The site's last check-in sent more than this console stores at once: %{count} items were left for later. The site sends them again with their next update, which for hourly or daily items can take up to an hour or a day.",
       count
     )
   end
@@ -664,7 +664,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   defp payload_note_text("failed:" <> _),
     do:
       gettext(
-        "The console couldn't store what the site's last check-in shared; the site sends it again."
+        "The console couldn't store what the site's last check-in shared. The site sends it again with its next update, which for hourly or daily items can take up to an hour or a day."
       )
 
   defp payload_note_text(_), do: nil
@@ -933,7 +933,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
       <.icon name="hero-exclamation-triangle" class="w-5 h-5" />
       <span>
         {gettext(
-          "Two installations of this site checked in with the same link: its database was probably copied to another server (staging made from production). Nothing from it counts until you decide. Revoke the link in Settings, then link the copy you keep again."
+          "Two installations of this site checked in with the same link: its database was probably copied to another server (staging made from production). Nothing from it counts until you decide. First find the other installation and stop it, or switch its console link off, so it can't link again. Then revoke the link in Settings and link the copy you keep again. Revoking removes what this console kept for the site: its snapshots and history."
         )}
       </span>
     </div>

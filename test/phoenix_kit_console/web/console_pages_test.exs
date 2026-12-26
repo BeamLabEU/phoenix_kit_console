@@ -1,10 +1,11 @@
 defmodule PhoenixKitConsole.Web.ConsolePagesTest do
   use PhoenixKitConsole.LiveCase, async: false
 
+  import Ecto.Query, only: [from: 2]
   import PhoenixKitConsole.ProtocolHelpers, only: [linked_site: 1, check_in: 5, token: 0]
 
   alias PhoenixKitConsole.Orgs
-  alias PhoenixKitConsole.Schemas.{Membership, Org}
+  alias PhoenixKitConsole.Schemas.{Membership, Org, Site, SiteLink}
   alias PhoenixKitConsole.Test.Repo
   alias PhoenixKitConsole.Web.{SiteLive, TeamLive}
 
@@ -554,7 +555,44 @@ defmodule PhoenixKitConsole.Web.ConsolePagesTest do
 
       {:ok, _view, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
       assert html =~ ~s(id="payload-note")
-      assert html =~ "1 item waits"
+      assert html =~ "1 item was left for later"
+      # A core that ignores `deferred` sends it with its next turn, not at once.
+      assert html =~ "up to an hour or a day"
+    end
+
+    test "a forked site's banner says to stop the other copy first, and what revoking removes",
+         %{conn: conn} do
+      user = user_fixture()
+      s = linked_site(user)
+
+      for schema <- [SiteLink, Site] do
+        id = if schema == Site, do: s.site_id, else: s.link_id
+
+        Repo.update_all(
+          from(x in schema, where: x.uuid == ^id),
+          set: [status: "forked"]
+        )
+      end
+
+      {:ok, view, _html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
+      banner = view |> element("#site-forked") |> render()
+      assert banner =~ "find the other installation and stop it"
+      assert banner =~ "snapshots and history"
+    end
+
+    test "a payload the console couldn't store says when the site sends it again",
+         %{conn: conn} do
+      user = user_fixture()
+      s = linked_site(user)
+
+      Repo.update_all(
+        from(l in SiteLink, where: l.uuid == ^s.link_id),
+        set: [payload_note: "failed:2", payload_note_at: DateTime.utc_now(:second)]
+      )
+
+      {:ok, _view, html} = live(sign_in(conn, user), "/admin/console/sites/#{s.site_id}")
+      assert html =~ "couldn&#39;t store" or html =~ "couldn't store"
+      assert html =~ "up to an hour or a day"
     end
   end
 end
