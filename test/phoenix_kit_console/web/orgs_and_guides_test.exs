@@ -205,6 +205,30 @@ defmodule PhoenixKitConsole.Web.OrgsAndGuidesTest do
       assert {[%Site{name: "Old 1"}, %Site{name: "Old 2"}], 3} = Sites.list_unlinked(org.uuid, 2)
       assert {[_, _, _], 3} = Sites.list_unlinked(org.uuid, 5)
     end
+
+    test "are read for several organisations at once, each bounded on its own" do
+      user = user_fixture()
+      personal = Orgs.ensure_personal_org(user)
+      {:ok, team} = Orgs.create_team_org(user, "Team")
+      {:ok, empty} = Orgs.create_team_org(user, "Empty")
+
+      for {org, n} <- [{personal, 1}, {personal, 2}, {personal, 3}, {team, 4}] do
+        Repo.insert!(%Site{
+          org_uuid: org.uuid,
+          name: "Old #{n}",
+          url: "https://old#{n}.example",
+          status: "unlinked",
+          unlinked_at: DateTime.utc_now() |> DateTime.add(-n) |> DateTime.truncate(:second)
+        })
+      end
+
+      by_org = Sites.list_unlinked_by_org([personal.uuid, team.uuid, empty.uuid], 2)
+
+      assert {[%Site{name: "Old 1"}, %Site{name: "Old 2"}], 3} = by_org[personal.uuid]
+      assert {[%Site{name: "Old 4"}], 1} = by_org[team.uuid]
+      assert by_org[empty.uuid] == {[], 0}
+      assert Sites.list_unlinked_by_org([], 2) == %{}
+    end
   end
 
   test "revoking asks in the kit's dialog, with its own words", %{conn: conn} do

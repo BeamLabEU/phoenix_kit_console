@@ -84,17 +84,56 @@ defmodule PhoenixKitConsole.Sites do
   right, like `list_sites/1`: reach it with an organisation from the person's memberships.
   """
   @spec list_unlinked(String.t(), pos_integer()) :: {[Site.t()], non_neg_integer()}
-  def list_unlinked(org_uuid, limit \\ 20) do
-    query = from(s in Site, where: s.org_uuid == ^org_uuid and s.status == "unlinked")
+  def list_unlinked(org_uuid, limit \\ 20),
+    do: Map.fetch!(list_unlinked_by_org([org_uuid], limit), org_uuid)
 
-    sites =
-      query
-      |> order_by([s], desc_nulls_last: s.unlinked_at, desc: s.uuid)
-      |> limit(^limit)
+  @doc """
+  `list_unlinked/2` for several organisations in one query: a map from each organisation id
+  to its `{sites, total}` (`{[], 0}` for one without unlinked sites). The console's landing
+  page reloads up to twice a second while a site streams; one query per organisation made
+  that a query per organisation per reload. Checks no right, like `list_unlinked/2`.
+  """
+  @spec list_unlinked_by_org([String.t()], pos_integer()) ::
+          %{String.t() => {[Site.t()], non_neg_integer()}}
+  def list_unlinked_by_org(org_uuids, limit \\ 20)
+  def list_unlinked_by_org([], _limit), do: %{}
+
+  def list_unlinked_by_org(org_uuids, limit) when is_list(org_uuids) do
+    ranked =
+      from(s in Site,
+        where: s.org_uuid in ^org_uuids and s.status == "unlinked",
+        windows: [
+          newest: [
+            partition_by: s.org_uuid,
+            order_by: [desc_nulls_last: s.unlinked_at, desc: s.uuid]
+          ],
+          all: [partition_by: s.org_uuid]
+        ],
+        select: %{
+          uuid: s.uuid,
+          rank: over(row_number(), :newest),
+          total: over(count(s.uuid), :all)
+        }
+      )
+
+    rows =
+      from(s in Site,
+        join: r in subquery(ranked),
+        on: r.uuid == s.uuid,
+        where: r.rank <= ^limit,
+        order_by: [asc: s.org_uuid, asc: r.rank],
+        select: {s, r.total}
+      )
       |> repo().all()
 
-    total = if length(sites) < limit, do: length(sites), else: repo().aggregate(query, :count)
-    {sites, total}
+    found =
+      rows
+      |> Enum.group_by(fn {site, _} -> site.org_uuid end)
+      |> Map.new(fn {org, [{_, total} | _] = list} ->
+        {org, {Enum.map(list, &elem(&1, 0)), total}}
+      end)
+
+    Map.new(org_uuids, &{&1, Map.get(found, &1, {[], 0})})
   end
 
   @doc "A site and the user's current membership, or nil if it is outside their console."

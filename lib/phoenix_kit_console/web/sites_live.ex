@@ -72,10 +72,12 @@ defmodule PhoenixKitConsole.Web.SitesLive do
     # One group per organisation, in the order of `Orgs.list_for_user/1` (personal first). A
     # team organisation shows even with no site yet, so its Team page can be reached; an
     # empty personal one only when it has unlinked sites to show.
+    unlinked = Sites.list_unlinked_by_org(Enum.map(orgs, fn {org, _} -> org.uuid end))
+
     groups =
       Enum.flat_map(orgs, fn {org, role} ->
         cards = Map.get(by_org, org.uuid, [])
-        {gone, gone_total} = Sites.list_unlinked(org.uuid)
+        {gone, gone_total} = Map.get(unlinked, org.uuid, {[], 0})
 
         if cards != [] or gone != [] or org.type == "team",
           do: [
