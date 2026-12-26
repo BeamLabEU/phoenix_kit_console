@@ -41,8 +41,11 @@ Sites belong to an organisation; everyone gets a personal one. Three levels:
 | **Operator** | sees everything and can approve new sites into the organisation |
 | **Viewer** | sees everything, changes nothing |
 
-People are invited by email and join when they next open the console with that
-(confirmed) address. Admins of the console's own site (Owner, or the Users permission)
+People are invited by email. The invitation waits under **Pending invitations** at the top
+of the console (and on the link page) for the account with that confirmed address, with
+the organisation, who invited them and the level; it joins only when they press
+**Accept**. **Decline** deletes it, and nobody is told (a notice would tell the inviter the
+account exists). Opening the console, a site's address or a Team page joins nothing. Admins of the console's own site (Owner, or the Users permission)
 pick people from a search; everyone else types an email and is never told whether it has
 an account. An organisation holds at most 50 open invitations, a person sends at most 20
 an hour, and the invited account gets at most 5 invitation notices a day across all
@@ -73,7 +76,7 @@ reserved prefix):
 | `GET /console/link?…` | where a site sends its admin; forwards to the approval page |
 | `POST /console/api/v1/link/exchange` | the site trades the approved code for its link |
 | `POST /console/api/v1/check-in` | the heartbeat plus the items the site shares |
-| `POST /console/api/v1/unlink` | the site forgot its link |
+| `POST /console/api/v1/unlink` | the site forgot its link (with its chain tokens, see below) |
 | `GET /console/api/v1/live` | the WebSocket a site opens while someone watches it |
 
 Every request but `GET /console/api/v1/hello` (unsigned: "a console answers here", the
@@ -82,6 +85,18 @@ with the site's Ed25519 key (`PhoenixKit.ConsoleAgent.Envelope`) and sent as `ap
 through and the signature covers exactly the bytes received. The chain token in each
 check-in lets the console tell a copied database (staging made from production) or a
 restore from backup from the real site; only hashes of tokens are stored.
+
+**Unlink notices.** A core that advertises the `unlink_token` capability sends its chain
+tokens with an unlink notice (`"presented"`, `"next"`, as in a check-in), and the notice
+counts only when they continue the chain; otherwise the site stays linked and its owners
+are told the notice came from another copy of its database (once a day per site). Once a
+site has advertised the capability, a notice without tokens is refused for good; from an
+older core it is accepted as before (never while the link is forked or quarantined). An
+accepted notice unlinks the site but **keeps what it shared**: a fresh copy of the
+database holds the current token too, so the console can't tell it from the real site.
+The owners are told, and an owner deletes the data with **Delete what this site shared**
+on the unlinked site's page. Revoking a site from the console deletes it at once, as
+before.
 
 A site can declare up to 200 shared items in its manifest. A larger manifest is
 refused on its own (`"refused": {"manifest": "too_large"}` in a 200 reply): the
@@ -102,10 +117,11 @@ an address with a sender of bad requests wait with it; raise
 
 **History.** The console keeps what a site's numbers (`stat` items) were over time, for
 the sparklines and charts on the site's page: a point when a value changes (about one a
-day while it doesn't), 5-minute points for 7 days, hourly ones for 90 and daily ones for
-730, for at most 50 numbers per site. Never for an item marked as personal data, and an
-item that becomes one loses its history. History is plain numbers: `encrypt_snapshots`
-does not cover it. It goes with the site when it is unlinked.
+day while it doesn't), in 5-minute points, for at most 50 numbers per site. It is **kept for good unless an admin switches thinning
+on** (below); charts fold finer points to their own resolution when drawn. Never for an item
+marked as personal data, and an item that becomes one loses its history. History is plain
+numbers: `encrypt_snapshots` does not cover it. It goes when an owner revokes the site, or
+deletes what an unlinked site shared.
 
 **Live view.** Nothing stays open while nobody watches. When someone opens a site, the
 console sends a signed wake-up to the site (`POST <site>/<prefix>/console/wake`, the path
@@ -131,9 +147,12 @@ config :phoenix_kit_console,
   egress_allow_hosts: [],
   # Encrypt every stored snapshot, not only personal data (needs PhoenixKit's encryption key).
   encrypt_snapshots: false,
-  # Days before an item the site stopped sending is deleted.
+  # Default ages (days) for the deleting switches on Admin → Settings → Console; the
+  # switches themselves are only there, and OFF by default. An item the site stopped
+  # sending is deleted after:
   snapshot_retention_days: 30,
-  # History: days of 5-minute points, then of hourly ones, then of daily ones.
+  # History: 5-minute points become hourly ones after, hourly ones daily ones after, and
+  # daily ones are deleted after:
   history_raw_days: 7,
   history_hourly_days: 90,
   history_daily_days: 730,
@@ -154,6 +173,17 @@ config :phoenix_kit_console,
   # Extra report renderers, by name.
   renderers: %{}
 ```
+
+**Deleting is opt-in.** Nothing a site shared is deleted on its own unless an admin of the
+console's site (Owner, or the Settings permission) ticks it on **Admin → Settings →
+Console**: one switch deletes old snapshots, one thins history (5-minute points to
+hourly, hourly to daily) and deletes its oldest daily points. Both are off by default,
+the page says so, and an upgrade from a version that pruned by default keeps everything
+until someone ticks them; ages in `config` alone switch nothing on. Keeping
+everything doesn't stop new values from being stored: the per-site limits (200 items, 50
+numbers with history) count the keys the site's manifest declares, and a key it stops
+declaring goes with its data. Deleting what a site shared otherwise takes an owner's
+action: revoking the site, or Delete what this site shared once it unlinked itself.
 
 ## Installation
 

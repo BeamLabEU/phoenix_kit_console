@@ -24,8 +24,9 @@ what each site chooses to share and can't change anything on a site.
   person sees; hidden subtabs for Add a site, Link a site, New organisation, an
   organisation's Team (`console/orgs/:id/team`, the same `TeamLive` as a site's), and each
   site's Overview, Team, Settings and per-module Shared pages.
-- **Module key** `"console"`; settings prefix `console_` (one key today:
-  `console_enabled`).
+- **Module key** `"console"`; settings prefix `console_` (`console_enabled`, and the
+  retention switches and ages of `PhoenixKitConsole.Retention`, set on Admin → Settings →
+  Console).
 
 ## What this module does NOT do
 
@@ -127,6 +128,11 @@ Strings: after adding or changing one,
   payload back into the first: a bad manifest or an oversized check-in would cost a site
   its status. Whatever the payload step doesn't store goes back to the site as `deferred`
   (and `refused` for a manifest), so the site resends it instead of believing it sent.
+- **Deleting what sites shared is opt-in.** Snapshot retention and history thinning run
+  only when an admin ticks them on Admin → Settings → Console (`Retention`, settings
+  `console_snapshot_prune_enabled` / `console_history_thinning_enabled`, default off;
+  `config` gives ages only); a site's own unlink notice keeps its data (an owner deletes
+  it, `Sites.delete_shared/2`). Never add a default that deletes.
 - **Only declared keys are stored.** A value whose key the stored manifest doesn't list
   is deferred, and a manifest drops the snapshots and history of keys it no longer lists.
 - **Rate limits** (core's `RateLimiter.Backend`): per address 600 protocol requests a
@@ -186,8 +192,8 @@ lib/phoenix_kit_console/
 ├── renderers.ex                   who draws a site's report on this console
 ├── migrations.ex                  the versioned chain, current version 9
 ├── routes.ex                      the protocol routes at the root
-├── prune_worker.ex                the 5-minute Oban cron (nonces, stale links, snapshots,
-│                                  history compaction)
+├── prune_worker.ex                the 5-minute Oban cron (nonces, stale links; snapshot
+│                                  pruning and history thinning only when configured)
 ├── schemas/                       org, membership, invite, site, site_link,
 │                                  link_request, snapshot, key, org_service
 └── web/                           context.ex (person, org in view, role, paths),
@@ -204,7 +210,7 @@ lib/phoenix_kit_console/
 |---|---|
 | `orgs` | the owner of sites; `org_uuid` is the public id, `type` is `personal` (made for every account on first visit) or `team` |
 | `memberships` | a person's role in an org, stored as a validated string (`owner` / `operator` / `viewer`) |
-| `invites` | an email and a level; becomes a membership when the account with that confirmed email opens the console |
+| `invites` | an email and a level; becomes a membership when the account with that confirmed email accepts it (`Orgs.accept_invite/2`); never joined automatically |
 | `sites` | the stable thing; `status`: `pending`, `active`, `forked`, `quarantined`, `unlinked` (a tombstone kept for references), `provisioning` (later) |
 | `site_links` | one revocable credential per link: the site's public key, its address, the chain-token **hashes** (`head_hash`, `prev_head_hash`), wake-up and live-socket state |
 | `link_requests` | an approved linking request: the single-use code (hashed, 2 minutes) bound to key, address and callback |
@@ -221,8 +227,8 @@ events `:site_created`, `:site_linked`, `:site_checked_in`, `:site_live`,
 `:link_forked`, `:link_quarantined`, `:link_revoked`, `:site_unlinked`,
 `:members_changed`. Nothing is broadcast on a shared per-site topic.
 
-**Settings**: `console_enabled` is the only key (module enable/disable, through
-core's Settings API).
+**Settings**: `console_enabled` (module enable/disable) and the opt-in retention keys
+(`PhoenixKitConsole.Retention`), through core's Settings API.
 
 **Permissions**: the core permission `console` gates the whole admin area. Inside
 it, `Authz.can?/4` grants per organisation role:
