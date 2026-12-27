@@ -5,7 +5,7 @@ defmodule PhoenixKitConsole.Web.LinkLiveTest do
 
   import Ecto.Query, only: [from: 2]
 
-  alias PhoenixKit.ConsoleAgent.Crypto
+  alias PhoenixKitConsole.Crypto
   alias PhoenixKitConsole.Orgs
   alias PhoenixKitConsole.Schemas.LinkRequest
   alias PhoenixKitConsole.Test.Repo

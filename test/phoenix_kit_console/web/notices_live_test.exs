@@ -62,7 +62,7 @@ defmodule PhoenixKitConsole.Web.NoticesLiveTest do
     s = linked_site(user)
     {:ok, _view, html} = live(sign_in(conn, user), path(s, "/notices"))
     assert html =~ "notices-empty"
-    assert html =~ "PhoenixKit.ConsoleAgent.notify(&quot;shelly.signed_out&quot;"
+    assert html =~ "PhoenixKitConsole.Agent.notify(&quot;shelly.signed_out&quot;"
   end
 
   test "open critical and warning notices show in the strip on every tab; info doesn't", %{

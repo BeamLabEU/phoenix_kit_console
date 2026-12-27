@@ -1,18 +1,18 @@
 defmodule PhoenixKitConsole.AgentTest do
   use PhoenixKitConsole.DataCase, async: false
-  alias PhoenixKit.ConsoleAgent
-  alias PhoenixKit.ConsoleAgent.CheckIn
+  alias PhoenixKitConsole.Agent, as: ConsoleAgent
+  alias PhoenixKitConsole.Agent.CheckIn
   alias PhoenixKitConsole.{Linking, Orgs, Sites}
   import PhoenixKitConsole.ProtocolHelpers, only: [user_fixture: 0]
 
   defp params(url), do: URI.decode_query(URI.parse(url).query)
 
   test "the core agent retries a disabled console and pauses only after revocation" do
-    Application.put_env(:phoenix_kit, :console_agent_req_options,
+    Application.put_env(:phoenix_kit_console, :console_agent_req_options,
       plug: PhoenixKitConsole.Test.Endpoint
     )
 
-    on_exit(fn -> Application.delete_env(:phoenix_kit, :console_agent_req_options) end)
+    on_exit(fn -> Application.delete_env(:phoenix_kit_console, :console_agent_req_options) end)
     # Oban runs for the whole suite (`test_helper.exs`, `testing: :manual`).
     user = user_fixture()
     org = Orgs.ensure_personal_org(user)
@@ -33,7 +33,7 @@ defmodule PhoenixKitConsole.AgentTest do
     assert Repo.exists?(
              from(j in Oban.Job,
                where:
-                 j.worker == "PhoenixKit.ConsoleAgent.CheckInWorker" and j.state == "scheduled"
+                 j.worker == "PhoenixKitConsole.Agent.CheckInWorker" and j.state == "scheduled"
              )
            )
 

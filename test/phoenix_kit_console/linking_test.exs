@@ -3,7 +3,7 @@ defmodule PhoenixKitConsole.LinkingTest do
 
   import PhoenixKitConsole.ProtocolHelpers
 
-  alias PhoenixKit.ConsoleAgent.Crypto
+  alias PhoenixKitConsole.Crypto
   alias PhoenixKitConsole.{Identity, Linking}
   alias PhoenixKitConsole.Schemas.{LinkRequest, Site, SiteLink}
 

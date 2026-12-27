@@ -2,9 +2,23 @@ defmodule PhoenixKitConsole do
   @moduledoc """
   PhoenixKit Console: people link their PhoenixKit sites to one place and see them together.
 
-  This module is the **console** (installed on phoenixkit.eu, or on any site that wants to
-  be a console). The **site** side lives in core (`PhoenixKit.ConsoleAgent`): a site links
-  itself from Settings → Console and checks in on its own clock.
+  The package has two jobs, and a site uses one or both:
+
+  * **The site side** (every watched site): Settings → Console links this site to a
+    console (`PhoenixKitConsole.Agent`), and from then on the site checks in on its own
+    clock (`PhoenixKitConsole.Agent.CheckInWorker`, restarted by
+    `PhoenixKitConsole.Agent.WatchdogWorker`), shares the items it was asked to
+    (`PhoenixKitConsole.Agent.Items`: core's, the host application's and each module's
+    `console_items/0`), sends notices (`PhoenixKitConsole.notify/2`,
+    `PhoenixKitConsole.resolve/2`) and answers the console's wake-up call
+    (`POST <prefix>/console/wake`, `PhoenixKitConsole.Web.WakeController`). This works
+    whether the module is switched on or not.
+  * **Hosting a console** (phoenixkit.eu, or any site that wants to be one): the module's
+    switch (`enabled?/0`, Admin → Modules), **off by default**. Off is "site only" mode:
+    the console's admin pages are hidden, its protocol endpoints answer 503, and its
+    cron job returns at once. Its tables exist (the migration chain is one) but stay empty.
+
+  The console, when hosting is on:
 
   * Pages in the admin area, behind the `console` permission, as subtabs of Console:
     Sites (`/admin/console`), Add a site (`/admin/console/add`), approving a link
@@ -16,11 +30,12 @@ defmodule PhoenixKitConsole do
   * The protocol at the root of the site (`PhoenixKitConsole.Routes`):
     `GET /console/link`, `POST /console/api/v1/link/exchange`,
     `POST /console/api/v1/check-in`, `POST /console/api/v1/unlink`, `GET /console/api/v1/live`.
-  * Tables: `PhoenixKitConsole.Migrations`.
   * One permission function: `PhoenixKitConsole.Authz.can?/4`.
   * Services plug in through `PhoenixKitConsole.Service` (none yet).
 
-  How it works and the protocol: the package README.
+  Both sides sign with the same code (`PhoenixKitConsole.Crypto`,
+  `PhoenixKitConsole.Envelope`). Tables: `PhoenixKitConsole.Migrations`. How it works and
+  the protocol: the package README.
   """
   use PhoenixKit.Module
   use Gettext, backend: PhoenixKitConsole.Gettext
@@ -40,6 +55,10 @@ defmodule PhoenixKitConsole do
   @impl PhoenixKit.Module
   def module_name, do: "Console"
 
+  @doc """
+  Whether this site **hosts a console**: off by default ("site only"). The site side
+  (Settings → Console, check-ins, notices) does not depend on it.
+  """
   @impl PhoenixKit.Module
   def enabled? do
     Settings.get_boolean_setting("console_enabled", false)
@@ -76,6 +95,30 @@ defmodule PhoenixKitConsole do
     }
   end
 
+  @doc """
+  Tells the linked console that something happened on this site: see
+  `PhoenixKitConsole.Agent.notify/2`.
+  """
+  @spec notify(String.t(), keyword()) :: :ok | {:error, atom()}
+  defdelegate notify(key, opts \\ []), to: PhoenixKitConsole.Agent
+
+  @doc "Closes a notice sent with `notify/2`: see `PhoenixKitConsole.Agent.resolve/2`."
+  @spec resolve(String.t(), keyword()) :: :ok | {:error, atom()}
+  defdelegate resolve(key, opts \\ []), to: PhoenixKitConsole.Agent
+
+  @doc """
+  The site side's live view: one live socket per console link
+  (`PhoenixKitConsole.Agent.Live`). Started on every site, hosting or not; both are idle
+  until a console asks for the live view.
+  """
+  @impl PhoenixKit.Module
+  def children do
+    [
+      {Registry, keys: :unique, name: PhoenixKitConsole.Agent.LiveRegistry},
+      {DynamicSupervisor, name: PhoenixKitConsole.Agent.LiveSupervisor, strategy: :one_for_one}
+    ]
+  end
+
   @doc "The coordinator for the console database migrations."
   @impl PhoenixKit.Module
   def migration_module, do: PhoenixKitConsole.Migrations
@@ -90,8 +133,10 @@ defmodule PhoenixKitConsole do
   @doc """
   The columns that hold values encrypted with PhoenixKit's integration key, as
   `{table, primary key column, column}`, so core re-encrypts them when that key is rotated
-  (only values starting with `enc:v1:` are touched): the console's own signing key, and
-  snapshot bodies (personal data always, everything with `encrypt_snapshots: true`).
+  (only values starting with `enc:v1:` are touched): the site's private key for each
+  console link (`phoenix_kit_console_agent_links`, the site side), the console's own
+  signing key, and snapshot bodies (personal data always, everything with
+  `encrypt_snapshots: true`).
 
   Core calls this when it knows the callback (the release after 3.13.0); until then it is
   a plain function nothing calls, so it is no `@impl`.
@@ -99,6 +144,7 @@ defmodule PhoenixKitConsole do
   @spec encrypted_columns() :: [{String.t(), String.t(), String.t()}]
   def encrypted_columns do
     [
+      {"phoenix_kit_console_agent_links", "uuid", "private_key"},
       {"phoenix_kit_console_keys", "uuid", "private_key"},
       {"phoenix_kit_console_snapshots", "uuid", "body"}
     ]
@@ -165,14 +211,29 @@ defmodule PhoenixKitConsole do
   end
 
   @impl PhoenixKit.Module
-  def oban_crons, do: [{"*/5 * * * *", PhoenixKitConsole.PruneWorker}]
+  def oban_crons do
+    [
+      # The site side: restarts a linked site's check-ins that stopped (nothing to do on a
+      # site that is not linked).
+      {"*/15 * * * *", PhoenixKitConsole.Agent.WatchdogWorker},
+      # Hosting: returns at once while hosting is off.
+      {"*/5 * * * *", PhoenixKitConsole.PruneWorker}
+    ]
+  end
 
   @impl PhoenixKit.Module
   def css_sources, do: [:phoenix_kit_console]
 
   @doc """
-  Admin → Settings → Console: the opt-in switches for grouping and compacting history and
-  for deleting old daily points and old snapshots (`PhoenixKitConsole.Retention`), for the site's own admins only.
+  Admin → Settings:
+
+  * **Console** (`settings.security`, every site): link this site to a console, choose
+    what it shares, see its check-ins (`PhoenixKitConsole.Web.ConnectLive`). Linking
+    decides what leaves the site, hence `settings.security`. `console/callback` is where
+    the console sends the admin back after approving.
+  * **Console hosting** (`console`, only while hosting is on): the opt-in switches for
+    grouping and compacting history and for deleting old daily points and old snapshots
+    (`PhoenixKitConsole.Retention`), for the site's own admins only.
   """
   @impl PhoenixKit.Module
   def settings_tabs do
@@ -184,7 +245,33 @@ defmodule PhoenixKitConsole do
         gettext_domain: "default",
         icon: "hero-signal",
         path: "console",
-        priority: 660,
+        priority: 922,
+        level: :admin,
+        permission: "settings.security",
+        parent: :admin_settings,
+        live_view: {PhoenixKitConsole.Web.ConnectLive, :index}
+      },
+      %Tab{
+        id: :admin_settings_console_callback,
+        label: "Console",
+        gettext_backend: PhoenixKitConsole.Gettext,
+        gettext_domain: "default",
+        path: "console/callback",
+        priority: 923,
+        level: :admin,
+        permission: "settings.security",
+        parent: :admin_settings,
+        visible: false,
+        live_view: {PhoenixKitConsole.Web.ConnectLive, :callback}
+      },
+      %Tab{
+        id: :admin_settings_console_hosting,
+        label: "Console hosting",
+        gettext_backend: PhoenixKitConsole.Gettext,
+        gettext_domain: "default",
+        icon: "hero-server-stack",
+        path: "console/hosting",
+        priority: 924,
         level: :admin,
         permission: module_key(),
         parent: :admin_settings,
@@ -351,6 +438,7 @@ defmodule PhoenixKitConsole do
   def translatable_labels do
     [
       dgettext_noop("default", "Console"),
+      dgettext_noop("default", "Console hosting"),
       dgettext_noop("default", "Add a site"),
       dgettext_noop("default", "Link a site"),
       dgettext_noop("default", "Overview"),

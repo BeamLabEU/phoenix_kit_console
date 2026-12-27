@@ -19,9 +19,8 @@ defmodule PhoenixKitConsole.Linking do
 
   import Ecto.Query
 
-  alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
   alias PhoenixKit.Users.RateLimiter.Backend
-  alias PhoenixKitConsole.{Authz, Events, Identity, Nonces, Orgs, Snapshots}
+  alias PhoenixKitConsole.{Authz, Crypto, Envelope, Events, Identity, Nonces, Orgs, Snapshots}
   alias PhoenixKitConsole.Schemas.{LinkRequest, Org, Site, SiteLink}
 
   @code_ttl 120

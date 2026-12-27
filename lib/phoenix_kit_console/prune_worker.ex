@@ -11,17 +11,24 @@ defmodule PhoenixKitConsole.PruneWorker do
   It also raises the console's own alert (`Alerts.sweep/1`: sites that stopped checking
   in) and sends the notices held back by their cooldown (`Notices.sweep/1`); neither deletes
   anything.
+
+  While hosting is off (`PhoenixKitConsole.enabled?/0`, "site only") it returns at once:
+  a watched site has no console data to tend.
   """
   use Oban.Worker, queue: :default, max_attempts: 1, unique: [period: 240]
 
   @impl Oban.Worker
   def perform(_job) do
+    if PhoenixKitConsole.enabled?(), do: run()
+    :ok
+  end
+
+  defp run do
     PhoenixKitConsole.Nonces.prune()
     PhoenixKitConsole.Linking.expire_pending()
     PhoenixKitConsole.Snapshots.prune()
     PhoenixKitConsole.History.compact()
     PhoenixKitConsole.Alerts.sweep()
     PhoenixKitConsole.Notices.sweep()
-    :ok
   end
 end

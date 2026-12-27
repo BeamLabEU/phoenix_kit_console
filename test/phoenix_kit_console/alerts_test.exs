@@ -10,7 +10,7 @@ defmodule PhoenixKitConsole.AlertsTest do
   import PhoenixKitConsole.ProtocolHelpers
 
   alias PhoenixKit.Activity.Entry
-  alias PhoenixKit.ConsoleAgent.Items
+  alias PhoenixKitConsole.Agent.Items
   alias PhoenixKitConsole.{AlertNotifyWorker, Alerts, Orgs, Sites}
   alias PhoenixKitConsole.Schemas.{Alert, AlertMute, Site, SiteLink}
 

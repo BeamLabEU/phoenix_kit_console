@@ -96,9 +96,12 @@ defmodule PhoenixKitConsole.MixProject do
 
   defp deps do
     [
-      # PhoenixKit provides the Module behaviour, Settings API and the console protocol.
-      # The console protocol (`PhoenixKit.ConsoleAgent.Crypto` / `Envelope`) ships
-      # in core; floor = the first core release that carries it (3.13.0).
+      # PhoenixKit provides the Module behaviour and the Settings API. Both halves
+      # of the console protocol (the site side, `PhoenixKitConsole.Agent`, and
+      # `PhoenixKitConsole.Crypto` / `Envelope`) live in this package. The floor
+      # moves to the core release that drops core's own `PhoenixKit.ConsoleAgent`
+      # when that release is cut; until then tests that need it are tagged
+      # `:needs_unreleased_core` (test/test_helper.exs).
       pk_dep(:phoenix_kit, ">= 3.13.0 and < 4.0.0"),
       # Build MDEx's Rust NIF from source on OTP versions it ships no
       # compatible precompiled NIF for — same escape hatch core's mix.exs
@@ -113,6 +116,10 @@ defmodule PhoenixKitConsole.MixProject do
       # console checked (`PhoenixKitConsole.Live.post/3`). Core brings Mint too,
       # but a module names what it calls directly.
       {:mint, "~> 1.11"},
+      # The site side: check-ins go out with Req, the live view is a WebSockex
+      # client. Core brings both; a module names what it calls directly.
+      {:req, "~> 0.5"},
+      {:websockex, "~> 0.5.1"},
 
       # The module's own Gettext backend (PhoenixKitConsole.Gettext); its
       # catalogue ships in priv/gettext, which is why `priv` is in `files:`.
@@ -134,7 +141,7 @@ defmodule PhoenixKitConsole.MixProject do
     [
       licenses: ["MIT"],
       links: %{"GitHub" => @source_url},
-      files: ~w(lib priv .formatter.exs mix.exs README.md CHANGELOG.md LICENSE)
+      files: ~w(lib priv guides .formatter.exs mix.exs README.md CHANGELOG.md LICENSE)
     ]
   end
 
@@ -143,7 +150,8 @@ defmodule PhoenixKitConsole.MixProject do
       main: "PhoenixKitConsole",
       # Tags in this repo are bare version numbers, not v-prefixed — a "v" ref
       # points at a tag that does not exist and 404s every HexDocs source link.
-      source_ref: @version
+      source_ref: @version,
+      extras: ["README.md", "guides/console-custom-items.md"]
     ]
   end
 end

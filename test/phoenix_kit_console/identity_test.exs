@@ -1,7 +1,7 @@
 defmodule PhoenixKitConsole.IdentityTest do
   use PhoenixKitConsole.DataCase, async: false
 
-  alias PhoenixKit.ConsoleAgent.Crypto
+  alias PhoenixKitConsole.Crypto
   alias PhoenixKitConsole.Identity
   alias PhoenixKitConsole.Schemas.Key
 

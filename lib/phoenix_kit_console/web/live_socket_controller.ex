@@ -11,10 +11,9 @@ defmodule PhoenixKitConsole.Web.LiveSocketController do
 
   plug(PhoenixKitConsole.Web.RequireEnabled)
 
-  alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
   alias PhoenixKit.Users.RateLimiter.Backend
   alias PhoenixKit.Utils.IpAddress
-  alias PhoenixKitConsole.{LiveSocket, Nonces}
+  alias PhoenixKitConsole.{Crypto, Envelope, LiveSocket, Nonces}
   alias PhoenixKitConsole.Schemas.SiteLink
   alias PhoenixKitConsole.Web.ApiController
 

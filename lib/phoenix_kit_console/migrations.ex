@@ -50,6 +50,13 @@ defmodule PhoenixKitConsole.Migrations do
       `kind` on mutes (`alerts` or `notices`). The alerts of `notify` items and "not
       reported" are gone; their rows are kept, closed as `retired`. The
       owner-deletion trigger deletes notices too
+    * `12`: the site side moves in from core: `phoenix_kit_console_agent_links` (one row
+      per console this site is linked to, `PhoenixKitConsole.Agent.Link`). Core's V240
+      created it, and still does on any install that runs core's chain, so on an existing
+      site this step changes nothing (`CREATE … IF NOT EXISTS`, the same columns and
+      indexes); it is what builds the table once core stops creating it. Rolling back
+      past 12 keeps the table and its rows: it holds the site's link to its console, and
+      core's chain made it first
 
   Every statement is schema-qualified with the prefix, index names are bare, and existence
   checks are anchored to the target schema.
@@ -60,7 +67,7 @@ defmodule PhoenixKitConsole.Migrations do
   alias PhoenixKit.Migrations.Postgres.Helpers
 
   @initial_version 1
-  @current_version 11
+  @current_version 12
   @default_prefix "public"
   @version_table "phoenix_kit_console_orgs"
 
@@ -652,6 +659,56 @@ defmodule PhoenixKitConsole.Migrations do
     ]
   end
 
+  # V12: the site side's link table, adopted from core's V240 with the same definition
+  # (`PhoenixKit.TestSupport.ModuleChainCheck` compares the two builds in the tests).
+  @doc false
+  def up_v12_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
+    p = prefix <> "."
+    id = Helpers.uuid_v7_call(prefix)
+
+    [
+      """
+      CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_console_agent_links (
+        uuid uuid PRIMARY KEY DEFAULT #{id},
+        console_url text NOT NULL,
+        status varchar(32) NOT NULL DEFAULT 'enrolling',
+        console_name text,
+        org_name text,
+        console_site_id varchar(64),
+        console_link_id varchar(64),
+        console_public_key text,
+        console_key_id varchar(32),
+        public_key text NOT NULL,
+        key_id varchar(32) NOT NULL,
+        private_key text NOT NULL,
+        state_hash varchar(64),
+        state_expires_at timestamp(0) without time zone,
+        linking_user_uuid uuid REFERENCES #{p}phoenix_kit_users(uuid) ON DELETE SET NULL,
+        bound_url text NOT NULL,
+        chain_current text,
+        chain_next text,
+        next_due_at timestamp(0) without time zone,
+        lease_until timestamp(0) without time zone,
+        failures integer NOT NULL DEFAULT 0,
+        last_check_in_at timestamp(0) without time zone,
+        last_success_at timestamp(0) without time zone,
+        last_reply_status varchar(32),
+        last_error text,
+        settings jsonb NOT NULL DEFAULT '{}'::jsonb,
+        live_lease_until timestamp(0) without time zone,
+        live_owner varchar(160),
+        live_fence bigint NOT NULL DEFAULT 0,
+        inserted_at timestamp(0) without time zone NOT NULL DEFAULT now(),
+        updated_at timestamp(0) without time zone NOT NULL DEFAULT now()
+      )
+      """,
+      "CREATE UNIQUE INDEX IF NOT EXISTS phoenix_kit_console_agent_links_console_link_id_index ON #{p}phoenix_kit_console_agent_links (console_link_id) WHERE console_link_id IS NOT NULL",
+      "CREATE UNIQUE INDEX IF NOT EXISTS phoenix_kit_console_agent_links_state_hash_index ON #{p}phoenix_kit_console_agent_links (state_hash) WHERE state_hash IS NOT NULL",
+      "CREATE INDEX IF NOT EXISTS phoenix_kit_console_agent_links_status_index ON #{p}phoenix_kit_console_agent_links (status)"
+    ]
+  end
+
   @doc false
   def down_v8_statements(prefix) do
     Helpers.validate_prefix!(prefix)
@@ -785,6 +842,9 @@ defmodule PhoenixKitConsole.Migrations do
   defp apply_step(:down, 10, prefix), do: Enum.each(down_v10_statements(prefix), &execute/1)
   defp apply_step(:up, 11, prefix), do: Enum.each(up_v11_statements(prefix), &execute/1)
   defp apply_step(:down, 11, prefix), do: Enum.each(down_v11_statements(prefix), &execute/1)
+  defp apply_step(:up, 12, prefix), do: Enum.each(up_v12_statements(prefix), &execute/1)
+  # Keeps the table: the site's links, first made by core (see the moduledoc).
+  defp apply_step(:down, 12, _prefix), do: :ok
 
   defp apply_step(direction, version, _prefix) do
     raise ArgumentError,

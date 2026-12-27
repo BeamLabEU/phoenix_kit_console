@@ -44,7 +44,9 @@ defmodule PhoenixKitConsole.Test.Router do
       live("/console/sites/:id/settings", SiteLive, :settings)
       live("/console/sites/:id/m/:source", SiteLive, :source)
       live("/console/sites/:id/notices", SiteLive, :notices)
-      live("/settings/console", SettingsLive, :index)
+      live("/settings/console", ConnectLive, :index)
+      live("/settings/console/callback", ConnectLive, :callback)
+      live("/settings/console/hosting", SettingsLive, :index)
     end
   end
 end

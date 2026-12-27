@@ -48,19 +48,25 @@ defmodule PhoenixKitConsole.NoticeNotifyWorker do
   @spec actions() :: [String.t()]
   def actions, do: Enum.flat_map(@levels, &actions/1)
 
+  # A job queued while hosting was on and run after it was switched off sends nothing: in
+  # site-only mode the console half does no work.
   @impl Oban.Worker
-  def perform(%Oban.Job{
-        args: %{"notice_uuid" => uuid, "transition" => transition, "level" => level}
-      })
-      when transition in ["opened", "escalated", "resolved"] and level in @levels do
+  def perform(job) do
+    if PhoenixKitConsole.enabled?(), do: run(job), else: :ok
+  end
+
+  defp run(%Oban.Job{
+         args: %{"notice_uuid" => uuid, "transition" => transition, "level" => level}
+       })
+       when transition in ["opened", "escalated", "resolved"] and level in @levels do
     result(repo().transaction(fn -> deliver(uuid, transition, level) end))
   end
 
-  def perform(%Oban.Job{args: %{"site_uuid" => site_uuid, "transition" => "held"} = args}) do
+  defp run(%Oban.Job{args: %{"site_uuid" => site_uuid, "transition" => "held"} = args}) do
     result(repo().transaction(fn -> deliver_held(site_uuid, args["until"]) end))
   end
 
-  def perform(_job), do: :ok
+  defp run(_job), do: :ok
 
   defp result({:ok, _}), do: :ok
   defp result({:error, reason}), do: {:error, reason}

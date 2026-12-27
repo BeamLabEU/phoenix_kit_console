@@ -9,8 +9,8 @@ defmodule PhoenixKitConsole.Sites do
 
   import Ecto.Query
 
-  alias PhoenixKit.ConsoleAgent.Crypto
   alias PhoenixKitConsole.{Authz, CheckIns, Events, Orgs, TeamNotices}
+  alias PhoenixKitConsole.Crypto
   alias PhoenixKitConsole.Schemas.{Site, SiteLink}
 
   @doc "Number of sites in the organisation, excluding unlinked sites."

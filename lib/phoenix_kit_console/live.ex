@@ -20,9 +20,8 @@ defmodule PhoenixKitConsole.Live do
 
   import Ecto.Query
 
-  alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
   alias PhoenixKit.PubSub.Manager
-  alias PhoenixKitConsole.{Authz, Egress, Identity}
+  alias PhoenixKitConsole.{Authz, Crypto, Egress, Envelope, Identity}
   alias PhoenixKitConsole.Schemas.{Site, SiteLink}
 
   @lease_seconds 120

@@ -11,9 +11,8 @@ defmodule PhoenixKitConsole.LiveTest do
   import PhoenixKitConsole.ProtocolHelpers
   import Plug.Conn
 
-  alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
   alias PhoenixKit.Users.RateLimiter.Backend
-  alias PhoenixKitConsole.{Egress, Identity, Live, LiveSocket}
+  alias PhoenixKitConsole.{Crypto, Egress, Envelope, Identity, Live, LiveSocket}
   alias PhoenixKitConsole.Schemas.{Site, SiteLink, Snapshot}
 
   @endpoint PhoenixKitConsole.Test.Endpoint

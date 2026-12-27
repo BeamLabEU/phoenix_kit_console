@@ -6,7 +6,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   items as cards) and its **Settings** (`/settings`, `:settings`: details and key, accepting
   a restored installation, revoking the link, the "stopped checking in" alert), and its
   **Notices** (`/notices`, `:notices`: what the site reported with
-  `PhoenixKit.ConsoleAgent.notify/2`, `PhoenixKitConsole.Notices`, and the controls over
+  `PhoenixKitConsole.Agent.notify/2`, `PhoenixKitConsole.Notices`, and the controls over
   them). The sidebar holds the site's pages, so the page has no tabs of its own.
 
   Above every tab, a strip shows what needs attention now: the site stopped checking in,
@@ -30,9 +30,9 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   import PhoenixKitConsole.Web.CoreOverview
   import PhoenixKitConsole.Web.NoticesTab
 
-  alias PhoenixKit.ConsoleAgent.Crypto
   alias PhoenixKit.Notifications.{Channels, Prefs, Routing}
   alias PhoenixKit.Users.Auth
+  alias PhoenixKitConsole.Crypto
 
   alias PhoenixKitConsole.{
     Alerts,

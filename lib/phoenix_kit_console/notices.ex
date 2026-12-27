@@ -1,7 +1,7 @@
 defmodule PhoenixKitConsole.Notices do
   @moduledoc """
   Notices: a site tells the console that something happened, in its own words
-  (`PhoenixKit.ConsoleAgent.notify/2` on the site, "Shelly signed out all accounts"), and
+  (`PhoenixKitConsole.Agent.notify/2` on the site, "Shelly signed out all accounts"), and
   the console tells its people. Everything here comes from a site, so all of it is
   untrusted text from a third party.
 

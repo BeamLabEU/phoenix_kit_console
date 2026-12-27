@@ -42,9 +42,8 @@ defmodule PhoenixKitConsole.CheckIns do
 
   import Ecto.Query
 
-  alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
   alias PhoenixKit.Users.RateLimiter.Backend
-  alias PhoenixKitConsole.{Alerts, Events, Limits, Nonces, Notices, Snapshots}
+  alias PhoenixKitConsole.{Alerts, Crypto, Envelope, Events, Limits, Nonces, Notices, Snapshots}
   alias PhoenixKitConsole.Schemas.{Site, SiteLink}
 
   require Logger
@@ -539,7 +538,7 @@ defmodule PhoenixKitConsole.CheckIns do
        "status" => "ok",
        "ack" => true,
        "next_delay" => default_delay(),
-       # `notices`: this console takes what a site reports (`PhoenixKit.ConsoleAgent.notify/2`)
+       # `notices`: this console takes what a site reports (`PhoenixKitConsole.Agent.notify/2`)
        # and tells its people.
        "capabilities" => %{"items" => 1, "notices" => 1},
        "directives" => %{},

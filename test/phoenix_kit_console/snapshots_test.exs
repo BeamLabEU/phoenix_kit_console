@@ -38,7 +38,7 @@ defmodule PhoenixKitConsole.SnapshotsTest do
       extra: %{
         "items" => map,
         "manifest" => manifest,
-        "manifest_hash" => PhoenixKit.ConsoleAgent.Items.manifest_hash(manifest)
+        "manifest_hash" => PhoenixKitConsole.Agent.Items.manifest_hash(manifest)
       }
     ]
   end
@@ -105,7 +105,7 @@ defmodule PhoenixKitConsole.SnapshotsTest do
 
     extra = %{
       "manifest" => oversized,
-      "manifest_hash" => PhoenixKit.ConsoleAgent.Items.manifest_hash(oversized),
+      "manifest_hash" => PhoenixKitConsole.Agent.Items.manifest_hash(oversized),
       "items" => %{"x.personal" => stat(42)}
     }
 

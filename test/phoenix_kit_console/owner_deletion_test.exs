@@ -63,8 +63,8 @@ defmodule PhoenixKitConsole.OwnerDeletionTest do
   end
 
   test "the owner trigger installs and rolls back in the selected schema" do
-    assert Migrations.current_version() == 11
-    assert Migrations.migrated_version_runtime() == 11
+    assert Migrations.current_version() == 12
+    assert Migrations.migrated_version_runtime() == 12
     Repo.query!("CREATE SCHEMA console_prefix")
     Repo.query!("CREATE TABLE console_prefix.phoenix_kit_console_memberships (role text)")
 

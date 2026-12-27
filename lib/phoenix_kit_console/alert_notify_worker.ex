@@ -45,11 +45,17 @@ defmodule PhoenixKitConsole.AlertNotifyWorker do
   # The actions counted under a person's hourly cap (the test alert is not).
   def capped_actions, do: @stale_actions
 
+  # A job queued while hosting was on and run after it was switched off sends nothing: in
+  # site-only mode the console half does no work.
   @impl Oban.Worker
-  def perform(%Oban.Job{
-        args: %{"alert_uuid" => uuid, "generation" => generation, "transition" => transition}
-      })
-      when transition in ["firing", "resolved"] do
+  def perform(job) do
+    if PhoenixKitConsole.enabled?(), do: run(job), else: :ok
+  end
+
+  defp run(%Oban.Job{
+         args: %{"alert_uuid" => uuid, "generation" => generation, "transition" => transition}
+       })
+       when transition in ["firing", "resolved"] do
     # A transaction rolled back without raising is a failed job (Oban retries it), not a
     # notice sent.
     case repo().transaction(fn -> deliver(uuid, generation, transition) end) do
@@ -58,7 +64,7 @@ defmodule PhoenixKitConsole.AlertNotifyWorker do
     end
   end
 
-  def perform(_job), do: :ok
+  defp run(_job), do: :ok
 
   # The organisation's lock first, then the alert read under a share lock: a check-in that
   # resolves it meanwhile waits for this to commit, so nothing is sent about a state that

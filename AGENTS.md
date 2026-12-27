@@ -4,17 +4,22 @@ Guidance for AI agents working on `phoenix_kit_console`.
 
 ## Overview
 
-The console half of PhoenixKit Console: people link their PhoenixKit sites to one
-place and watch them together. This package is installed on the site people sign in
-to (phoenixkit.eu, or any site that wants to be a console); the **site** half ships
-in core as `PhoenixKit.ConsoleAgent`, where a site connects itself from
-Settings → Console and checks in on its own clock. Monitoring only: a console sees
-what each site chooses to share and can't change anything on a site.
+Both halves of PhoenixKit Console: people link their PhoenixKit sites to one place and
+watch them together. **The site side** (`PhoenixKitConsole.Agent`, `lib/phoenix_kit_console/agent/`,
+Settings → Console's `Web.ConnectLive`, the wake-up `Web.WakeController`) is on every
+watched site: it connects from Settings → Console and checks in on its own clock. **The
+console** (everything else) is on the site people sign in to. Hosting a console is the
+module's `enabled?/0` (`console_enabled`, **off by default**): with it off a site is
+"site only", and the console's pages, protocol routes, jobs and tables do nothing, while
+the site side works. Monitoring only: a console sees what each site chooses to share and
+can't change anything on a site.
 
-- **Depends on:** `phoenix_kit` `>= 3.13.0 and < 4.0.0` (Hex; the floor is the first
-  core release that carries `PhoenixKit.ConsoleAgent`, and mix.lock pins it), plus
-  `phoenix_live_view`, `websock_adapter`, `mint` (the wake-up call) and `gettext`
-  (the module's own backend). No sibling `phoenix_kit_*` deps.
+- **Depends on:** `phoenix_kit` `>= 3.13.0 and < 4.0.0` (Hex; mix.lock pins it). The
+  floor moves to the core release that drops core's own `PhoenixKit.ConsoleAgent`
+  when that release is cut: on core 3.13 both site sides would run side by side. Plus
+  `phoenix_live_view`, `websock_adapter`, `mint` (the wake-up call), `req` and
+  `websockex` (the site's check-ins and live client) and `gettext` (the module's own
+  backend). No sibling `phoenix_kit_*` deps.
 - **Consumed by:** no package depends on it. Modules installed on a *site*
   (phoenix_kit_web_analytics first) expose `console_items/0` / `console_renderers/0`,
   which a console reads duck-typed — a report whose renderer isn't installed here
@@ -33,13 +38,14 @@ what each site chooses to share and can't change anything on a site.
 - **No commands to a site.** Monitoring only. `Authz` grants `:send_commands` to
   owner and operator so the level exists, but nothing sends a command; a change that
   reaches a site stays the site admin's, not the console's.
-- **No signing or hashing of its own.** Every signature is made and verified with
-  core's `PhoenixKit.ConsoleAgent.Crypto` / `Envelope`; never reimplement them here.
+- **One signing implementation.** Every signature, on both halves, is made and verified
+  with `PhoenixKitConsole.Crypto` / `Envelope`; never add a second.
 - **No token or code values in the database.** Chain tokens and link codes are stored
   as hashes only, so a database read leaks nothing that can be replayed.
-- **No site side.** Linking, check-ins and the live socket on the *site* are core's
-  `PhoenixKit.ConsoleAgent`; this package cannot link anything against a core that
-  lacks it.
+- **No console work in site-only mode.** Everything on the console half checks
+  `enabled?/0` (pages by the `console` permission's feature check, the protocol by
+  `ApiController`'s 503, `PruneWorker` by returning at once). The site half never checks
+  it. Its tables are built either way (one chain).
 - **No analytics of its own.** A site's report is drawn by a renderer from a module
   installed on the console (`console_renderers/0`, or
   `config :phoenix_kit_console, renderers: %{…}`); this package stores and forwards
@@ -107,7 +113,7 @@ Strings: after adding or changing one,
   stops.
 - **Hashes of chain tokens and codes, never the values** (`head_hash` /
   `prev_head_hash`, the link code).
-- **Signing and verification go through core's `ConsoleAgent.Crypto` / `Envelope`**,
+- **Signing and verification go through `PhoenixKitConsole.Crypto` / `Envelope`**,
   and a nonce is claimed only after the signature verifies, so an unsigned request
   can't burn one.
 - **Gettext backend** `PhoenixKitConsole.Gettext`; the catalogue is `priv/gettext`
@@ -182,10 +188,13 @@ Strings: after adding or changing one,
   restore resets it to 0 (`Live.connected/2`, `CheckIns`). Making the fence strictly
   increasing again leaves a restored site refused (`4001`, which it never retries) for
   hours.
-- **The floor is 3.13.0 because core 3.12.0 has no site side.** Lowering it admits a
-  core the module can't link against (`ConsoleAgent.Crypto` / `Envelope` are missing);
-  `test/core_pin_conformance_test.exs` fails when mix.lock is off the floor, so re-pin
-  with `PHOENIX_KIT_FLOOR=1 mix deps.update --all`, never a plain update.
+- **The floor must exclude a core with its own `PhoenixKit.ConsoleAgent`** (3.13.x) once
+  that core is released: both site sides would start, work the same link row and race
+  its chain token, which a console reads as a copied database. `test/core_pin_conformance_test.exs` fails when mix.lock is off the
+  floor, so re-pin with `PHOENIX_KIT_FLOOR=1 mix deps.update --all`, never a plain update.
+- **The site side is safe inside the host's transactions.** `notify/2` / `resolve/2`
+  never raise, exit, throw or roll back (`Notices.enqueue/2` returns values under its row
+  lock): a rollback of a nested transaction marks the host's outer one failed.
 - **`varchar(n)` counts code points, not graphemes.** Cut a site- or user-supplied
   string with `Snapshots.clean/2` (code points, NUL removed), never a grapheme slice:
   a NUL reaches PostgreSQL and the insert raises — a 500 on an unrelated page.
@@ -204,8 +213,14 @@ Strings: after adding or changing one,
 
 ```
 lib/phoenix_kit_console.ex         the PhoenixKit.Module implementation: tabs, the
-                                   dynamic sidebar (console_children/1), pinned labels
+                                   dynamic sidebar (console_children/1), pinned labels,
+                                   notify/2 and resolve/2 for host code
 lib/phoenix_kit_console/
+├── agent.ex, agent/               THE SITE SIDE: linking, check-ins (check_in.ex,
+│                                  check_in_worker.ex, watchdog_worker.ex), what the site
+│                                  shares (items.ex, core_items.ex), notices.ex, the live
+│                                  client (live.ex, live_client.ex), the link schema
+├── crypto.ex / envelope.ex        Ed25519 keys and the signed envelope, both halves
 ├── authz.ex                       the one permission function, can?/4
 ├── check_ins.ex                   the console's half of a check-in: envelope verdict,
 │                                  chain-token table, what the site reported
@@ -230,7 +245,7 @@ lib/phoenix_kit_console/
 ├── notices.ex                     notices a site sends: validation, incidents and
 │                                  events, the owners' controls, caps and the hold
 ├── notice_notify_worker.ex        one notification per notice transition, per recipient
-├── migrations.ex                  the versioned chain, current version 11
+├── migrations.ex                  the versioned chain, current version 12
 ├── routes.ex                      the protocol routes at the root
 ├── prune_worker.ex                the 5-minute Oban cron (nonces, stale links, the alerts
 │                                  sweep for silent sites, the notices cooldown sweep;
@@ -244,7 +259,9 @@ lib/phoenix_kit_console/
                                    add_site_live / new_org_live, api_controller.ex,
                                    live_socket_controller.ex, link_redirect_controller.ex,
                                    components.ex, item_cards.ex, core_overview.ex,
-                                   generic_report.ex, notices_tab.ex
+                                   generic_report.ex, notices_tab.ex; the site side's
+                                   connect_live.ex (Settings → Console) and
+                                   wake_controller.ex (POST /console/wake)
 ```
 
 **Data model** (all `phoenix_kit_console_*`, UUIDv7 keys):
@@ -294,7 +311,7 @@ installed version in a `COMMENT ON TABLE` on `phoenix_kit_console_orgs`, and is
 returned from `migration_module/0`. `mix phoenix_kit.update` in the host generates
 the migration that calls it, honouring the host's `--prefix`.
 
-Current version **11**: v1 orgs, memberships, sites, links, link requests, nonces,
+Current version **12**: v1 orgs, memberships, sites, links, link requests, nonces,
 org services and the console's key; v2 snapshots and the manifest; v3 live view
 (lease, wake-up and socket state); v4 the three team levels; v5 invites; v6 the
 clean-up and approval-limit indexes. V7 retires organisations and revokes their
@@ -309,7 +326,10 @@ manifest again (made for its `notify` fields, which nothing reads since V11). V1
 `notices_mode` / `notices_min_level` / `notices_held_until` on sites and a `kind` on mutes,
 closes the alert rows other than `console.stale` as `retired` (item alerts are gone; the
 rows are kept), and makes the
-retire trigger delete notices too. Adding a version means bumping
+retire trigger delete notices too. V12 adopts the site side's
+`phoenix_kit_console_agent_links`, which core's V240 created: `CREATE … IF NOT EXISTS` with
+core's definition (a no-op where core made it, `ModuleChainCheck` proves the two builds
+match), and its down keeps the table, which holds the site's link and key. Adding a version means bumping
 `@current_version` and adding the step; every statement stays schema-qualified with
 the prefix, index names bare, existence checks anchored to the target schema, and
 each version records itself.
@@ -337,7 +357,9 @@ PGDATABASE=my_db mix test                    # an existing database, no test.set
 - `PhoenixKitConsole.LiveCase` — the test endpoint/router for LiveView and controller
   tests, with fake scopes core's role checks read.
 - `PhoenixKitConsole.ProtocolHelpers` — signs requests **exactly as a site does**
-  (core's `ConsoleAgent.Crypto` / `Envelope`); the suite's site half. Protocol tests
+  (`PhoenixKitConsole.Crypto` / `Envelope`). `test/phoenix_kit_console/agent/site_only_test.exs`
+  runs the real site side against the real console endpoint, hosting on only while the
+  console answers. Protocol tests
   go through it, never through hand-rolled signatures.
 - `test/support/` is compiled only in `:test` (`elixirc_paths/1` in mix.exs), so
   `DataCase` and `TestRepo` don't leak into the published package.
