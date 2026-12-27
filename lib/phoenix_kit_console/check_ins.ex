@@ -131,8 +131,8 @@ defmodule PhoenixKitConsole.CheckIns do
   end
 
   # The same for an unlink notice: each takes the organisation's row lock, so a key holder
-  # hammering it is bounded per link, not only per address. Generous: a lost reply is
-  # retried, and a 429 backs the site off rather than losing the unlink.
+  # hammering it is bounded per link, not only per address. Generous: a site sends its
+  # notice once and doesn't retry it, so a real one must never meet this limit.
   defp allow_unlink(link) do
     limit =
       Application.get_env(:phoenix_kit_console, :unlinks_per_minute, @per_link_unlinks_per_minute)

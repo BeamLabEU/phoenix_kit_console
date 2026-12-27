@@ -1080,7 +1080,9 @@ defmodule PhoenixKitConsole.Agent.Items do
   # declares again, the manifest goes out as usual and its acknowledgment keeps the entries.
   defp add_items_without_manifest(body, link, declared, held, unknown, opts) do
     body = Map.drop(body, ["manifest", "manifest_hash"])
-    held_keys = Enum.map(held, & &1["key"]) ++ unknown
+    waiting = unconfirmed_personal(link, declared)
+    held_keys = Enum.map(held, & &1["key"]) ++ unknown ++ waiting
+    sendable = Enum.reject(declared, &(&1.key in waiting))
     size = json_size(Map.put(body, "items", %{}))
     budget = limits(link)["body"] - @body_margin - size
 
@@ -1090,11 +1092,23 @@ defmodule PhoenixKitConsole.Agent.Items do
     else
       {items, left} =
         link
-        |> collect_for(Keyword.merge(opts, declared: declared, held: held_keys))
+        |> collect_for(Keyword.merge(opts, declared: sendable, held: held_keys))
         |> fit(link, max(budget, 0), nil, declared)
 
       Map.merge(body, %{"items" => items, "__left" => left})
     end
+  end
+
+  # Personal items the console hasn't acknowledged as personal. Without a manifest it
+  # classes a value by the one it holds, which may be from before the item was marked: it
+  # would be stored in the clear, and in history. They wait for the next manifest.
+  defp unconfirmed_personal(link, declared) do
+    confirmed =
+      for %{"key" => key, "personal_data" => true} <-
+            Map.get(link.settings || %{}, "manifest", []),
+          do: key
+
+    for %{personal_data: true, key: key} <- declared, key not in confirmed, do: key
   end
 
   @doc false
@@ -1260,8 +1274,11 @@ defmodule PhoenixKitConsole.Agent.Items do
       if unknown == [] do
         {Enum.sort_by(manifest(link, declared) ++ held, & &1["key"]), Enum.map(held, & &1["key"])}
       else
-        {[], Enum.map(held, & &1["key"]) ++ unknown}
+        waiting = unconfirmed_personal(link, declared)
+        {[], Enum.map(held, & &1["key"]) ++ unknown ++ waiting}
       end
+
+    declared = Enum.reject(declared, &(&1.key in held_keys))
 
     %{
       "items" => collect_for(link, force: true, declared: declared, held: held_keys),

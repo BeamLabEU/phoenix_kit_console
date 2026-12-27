@@ -56,6 +56,22 @@ defmodule PhoenixKitConsole.Agent.ReviewFindingsTest do
     end
   end
 
+  defmodule PersonalItems do
+    def console_items do
+      [
+        %{
+          key: "app.people",
+          kind: :stat,
+          title: "People",
+          personal_data: true,
+          collect: {__MODULE__, :people}
+        }
+      ]
+    end
+
+    def people, do: 3
+  end
+
   setup do
     {pub, priv} = Crypto.generate_key_pair()
     {:ok, refused} = Agent.start_link(fn -> %{} end)
@@ -425,6 +441,32 @@ defmodule PhoenixKitConsole.Agent.ReviewFindingsTest do
       outgoing = link |> reload() |> body() |> Items.outgoing()
       assert Map.has_key?(outgoing, "manifest")
       refute Map.has_key?(outgoing["items"] || %{}, @key)
+    end
+  end
+
+  describe "without a manifest (a held key's entry isn't known)" do
+    # The console would class the value by the manifest it holds, which may be from before
+    # the item was marked personal: stored in the clear, and in history.
+    test "a personal item waits, unless the console acknowledged it as personal", %{link: link} do
+      %{key: key} = Enum.find(Items.declared(), &(&1.key == "core.failed_jobs"))
+      Application.put_env(:phoenix_kit_console, :console_items, __MODULE__.PersonalItems)
+      on_exit(fn -> Application.delete_env(:phoenix_kit_console, :console_items) end)
+
+      set_settings(link, fn settings ->
+        Map.merge(settings, %{
+          "items" => %{"gone.x" => true, "app.people" => true, key => true},
+          "sent" => %{"gone.x" => 1, "app.people" => 1}
+        })
+      end)
+
+      body = Items.add_to_body(%{}, reload(link))
+      refute Map.has_key?(body, "manifest")
+      assert Map.keys(body["items"]) == [key]
+
+      entry = %{"key" => "app.people", "kind" => "stat", "personal_data" => true}
+      set_settings(link, &Map.put(&1, "manifest", [entry]))
+      body = Items.add_to_body(%{}, reload(link))
+      assert Enum.sort(Map.keys(body["items"])) == Enum.sort(["app.people", key])
     end
   end
 

@@ -110,3 +110,28 @@ were reviewed in PR #1 to #3 (`dev_docs/pull_requests/2026/`).
 
 Not checked: two real servers, and the pages in a browser (the panels that closed by themselves
 are fixed the way the unlinked list was, but were not seen in one).
+
+# 0.2.0: check of the second review's fixes
+
+- **Date:** 2026-12-27
+- **Range:** `c270fac..aa728ac` (`VIBE_REVIEW.md`). The fixes are in the commit that adds this
+  section.
+
+F1, F2, F3 and F5 hold, as do the small fixes. F3 (the accepted pair is checked whole) is safe:
+a held site keeps its `chain_next` until it is acknowledged, so it resends the same pair. Three
+gaps, each with a test that failed on `aa728ac`:
+
+- **BUG - MEDIUM (F4): a rise that starts the hold itself was never told.** `held/2` got the site
+  as read before the hold was written, so `notify_after` stayed empty and no sweep found it.
+- **BUG - MEDIUM (F1): a personal item could be stored in the clear.** Without a manifest the
+  console classes a value by the manifest it holds; an item marked personal since then would be
+  stored unencrypted and in history. Such an item now waits for the next manifest.
+- **NITPICK (F4): a rise that fell back during the hold was still announced** when it ended, as
+  an escalation to a level people knew.
+
+Also: `unlinks_per_minute` is in the README; the comment that a site retries an unlink notice was
+wrong (it sends it once); two CHANGELOG entries about bugs no release had are gone.
+
+Of the second review's open points, the one worth doing next is the time limit for
+`console_items/0`: a callback that blocks stops the site's check-ins. The guide asks for static
+data only, so it can follow in 0.2.1.

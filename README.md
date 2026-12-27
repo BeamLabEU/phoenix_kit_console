@@ -238,9 +238,10 @@ config :phoenix_kit_console,
   history_max_keys: 50,
   # Item values stored from one check-in (sites are told; never below 10).
   items_per_check_in: 200,
-  # Check-ins a minute from one link; protocol requests, and failed ones, a minute from
+  # Check-ins, and unlink notices, a minute from one link; protocol requests, and failed ones, a minute from
   # one address.
   check_ins_per_minute: 6,
+  unlinks_per_minute: 30,
   requests_per_minute: 600,
   failed_requests_per_minute: 60,
   # Invitations: open ones per organisation, sent per person an hour, notices per

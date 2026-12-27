@@ -571,6 +571,38 @@ defmodule PhoenixKitConsole.NoticesTest do
       assert entry.target_uuid == s.user.uuid
     end
 
+    test "a rise that starts the hold itself is told when it ends" do
+      set_limit(:notices_notified_per_site_hour, 2)
+      s = linked_site()
+      {s, _} = send_notices(s, [event("k.a", level: "warning"), event("k.b")])
+      refute Notices.held?(site(s), DateTime.utc_now())
+
+      set_limit(:notices_notified_per_site_hour, 1)
+      {_s, _} = send_notices(s, [event("k.a", level: "critical")])
+      held_until = site(s).notices_held_until
+
+      assert %Notice{delivery: "cooldown", notify_after: ^held_until} =
+               Repo.get_by!(Notice, event_key: "k.a")
+
+      :ok = Notices.sweep(future(3_700))
+      assert %Notice{notified_level: "critical"} = Repo.get_by!(Notice, event_key: "k.a")
+    end
+
+    test "a rise that fell back during the hold tells nobody" do
+      s = linked_site()
+      {s, _} = send_notices(s, [event("k.a", level: "warning")])
+      Repo.update!(change(site(s), notices_held_until: future(3_600)))
+      {s, _} = send_notices(s, [event("k.a", level: "critical")])
+      {_s, _} = send_notices(s, [event("k.a", level: "warning")])
+      before = length(jobs())
+
+      :ok = Notices.sweep(future(3_700))
+      assert length(jobs()) == before
+
+      assert %Notice{delivery: "sent", notified_level: "warning", notify_after: nil} =
+               Repo.get_by!(Notice, event_key: "k.a")
+    end
+
     test "a cooldown notice that rises while held is told when the hold ends" do
       set_limit(:notices_notified_per_site_hour, 2)
       s = linked_site()

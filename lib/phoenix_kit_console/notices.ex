@@ -479,7 +479,8 @@ defmodule PhoenixKitConsole.Notices do
 
       flooding?(notice, site, now) ->
         hold(site, now)
-        held(notice, site)
+        # Read again: this notice waits for the hold it has just started.
+        held(notice, repo().get!(Site, site.uuid))
 
       transition == :opened and cooling?(notice, now) != nil ->
         notice
@@ -665,13 +666,21 @@ defmodule PhoenixKitConsole.Notices do
 
   # Held now: it waits for the hold to end, and goes then if still open.
   defp sweep_due(notice, site, now) do
-    if held?(site, now) do
-      notice
-      |> Ecto.Changeset.change(notify_after: site.notices_held_until)
-      |> repo().update!()
-    else
-      notice = notice |> Ecto.Changeset.change(notify_after: nil) |> repo().update!()
-      decide(%{notice | delivery: "pending"}, site, :opened_late, now)
+    cond do
+      held?(site, now) ->
+        notice
+        |> Ecto.Changeset.change(notify_after: site.notices_held_until)
+        |> repo().update!()
+
+      # A rise that fell back while it waited: people know this level already.
+      notice.notified_level && rank(notice.level) <= rank(notice.notified_level) ->
+        notice
+        |> Ecto.Changeset.change(delivery: "sent", notify_after: nil)
+        |> repo().update!()
+
+      true ->
+        notice = notice |> Ecto.Changeset.change(notify_after: nil) |> repo().update!()
+        decide(%{notice | delivery: "pending"}, site, :opened_late, now)
     end
   end
 
