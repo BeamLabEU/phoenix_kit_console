@@ -53,6 +53,23 @@ defmodule PhoenixKitConsole.Agent.CheckInWorker do
       {:error, :not_scheduled}
   end
 
+  @doc false
+  # Moves the job waiting for the link to its `next_due_at` in one UPDATE, for a caller
+  # inside a transaction of the host's (`schedule/1` opens a nested one). Raises on a
+  # database error. With no job waiting it does nothing: a running check-in schedules its
+  # successor from the row, and the watchdog schedules a due link that has no job.
+  def move_waiting(%Link{uuid: uuid, next_due_at: %DateTime{} = due}) do
+    query =
+      from(j in Oban.Job,
+        where: j.worker == ^inspect(__MODULE__) and j.state == "scheduled",
+        where: fragment("?->>'link_uuid'", j.args) == ^uuid
+      )
+
+    at = %{due | microsecond: {0, 6}}
+    {count, _} = Oban.Repo.update_all(Oban.config(), query, set: [scheduled_at: at])
+    count
+  end
+
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"link_uuid" => uuid}}) do
     case take_lease(uuid) do

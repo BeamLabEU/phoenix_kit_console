@@ -131,6 +131,7 @@ defmodule PhoenixKitConsole.Agent.Notices do
   end
 
   @savepoint "phoenix_kit_console_notice"
+  @hurry_savepoint "phoenix_kit_console_hurry"
 
   # `notify/2` and `resolve/2` run inside the host's transactions. Inside one, the work runs
   # under a SAVEPOINT and never through `repo.transaction/1`: a raise that crosses a nested
@@ -142,7 +143,7 @@ defmodule PhoenixKitConsole.Agent.Notices do
     repo = ConsoleAgent.repo()
 
     if repo.in_transaction?() do
-      in_savepoint(repo, key, fun)
+      in_savepoint(repo, @savepoint, fn -> guarded(key, fun) end)
     else
       guarded(key, fun)
     end
@@ -152,19 +153,20 @@ defmodule PhoenixKitConsole.Agent.Notices do
     kind, _reason -> unavailable(key, kind)
   end
 
-  defp in_savepoint(repo, key, fun) do
-    repo.query!("SAVEPOINT #{@savepoint}", [], log: false)
+  # Runs `fun`, which never raises: `{:error, :unavailable}` undoes what it did.
+  defp in_savepoint(repo, name, fun) do
+    repo.query!("SAVEPOINT #{name}", [], log: false)
 
-    case guarded(key, fun) do
+    case fun.() do
       {:error, :unavailable} = error ->
         # ROLLBACK TO keeps the savepoint; release it so a host transaction that sends
         # many failing notices doesn't collect one per call.
-        _ = repo.query("ROLLBACK TO SAVEPOINT #{@savepoint}", [], log: false)
-        _ = repo.query("RELEASE SAVEPOINT #{@savepoint}", [], log: false)
+        _ = repo.query("ROLLBACK TO SAVEPOINT #{name}", [], log: false)
+        _ = repo.query("RELEASE SAVEPOINT #{name}", [], log: false)
         error
 
       result ->
-        repo.query!("RELEASE SAVEPOINT #{@savepoint}", [], log: false)
+        repo.query!("RELEASE SAVEPOINT #{name}", [], log: false)
         result
     end
   end
@@ -695,7 +697,20 @@ defmodule PhoenixKitConsole.Agent.Notices do
   # 2 s from now), when notices wait that the last check-in didn't carry. Only on a healthy
   # link: one backing off after failures keeps its back-off, and one checking in right now
   # is brought forward by `CheckInWorker` when that check-in ends.
+  #
+  # Never raises. Inside a host's transaction (`notify/2`) it runs under a savepoint of its
+  # own: failing here undoes only this, and the notice goes with the next ordinary check-in.
   def hurry(link_uuid) do
+    repo = ConsoleAgent.repo()
+
+    if repo.in_transaction?(),
+      do: in_savepoint(repo, @hurry_savepoint, fn -> try_hurry(link_uuid) end),
+      else: try_hurry(link_uuid)
+
+    :ok
+  end
+
+  defp try_hurry(link_uuid) do
     case ConsoleAgent.repo().get(Link, link_uuid) do
       %Link{status: "active", failures: 0} = link ->
         if early?(link), do: bring_forward(link)
@@ -705,7 +720,14 @@ defmodule PhoenixKitConsole.Agent.Notices do
         :ok
     end
   rescue
-    _ -> :ok
+    e -> not_hurried(e.__struct__)
+  catch
+    kind, _reason -> not_hurried(kind)
+  end
+
+  defp not_hurried(what) do
+    Logger.warning("[Console agent] a check-in was not brought forward: #{inspect(what)}")
+    {:error, :unavailable}
   end
 
   @doc false
@@ -743,7 +765,15 @@ defmodule PhoenixKitConsole.Agent.Notices do
         set: [next_due_at: soon]
       )
 
-    if count == 1, do: CheckInWorker.schedule(%{link | next_due_at: soon})
+    if count == 1, do: reschedule(%{link | next_due_at: soon})
+  end
+
+  # `Oban.insert/1` opens a nested transaction: inside the host's, a failure in it would
+  # mark the host's as failed, savepoint or not.
+  defp reschedule(link) do
+    if ConsoleAgent.repo().in_transaction?(),
+      do: CheckInWorker.move_waiting(link),
+      else: CheckInWorker.schedule(link)
   end
 
   @doc false

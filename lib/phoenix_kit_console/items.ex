@@ -73,7 +73,7 @@ defmodule PhoenixKitConsole.Items do
   @doc "A source's name for people: `core` is PhoenixKit, `web_analytics` Web Analytics."
   @spec source_label(String.t() | nil) :: String.t()
   def source_label("core"), do: "PhoenixKit"
-  # The host application's own items (`config :phoenix_kit, console_items:` on the site).
+  # The host application's own items (`config :phoenix_kit_console, console_items:` on the site).
   def source_label("app"), do: gettext("Custom")
 
   def source_label(source) when is_binary(source) do

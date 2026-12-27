@@ -200,8 +200,8 @@ msgstr "Tühjenda"
 #: lib/phoenix_kit_console.ex:440
 #: lib/phoenix_kit_console/team_notices.ex:243
 #: lib/phoenix_kit_console/web/connect_live.ex:37
-#: lib/phoenix_kit_console/web/connect_live.ex:579
-#: lib/phoenix_kit_console/web/connect_live.ex:638
+#: lib/phoenix_kit_console/web/connect_live.ex:571
+#: lib/phoenix_kit_console/web/connect_live.ex:630
 #: lib/phoenix_kit_console/web/context.ex:94
 #: lib/phoenix_kit_console/web/context.ex:99
 #: lib/phoenix_kit_console/web/link_live.ex:32
@@ -220,7 +220,7 @@ msgid "Copy"
 msgstr "Kopeeri"
 
 #: lib/phoenix_kit_console/web/components.ex:35
-#: lib/phoenix_kit_console/web/connect_live.ex:486
+#: lib/phoenix_kit_console/web/connect_live.ex:478
 #, elixir-autogen, elixir-format
 msgid "Copy detected"
 msgstr "Tuvastati koopia"
@@ -440,9 +440,9 @@ msgstr "Saidi seost saab tühistada ainult omanik."
 msgid "Open"
 msgstr "Ava"
 
-#: lib/phoenix_kit_console/alert_notify_worker.ex:301
-#: lib/phoenix_kit_console/alert_notify_worker.ex:357
-#: lib/phoenix_kit_console/notice_notify_worker.ex:276
+#: lib/phoenix_kit_console/alert_notify_worker.ex:307
+#: lib/phoenix_kit_console/alert_notify_worker.ex:363
+#: lib/phoenix_kit_console/notice_notify_worker.ex:282
 #: lib/phoenix_kit_console/team_notices.ex:364
 #, elixir-autogen, elixir-format
 msgid "Open the console"
@@ -532,7 +532,7 @@ msgid "Revoke the link"
 msgstr "Tühista seos"
 
 #: lib/phoenix_kit_console/web/components.ex:37
-#: lib/phoenix_kit_console/web/connect_live.ex:493
+#: lib/phoenix_kit_console/web/connect_live.ex:485
 #, elixir-autogen, elixir-format
 msgid "Revoked"
 msgstr "Tühistatud"
@@ -1199,8 +1199,8 @@ msgstr "Konsool ootab saidi jagatavate üksuste loendit, mille sait saadab järg
 msgid "%{org} (you are %{role})"
 msgstr "%{org} (sinu tase: %{role})"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:586
-#: lib/phoenix_kit_console/web/connect_live.ex:656
+#: lib/phoenix_kit_console/web/connect_live.ex:578
+#: lib/phoenix_kit_console/web/connect_live.ex:648
 #: lib/phoenix_kit_console/web/site_live.ex:1486
 #, elixir-autogen, elixir-format
 msgid "Console key"
@@ -1488,17 +1488,17 @@ msgid_plural "%{count} alerts"
 msgstr[0] "%{count} hoiatus"
 msgstr[1] "%{count} hoiatust"
 
-#: lib/phoenix_kit_console/alert_notify_worker.ex:113
+#: lib/phoenix_kit_console/alert_notify_worker.ex:119
 #, elixir-autogen, elixir-format
 msgid "%{site} is checking in again."
 msgstr "%{site} teeb jälle check-in'e."
 
-#: lib/phoenix_kit_console/alert_notify_worker.ex:110
+#: lib/phoenix_kit_console/alert_notify_worker.ex:116
 #, elixir-autogen, elixir-format
 msgid "%{site} stopped checking in (last seen %{when})."
 msgstr "%{site} lõpetas check-in'id (viimati nähtud %{when})."
 
-#: lib/phoenix_kit_console/alert_notify_worker.ex:353
+#: lib/phoenix_kit_console/alert_notify_worker.ex:359
 #, elixir-autogen, elixir-format
 msgid "A test alert for %{site}: alerts reach you here."
 msgstr "Testhoiatus saidile %{site}: hoiatused jõuavad sinuni siia."
@@ -1572,8 +1572,8 @@ msgstr "Saada testhoiatus"
 msgid "Show"
 msgstr "Näita"
 
-#: lib/phoenix_kit_console/alert_notify_worker.ex:298
-#: lib/phoenix_kit_console/alert_notify_worker.ex:354
+#: lib/phoenix_kit_console/alert_notify_worker.ex:304
+#: lib/phoenix_kit_console/alert_notify_worker.ex:360
 #, elixir-autogen, elixir-format
 msgid "Site alert"
 msgstr "Saidi hoiatus"
@@ -1623,7 +1623,7 @@ msgstr "Allolevad väärtused võivad olla aegunud."
 msgid "You get these alerts:"
 msgstr "Need hoiatused jõuavad sinuni:"
 
-#: lib/phoenix_kit_console/alert_notify_worker.ex:129
+#: lib/phoenix_kit_console/alert_notify_worker.ex:135
 #, elixir-autogen, elixir-format
 msgid "a site"
 msgstr "sait"
@@ -1657,17 +1657,17 @@ msgid_plural "%{count} open notices"
 msgstr[0] "%{count} avatud teade"
 msgstr[1] "%{count} avatud teadet"
 
-#: lib/phoenix_kit_console/notice_notify_worker.ex:172
+#: lib/phoenix_kit_console/notice_notify_worker.ex:178
 #, elixir-autogen, elixir-format
 msgid "%{site} reports resolved: %{title}"
 msgstr "%{site} teatab lahenduse: %{title}"
 
-#: lib/phoenix_kit_console/notice_notify_worker.ex:177
+#: lib/phoenix_kit_console/notice_notify_worker.ex:183
 #, elixir-autogen, elixir-format
 msgid "%{site} reports: %{title}"
 msgstr "%{site} teatab: %{title}"
 
-#: lib/phoenix_kit_console/notice_notify_worker.ex:107
+#: lib/phoenix_kit_console/notice_notify_worker.ex:113
 #, elixir-autogen, elixir-format
 msgid "%{site} sent more notices than its limit: for the next hour they are kept on its page and nobody is told."
 msgstr "%{site} saatis rohkem teateid, kui lubatud: järgmise tunni jooksul hoitakse need tema lehel ja kellelegi ei teatata."
@@ -1722,7 +1722,7 @@ msgstr "Blokeeritud"
 msgid "Critical"
 msgstr "Kriitiline"
 
-#: lib/phoenix_kit_console/notice_notify_worker.ex:167
+#: lib/phoenix_kit_console/notice_notify_worker.ex:173
 #, elixir-autogen, elixir-format
 msgid "Critical site notice"
 msgstr "Kriitiline saidi teade"
@@ -1820,7 +1820,7 @@ msgid "Notice dismissed."
 msgstr "Teade jäeti kõrvale."
 
 #: lib/phoenix_kit_console.ex:449
-#: lib/phoenix_kit_console/web/connect_live.ex:834
+#: lib/phoenix_kit_console/web/connect_live.ex:826
 #: lib/phoenix_kit_console/web/site_live.ex:303
 #, elixir-autogen, elixir-format
 msgid "Notices"
@@ -1887,22 +1887,22 @@ msgstr "Salvestatud."
 msgid "Site info notices"
 msgstr "Saidi infoteated"
 
-#: lib/phoenix_kit_console/notice_notify_worker.ex:169
+#: lib/phoenix_kit_console/notice_notify_worker.ex:175
 #, elixir-autogen, elixir-format
 msgid "Site notice"
 msgstr "Saidi teade"
 
-#: lib/phoenix_kit_console/notice_notify_worker.ex:166
+#: lib/phoenix_kit_console/notice_notify_worker.ex:172
 #, elixir-autogen, elixir-format
 msgid "Site notice resolved"
 msgstr "Saidi teade lahendatud"
 
-#: lib/phoenix_kit_console/notice_notify_worker.ex:105
+#: lib/phoenix_kit_console/notice_notify_worker.ex:111
 #, elixir-autogen, elixir-format
 msgid "Site notices held"
 msgstr "Saidi teated peatatud"
 
-#: lib/phoenix_kit_console/notice_notify_worker.ex:168
+#: lib/phoenix_kit_console/notice_notify_worker.ex:174
 #, elixir-autogen, elixir-format
 msgid "Site warning"
 msgstr "Saidi hoiatus"
@@ -2059,37 +2059,37 @@ msgstr "Selle hetktõmmised, ajalugu ja teated kustutatakse jäädavalt."
 msgid "Two installations of this site checked in with the same link: its database was probably copied to another server (staging made from production). Nothing from it counts until you decide. First find the other installation and stop it, or switch its console link off, so it can't link again. Then revoke the link in Settings and link the copy you keep again. Revoking removes what this console kept for the site: its snapshots, history and notices."
 msgstr "Selle saidi kaks paigaldust registreerusid sama lingiga: selle andmebaas kopeeriti tõenäoliselt teisele serverile (tootmisest tehtud testkeskkond). Sellest ei arvestata midagi, kuni sa otsustad. Leia esmalt teine paigaldus ja peata see või lülita selle konsoolilink välja, et see ei saaks uuesti linkida. Seejärel tühista link seadetes ja lingi alles jäetav koopia uuesti. Tühistamine eemaldab selle, mida konsool saidi kohta hoidis: hetkeseisud, ajaloo ja teated."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:430
+#: lib/phoenix_kit_console/web/connect_live.ex:422
 #, elixir-autogen, elixir-format
 msgid "A check-in is running right now. Try again in a moment."
 msgstr "Oleku saatmine on pooleli. Proovi hetke pärast uuesti."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:258
+#: lib/phoenix_kit_console/web/connect_live.ex:250
 #, elixir-autogen, elixir-format
 msgid "A console accepts up to %{count} shared items. Switch one off first."
 msgstr "Konsool võtab vastu kuni %{count} jagatud kirjet. Lülita esmalt üks välja."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:524
+#: lib/phoenix_kit_console/web/connect_live.ex:516
 #, elixir-autogen, elixir-format
 msgid "A console shows this site next to your other PhoenixKit sites. When linked, this site sends only a heartbeat: that it is up, its address, its name and its PhoenixKit version. Anything more you switch on here, item by item."
 msgstr "Konsoolis näed seda saiti koos oma teiste PhoenixKiti saitidega. Pärast sidumist teatab sait ainult, et see töötab, ning saadab oma aadressi, nime ja PhoenixKiti versiooni. Muud andmed saad siin ükshaaval sisse lülitada."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:559
+#: lib/phoenix_kit_console/web/connect_live.ex:551
 #, elixir-autogen, elixir-format
 msgid "A linking request to %{console} is open. Connect again to start over."
 msgstr "Konsooliga %{console} sidumise taotlus on ootel. Uuesti alustamiseks loo ühendus uuesti."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:665
+#: lib/phoenix_kit_console/web/connect_live.ex:657
 #, elixir-autogen, elixir-format
 msgid "Always shared with this console: a heartbeat (that the site is up, its address, its name and its PhoenixKit version)."
 msgstr "Konsoolile saadetakse alati elumärk koos saidi aadressi, nime ja PhoenixKiti versiooniga."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:710
+#: lib/phoenix_kit_console/web/connect_live.ex:702
 #, elixir-autogen, elixir-format
 msgid "Always stay connected"
 msgstr "Hoia ühendus alati avatuna"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:489
+#: lib/phoenix_kit_console/web/connect_live.ex:481
 #, elixir-autogen, elixir-format
 msgid "Awaiting the owner"
 msgstr "Ootab omanikku"
@@ -2099,73 +2099,73 @@ msgstr "Ootab omanikku"
 msgid "Background jobs that gave up in the last 24 hours"
 msgstr "Taustatööd, millest viimase 24 tunni jooksul loobuti"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:598
+#: lib/phoenix_kit_console/web/connect_live.ex:590
 #, elixir-autogen, elixir-format
 msgid "Cancel"
 msgstr "Tühista"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:722
+#: lib/phoenix_kit_console/web/connect_live.ex:714
 #, elixir-autogen, elixir-format
 msgid "Check in now"
 msgstr "Saada olek kohe"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:574
+#: lib/phoenix_kit_console/web/connect_live.ex:566
 #, elixir-autogen, elixir-format
 msgid "Check that this is the console and organization you meant. The key fingerprint is shown on the console's site page too."
 msgstr "Kontrolli, et konsool ja organisatsioon on õiged. Võtme sõrmejälge näed ka konsoolis saidi lehel."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:71
+#: lib/phoenix_kit_console/web/connect_live.ex:72
 #, elixir-autogen, elixir-format
 msgid "Check the details below, then confirm the link."
 msgstr "Kontrolli allolevaid andmeid ja kinnita sidumine."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:142
+#: lib/phoenix_kit_console/web/connect_live.ex:143
 #, elixir-autogen, elixir-format
 msgid "Check-ins paused."
 msgstr "Oleku saatmine peatati."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:151
+#: lib/phoenix_kit_console/web/connect_live.ex:152
 #, elixir-autogen, elixir-format
 msgid "Check-ins resumed."
 msgstr "Oleku saatmist jätkati."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:160
+#: lib/phoenix_kit_console/web/connect_live.ex:161
 #, elixir-autogen, elixir-format
 msgid "Checked in."
 msgstr "Olek saadetud."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:552
+#: lib/phoenix_kit_console/web/connect_live.ex:544
 #, elixir-autogen, elixir-format
 msgid "Checking…"
 msgstr "Kontrollin…"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:595
+#: lib/phoenix_kit_console/web/connect_live.ex:587
 #, elixir-autogen, elixir-format
 msgid "Confirm and link"
 msgstr "Kinnita ja seo"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:568
+#: lib/phoenix_kit_console/web/connect_live.ex:560
 #, elixir-autogen, elixir-format
 msgid "Confirm the link"
 msgstr "Kinnita sidumine"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:554
+#: lib/phoenix_kit_console/web/connect_live.ex:546
 #, elixir-autogen, elixir-format
 msgid "Connect"
 msgstr "Ühenda"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:514
+#: lib/phoenix_kit_console/web/connect_live.ex:506
 #, elixir-autogen, elixir-format
 msgid "Connect to a console"
 msgstr "Ühenda konsooliga"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:483
-#: lib/phoenix_kit_console/web/connect_live.ex:678
+#: lib/phoenix_kit_console/web/connect_live.ex:475
+#: lib/phoenix_kit_console/web/connect_live.ex:670
 #, elixir-autogen, elixir-format
 msgid "Connected"
 msgstr "Ühendatud"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:530
+#: lib/phoenix_kit_console/web/connect_live.ex:522
 #, elixir-autogen, elixir-format
 msgid "Console address"
 msgstr "Konsooli aadress"
@@ -2175,18 +2175,18 @@ msgstr "Konsooli aadress"
 msgid "Console hosting"
 msgstr "Konsooli majutus"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:238
-#: lib/phoenix_kit_console/web/connect_live.ex:247
+#: lib/phoenix_kit_console/web/connect_live.ex:230
+#: lib/phoenix_kit_console/web/connect_live.ex:239
 #, elixir-autogen, elixir-format
 msgid "Could not save. Try again."
 msgstr "Salvestamine ebaõnnestus. Proovi uuesti."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:112
+#: lib/phoenix_kit_console/web/connect_live.ex:113
 #, elixir-autogen, elixir-format
 msgid "Could not start linking."
 msgstr "Sidumist ei saanud alustada."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:366
+#: lib/phoenix_kit_console/web/connect_live.ex:358
 #, elixir-autogen, elixir-format
 msgid "Custom (this app)"
 msgstr "Oma (see rakendus)"
@@ -2196,32 +2196,32 @@ msgstr "Oma (see rakendus)"
 msgid "Database migrations"
 msgstr "Andmebaasi migratsioonid"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:882
+#: lib/phoenix_kit_console/web/connect_live.ex:874
 #, elixir-autogen, elixir-format
 msgid "Delivered"
 msgstr "Kohale toimetatud"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:902
+#: lib/phoenix_kit_console/web/connect_live.ex:894
 #, elixir-autogen, elixir-format
 msgid "Discard the notices waiting for the console? They are not sent."
 msgstr "Kas loobuda konsooli ootavatest teadetest? Neid ei saadeta."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:907
+#: lib/phoenix_kit_console/web/connect_live.ex:899
 #, elixir-autogen, elixir-format
 msgid "Discard waiting notices"
 msgstr "Loobu ootel teadetest"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:519
+#: lib/phoenix_kit_console/web/connect_live.ex:511
 #, elixir-autogen, elixir-format
 msgid "Encryption is off on this site, so the key this site signs with is stored in the database as it is: anyone with a copy of the database can act as this site towards the console. Turn encryption on first (see Integrations)."
 msgstr "Sellel saidil on krüptimine väljas. Allkirjastamisvõtit hoitakse andmebaasis krüptimata kujul. Igaüks, kellel on andmebaasi koopia, saab konsooliga suheldes esineda selle saidina. Lülita esmalt jaotises „Integratsioonid“ krüptimine sisse."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:95
+#: lib/phoenix_kit_console/web/connect_live.ex:96
 #, elixir-autogen, elixir-format
 msgid "Enter the console's address, starting with https://."
 msgstr "Sisesta konsooli aadress algusega https://."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:765
+#: lib/phoenix_kit_console/web/connect_live.ex:757
 #, elixir-autogen, elixir-format
 msgid "Everything here is off until you switch it on. Switching an item off tells the console to delete what it holds of it."
 msgstr "Kõik on siin vaikimisi välja lülitatud. Kui lülitad mõne kirje välja, palutakse konsoolil selle kohta salvestatud andmed kustutada."
@@ -2231,13 +2231,13 @@ msgstr "Kõik on siin vaikimisi välja lülitatud. Kui lülitad mõne kirje väl
 msgid "Failed jobs (24 h)"
 msgstr "Ebaõnnestunud tööd (24 h)"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:748
-#: lib/phoenix_kit_console/web/connect_live.ex:753
+#: lib/phoenix_kit_console/web/connect_live.ex:740
+#: lib/phoenix_kit_console/web/connect_live.ex:745
 #, elixir-autogen, elixir-format
 msgid "Forget link"
 msgstr "Unusta seos"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:747
+#: lib/phoenix_kit_console/web/connect_live.ex:739
 #, elixir-autogen, elixir-format
 msgid "Forget this link?"
 msgstr "Kas unustada see seos?"
@@ -2247,22 +2247,22 @@ msgstr "Kas unustada see seos?"
 msgid "How many user accounts the site has (a total, no names)"
 msgstr "Mitu kasutajakontot saidil on (kogusumma, ilma nimedeta)"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:219
+#: lib/phoenix_kit_console/web/connect_live.ex:211
 #, elixir-autogen, elixir-format
 msgid "Items shared: %{count}."
 msgstr "Jagatud üksusi: %{count}."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:644
+#: lib/phoenix_kit_console/web/connect_live.ex:636
 #, elixir-autogen, elixir-format
 msgid "Last check-in"
 msgstr "Viimane olekuteade"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:653
+#: lib/phoenix_kit_console/web/connect_live.ex:645
 #, elixir-autogen, elixir-format
 msgid "Last error"
 msgstr "Viimane viga"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:646
+#: lib/phoenix_kit_console/web/connect_live.ex:638
 #, elixir-autogen, elixir-format
 msgid "Last success"
 msgstr "Viimane õnnestunud saatmine"
@@ -2272,78 +2272,78 @@ msgstr "Viimane õnnestunud saatmine"
 msgid "Link this site to a PhoenixKit Console to see it with your other sites."
 msgstr "Seo sait PhoenixKiti konsooliga, et näha seda koos oma teiste saitidega."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:642
+#: lib/phoenix_kit_console/web/connect_live.ex:634
 #, elixir-autogen, elixir-format
 msgid "Linked as"
 msgstr "Seotud nimega"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:119
+#: lib/phoenix_kit_console/web/connect_live.ex:120
 #, elixir-autogen, elixir-format
 msgid "Linked. This site now checks in with the console."
 msgstr "Seotud. Sait saadab nüüd konsoolile olekuteateid."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:497
+#: lib/phoenix_kit_console/web/connect_live.ex:489
 #, elixir-autogen, elixir-format
 msgid "Linking"
 msgstr "Sidumine"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:128
+#: lib/phoenix_kit_console/web/connect_live.ex:129
 #, elixir-autogen, elixir-format
 msgid "Linking cancelled."
 msgstr "Sidumine tühistati."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:676
+#: lib/phoenix_kit_console/web/connect_live.ex:668
 #, elixir-autogen, elixir-format
 msgid "Live view"
 msgstr "Reaalajavaade"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:649
+#: lib/phoenix_kit_console/web/connect_live.ex:641
 #, elixir-autogen, elixir-format
 msgid "Next check-in"
 msgstr "Järgmine olekuteade"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:402
+#: lib/phoenix_kit_console/web/connect_live.ex:394
 #, elixir-autogen, elixir-format
 msgid "No PhoenixKit Console answers at %{address} (yet). Check the address, or try again later."
 msgstr "Aadressil %{address} ei vasta (veel) ükski PhoenixKiti konsool. Kontrolli aadressi või proovi hiljem uuesti."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:189
+#: lib/phoenix_kit_console/web/connect_live.ex:190
 #, elixir-autogen, elixir-format
 msgid "No longer shared."
 msgstr "Jagamine lõpetati."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:681
+#: lib/phoenix_kit_console/web/connect_live.ex:673
 #, elixir-autogen, elixir-format
 msgid "Not connected"
 msgstr "Ühendamata"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:491
+#: lib/phoenix_kit_console/web/connect_live.ex:483
 #, elixir-autogen, elixir-format
 msgid "Not reaching"
 msgstr "Ühendus puudub"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:234
+#: lib/phoenix_kit_console/web/connect_live.ex:226
 #, elixir-autogen, elixir-format
 msgid "Notices are no longer sent."
 msgstr "Teateid enam ei saadeta."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:143
+#: lib/phoenix_kit_console/web/connect_live.ex:144
 #, elixir-autogen, elixir-format
 msgid "Only a link that checks in can be paused."
 msgstr "Peatada saab ainult seose, mille kaudu saadetakse olekuteateid."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:584
-#: lib/phoenix_kit_console/web/connect_live.ex:640
+#: lib/phoenix_kit_console/web/connect_live.ex:576
+#: lib/phoenix_kit_console/web/connect_live.ex:632
 #, elixir-autogen, elixir-format
 msgid "Organization"
 msgstr "Organisatsioon"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:730
+#: lib/phoenix_kit_console/web/connect_live.ex:722
 #, elixir-autogen, elixir-format
 msgid "Pause"
 msgstr "Peata"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:495
+#: lib/phoenix_kit_console/web/connect_live.ex:487
 #, elixir-autogen, elixir-format
 msgid "Paused"
 msgstr "Peatatud"
@@ -2353,22 +2353,22 @@ msgstr "Peatatud"
 msgid "PhoenixKit, Elixir and Erlang/OTP, and every installed module"
 msgstr "PhoenixKit, Elixir ja Erlang/OTP ning iga paigaldatud moodul"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:890
+#: lib/phoenix_kit_console/web/connect_live.ex:882
 #, elixir-autogen, elixir-format
 msgid "Refused by the console"
 msgstr "Konsool keeldus"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:738
+#: lib/phoenix_kit_console/web/connect_live.ex:730
 #, elixir-autogen, elixir-format
 msgid "Resume"
 msgstr "Jätka"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:848
+#: lib/phoenix_kit_console/web/connect_live.ex:840
 #, elixir-autogen, elixir-format
 msgid "Send this site's notices to the console"
 msgstr "Saada selle saidi teated konsoolile"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:189
+#: lib/phoenix_kit_console/web/connect_live.ex:190
 #, elixir-autogen, elixir-format
 msgid "Shared."
 msgstr "Jagatud."
@@ -2378,94 +2378,94 @@ msgstr "Jagatud."
 msgid "Site details"
 msgstr "Saidi andmed"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:446
+#: lib/phoenix_kit_console/web/connect_live.ex:438
 #, elixir-autogen, elixir-format
 msgid "Something went wrong talking to the console."
 msgstr "Konsooliga suhtlemisel tekkis viga."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:492
+#: lib/phoenix_kit_console/web/connect_live.ex:484
 #, elixir-autogen, elixir-format
 msgid "Starting"
 msgstr "Käivitub"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:179
+#: lib/phoenix_kit_console/web/connect_live.ex:180
 #, elixir-autogen, elixir-format
 msgid "That didn't work. Try again."
 msgstr "See ei õnnestunud. Proovi uuesti."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:191
+#: lib/phoenix_kit_console/web/connect_live.ex:192
 #, elixir-autogen, elixir-format
 msgid "That item can't be shared."
 msgstr "Seda kirjet ei saa jagada."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:175
+#: lib/phoenix_kit_console/web/connect_live.ex:176
 #, elixir-autogen, elixir-format
 msgid "The connection opens only while someone is looking."
 msgstr "Ühendus avatakse ainult siis, kui keegi vaatab."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:444
+#: lib/phoenix_kit_console/web/connect_live.ex:436
 #, elixir-autogen, elixir-format
 msgid "The console answered with HTTP %{status}."
 msgstr "Konsool vastas HTTP olekukoodiga %{status}."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:408
+#: lib/phoenix_kit_console/web/connect_live.ex:400
 #, elixir-autogen, elixir-format
 msgid "The console at %{address} is switched off right now. Try again later."
 msgstr "Konsool aadressil %{address} on praegu välja lülitatud. Proovi hiljem uuesti."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:413
+#: lib/phoenix_kit_console/web/connect_live.ex:405
 #, elixir-autogen, elixir-format
 msgid "The console at %{address} speaks a newer protocol than this site. Update PhoenixKit, then connect again."
 msgstr "Konsool aadressil %{address} kasutab uuemat protokolli kui see sait. Uuenda PhoenixKit ja ühenda siis uuesti."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:696
+#: lib/phoenix_kit_console/web/connect_live.ex:688
 #, elixir-autogen, elixir-format
 msgid "The console can't start live view on this site by itself: this site's address isn't https, or the console's wake-up calls don't reach it (a firewall, a private network or a password in front of it). Keeping a connection open makes live view work; it costs one idle connection."
 msgstr "Konsool ei saa ise selle saidi reaalajavaadet käivitada. Sait ei kasuta HTTPS-i või ei jõua äratuspäringud tulemüüri, privaatvõrgu või paroolikaitse tõttu kohale. Püsiühendusega reaalajavaade töötab, kuid üks ühendus jääb ka jõudeolekus avatuks."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:441
+#: lib/phoenix_kit_console/web/connect_live.ex:433
 #, elixir-autogen, elixir-format
 msgid "The console could not be reached."
 msgstr "Konsooliga ei saadud ühendust."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:62
+#: lib/phoenix_kit_console/web/connect_live.ex:63
 #, elixir-autogen, elixir-format
 msgid "The console did not approve the link."
 msgstr "Konsool ei kinnitanud sidumist."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:436
-#: lib/phoenix_kit_console/web/connect_live.ex:439
+#: lib/phoenix_kit_console/web/connect_live.ex:428
+#: lib/phoenix_kit_console/web/connect_live.ex:431
 #, elixir-autogen, elixir-format
 msgid "The console refused: %{reason}"
 msgstr "Konsool keeldus (%{reason})."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:428
+#: lib/phoenix_kit_console/web/connect_live.ex:420
 #, elixir-autogen, elixir-format
 msgid "The console revoked this link."
 msgstr "Konsool tühistas selle seose."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:625
+#: lib/phoenix_kit_console/web/connect_live.ex:617
 #, elixir-autogen, elixir-format
 msgid "The console revoked this link. Its key is kept here until you forget the link."
 msgstr "Konsool tühistas selle seose. Võti jääb siia alles, kuni seose unustad."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:456
+#: lib/phoenix_kit_console/web/connect_live.ex:448
 #, elixir-autogen, elixir-format
 msgid "The console saw another copy of this site (a database copied to another server) check in with this link. Nothing more is sent until the console's owner decides which copy to keep."
 msgstr "Konsool sai selle seose kaudu olekuteate saidi teiselt koopialt, mille andmebaas on kopeeritud teise serverisse. Muid andmeid ei saadeta, kuni konsooli omanik otsustab, kumma koopia alles jätta."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:462
+#: lib/phoenix_kit_console/web/connect_live.ex:454
 #, elixir-autogen, elixir-format
 msgid "The console saw this site come back with an older state, as after a restore from backup. The console's owner has to confirm it before it counts again."
 msgstr "Konsool tuvastas, et sait naasis varasemasse olekusse, näiteks pärast varukoopiast taastamist. Konsooli omanik peab selle kinnitama, et saiti jälle arvestataks."
 
+#: lib/phoenix_kit_console/web/connect_live.ex:265
 #: lib/phoenix_kit_console/web/connect_live.ex:273
-#: lib/phoenix_kit_console/web/connect_live.ex:281
 #, elixir-autogen, elixir-format
 msgid "The link changed meanwhile. Check it again."
 msgstr "Seos on vahepeal muutunud. Kontrolli seda uuesti."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:744
+#: lib/phoenix_kit_console/web/connect_live.ex:736
 #, elixir-autogen, elixir-format
 msgid "The site stops reporting and its key is deleted. Linking again creates a new key."
 msgstr "Sait lõpetab andmete saatmise ja selle võti kustutatakse. Uuesti sidumisel luuakse uus võti."
@@ -2475,108 +2475,108 @@ msgstr "Sait lõpetab andmete saatmise ja selle võti kustutatakse. Uuesti sidum
 msgid "The site's name, logo, address, time zone and whether sign-up is open"
 msgstr "Saidi nimi, logo, aadress, ajavöönd ja kas registreerumine on avatud"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:839
+#: lib/phoenix_kit_console/web/connect_live.ex:831
 #, elixir-autogen, elixir-format
 msgid "This app's code can tell the console that something happened (PhoenixKitConsole.notify/2), and the console tells its people. Off until you switch it on: until then nothing is sent or kept."
 msgstr "Selle rakenduse kood saab konsoolile teatada, et midagi juhtus (PhoenixKitConsole.notify/2), ja konsool teatab oma inimestele. Väljas, kuni sa selle sisse lülitad: seni ei saadeta ega hoita midagi."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:778
+#: lib/phoenix_kit_console/web/connect_live.ex:770
 #, elixir-autogen, elixir-format
 msgid "This app's own console items (config :phoenix_kit_console, console_items) could not be read: %{reason}. Until that is fixed, check-ins send only the heartbeat, so the console keeps what it has and nothing is updated."
 msgstr "Selle rakenduse oma konsooliüksusi (config :phoenix_kit_console, console_items) ei saanud lugeda: %{reason}. Kuni see pole parandatud, saadavad check-in'id ainult elumärki: konsool jätab alles, mis tal on, ja midagi ei uuendata."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:866
+#: lib/phoenix_kit_console/web/connect_live.ex:858
 #, elixir-autogen, elixir-format
 msgid "This console doesn't accept notices. Nothing is sent to it, and notify/2 answers {:error, :console_unsupported}."
 msgstr "See konsool ei võta teateid vastu. Sinna ei saadeta midagi ja notify/2 vastab {:error, :console_unsupported}."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:152
+#: lib/phoenix_kit_console/web/connect_live.ex:153
 #, elixir-autogen, elixir-format
 msgid "This link can't be resumed."
 msgstr "Selle seose kasutamist ei saa jätkata."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:429
+#: lib/phoenix_kit_console/web/connect_live.ex:421
 #, elixir-autogen, elixir-format
 msgid "This link isn't checking in. Resume it first."
 msgstr "Selle seose kaudu ei saadeta olekuteateid. Jätka esmalt seose kasutamist."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:431
+#: lib/phoenix_kit_console/web/connect_live.ex:423
 #, elixir-autogen, elixir-format
 msgid "This link was changed meanwhile. Reload the page."
 msgstr "Seost on vahepeal muudetud. Laadi leht uuesti."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:426
+#: lib/phoenix_kit_console/web/connect_live.ex:418
 #, elixir-autogen, elixir-format
 msgid "This linking request expired. Start again."
 msgstr "Sidumistaotlus aegus. Alusta uuesti."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:421
+#: lib/phoenix_kit_console/web/connect_live.ex:413
 #, elixir-autogen, elixir-format
 msgid "This linking request is unknown or already used. Start again."
 msgstr "Sidumistaotlus on tundmatu või juba kasutatud. Alusta uuesti."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:424
+#: lib/phoenix_kit_console/web/connect_live.ex:416
 #, elixir-autogen, elixir-format
 msgid "This linking request was started by another admin."
 msgstr "Selle sidumistaotluse algatas teine administraator."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:108
+#: lib/phoenix_kit_console/web/connect_live.ex:109
 #, elixir-autogen, elixir-format
 msgid "This site is already linked. Forget that link before connecting another."
 msgstr "Sait on juba seotud. Enne uue seose loomist unusta senine seos."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:135
+#: lib/phoenix_kit_console/web/connect_live.ex:136
 #, elixir-autogen, elixir-format
 msgid "This site is no longer linked to the console."
 msgstr "Sait pole enam konsooliga seotud."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:630
+#: lib/phoenix_kit_console/web/connect_live.ex:622
 #, elixir-autogen, elixir-format
 msgid "This site now answers at %{now}, but was linked as %{bound}. Check-ins keep reporting the linked address; to link the new address, forget the link and connect again."
 msgstr "Sait vastab nüüd aadressil %{now}, kuid sidumisel kasutati aadressi %{bound}. Olekuteated sisaldavad endiselt seotud aadressi. Uue aadressi sidumiseks unusta seos ja loo ühendus uuesti."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:174
+#: lib/phoenix_kit_console/web/connect_live.ex:175
 #, elixir-autogen, elixir-format
 msgid "This site now keeps a connection to the console open."
 msgstr "Sait hoiab nüüd ühenduse konsooliga avatuna."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:450
+#: lib/phoenix_kit_console/web/connect_live.ex:442
 #, elixir-autogen, elixir-format
 msgid "This site's console key can't be read: the encryption key changed, or this database came from another environment. Restore the key, or forget the link and link again."
 msgstr "Saidi konsoolivõtit ei saa lugeda. Krüptimisvõti on muutunud või andmebaas pärineb teisest keskkonnast. Taasta võti või unusta seos ja seo sait uuesti."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:590
-#: lib/phoenix_kit_console/web/connect_live.ex:660
+#: lib/phoenix_kit_console/web/connect_live.ex:582
+#: lib/phoenix_kit_console/web/connect_live.ex:652
 #, elixir-autogen, elixir-format
 msgid "This site's key"
 msgstr "Saidi võti"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:233
+#: lib/phoenix_kit_console/web/connect_live.ex:225
 #, elixir-autogen, elixir-format
 msgid "This site's notices go to the console."
 msgstr "Selle saidi teated lähevad konsoolile."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:794
+#: lib/phoenix_kit_console/web/connect_live.ex:786
 #, elixir-autogen, elixir-format
 msgid "Turn on all (except personal data)"
 msgstr "Lülita kõik sisse (v.a isikuandmed)"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:875
+#: lib/phoenix_kit_console/web/connect_live.ex:867
 #, elixir-autogen, elixir-format
 msgid "Waiting"
 msgstr "Ootel"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:496
+#: lib/phoenix_kit_console/web/connect_live.ex:488
 #, elixir-autogen, elixir-format
 msgid "Waiting for you"
 msgstr "Ootab sinu kinnitust"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:246
+#: lib/phoenix_kit_console/web/connect_live.ex:238
 #, elixir-autogen, elixir-format
 msgid "Waiting notices discarded."
 msgstr "Ootel teadetest loobuti."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:760
+#: lib/phoenix_kit_console/web/connect_live.ex:752
 #, elixir-autogen, elixir-format
 msgid "What this site shares"
 msgstr "Mida see sait jagab"
@@ -2591,107 +2591,107 @@ msgstr "Kas mõni taustatööde järjekord paistab seisvat"
 msgid "Whether core's and the modules' tables are up to date"
 msgstr "Kas tuuma ja moodulite tabelid on ajakohased"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:685
+#: lib/phoenix_kit_console/web/connect_live.ex:677
 #, elixir-autogen, elixir-format
 msgid "While someone looks at this site in the console, it sends the items it shares at every check-in every few seconds, over a connection it opens itself. Reports switched on here are sent over it too, when the console asks for them."
 msgstr "Kui keegi vaatab saiti konsoolis, avab sait ise ühenduse ja saadab iga paari sekundi järel kirjed, mida ta jagab iga olekuteatega. Konsooli päringu peale saadab sait sama ühenduse kaudu ka siin lubatud aruanded."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:349
+#: lib/phoenix_kit_console/web/connect_live.ex:341
 #, elixir-autogen, elixir-format
 msgid "chart"
 msgstr "diagramm"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:356
+#: lib/phoenix_kit_console/web/connect_live.ex:348
 #, elixir-autogen, elixir-format
 msgid "daily"
 msgstr "iga päev"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:354
+#: lib/phoenix_kit_console/web/connect_live.ex:346
 #, elixir-autogen, elixir-format
 msgid "every check-in"
 msgstr "iga olekuteatega"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:355
+#: lib/phoenix_kit_console/web/connect_live.ex:347
 #, elixir-autogen, elixir-format
 msgid "hourly"
 msgstr "iga tund"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:387
+#: lib/phoenix_kit_console/web/connect_live.ex:379
 #, elixir-autogen, elixir-format
 msgid "its console_items/0 didn't return a list"
 msgstr "selle console_items/0 ei tagastanud loendit"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:389
+#: lib/phoenix_kit_console/web/connect_live.ex:381
 #, elixir-autogen, elixir-format
 msgid "its console_items/0 raised an error"
 msgstr "selle console_items/0 andis vea"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:348
+#: lib/phoenix_kit_console/web/connect_live.ex:340
 #, elixir-autogen, elixir-format
 msgid "list"
 msgstr "loend"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:503
+#: lib/phoenix_kit_console/web/connect_live.ex:495
 #, elixir-autogen, elixir-format
 msgid "not a valid notice"
 msgstr "pole kehtiv teade"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:346
+#: lib/phoenix_kit_console/web/connect_live.ex:338
 #, elixir-autogen, elixir-format
 msgid "number"
 msgstr "arv"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:879
+#: lib/phoenix_kit_console/web/connect_live.ex:871
 #, elixir-autogen, elixir-format
 msgid "oldest from %{when}"
 msgstr "vanim ajast %{when}"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:352
+#: lib/phoenix_kit_console/web/connect_live.ex:344
 #, elixir-autogen, elixir-format
 msgid "other"
 msgstr "muu"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:814
+#: lib/phoenix_kit_console/web/connect_live.ex:806
 #, elixir-autogen, elixir-format
 msgid "personal data"
 msgstr "isikuandmed"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:541
+#: lib/phoenix_kit_console/web/connect_live.ex:533
 #, elixir-autogen, elixir-format
 msgid "phoenixkit.eu is the default. Anyone can run their own console: enter its address instead."
 msgstr "Vaikimisi kasutatakse aadressi phoenixkit.eu. Igaüks saab käitada oma konsooli ja sisestada siia selle aadressi."
 
-#: lib/phoenix_kit_console/web/connect_live.ex:504
+#: lib/phoenix_kit_console/web/connect_live.ex:496
 #, elixir-autogen, elixir-format
 msgid "refused"
 msgstr "keeldutud"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:351
+#: lib/phoenix_kit_console/web/connect_live.ex:343
 #, elixir-autogen, elixir-format
 msgid "report, on request"
 msgstr "aruanne nõudmisel"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:347
+#: lib/phoenix_kit_console/web/connect_live.ex:339
 #, elixir-autogen, elixir-format
 msgid "status"
 msgstr "olek"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:350
+#: lib/phoenix_kit_console/web/connect_live.ex:342
 #, elixir-autogen, elixir-format
 msgid "table"
 msgstr "tabel"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:502
+#: lib/phoenix_kit_console/web/connect_live.ex:494
 #, elixir-autogen, elixir-format
 msgid "the console's owner blocks notices from this site"
 msgstr "konsooli omanik blokeerib selle saidi teated"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:382
+#: lib/phoenix_kit_console/web/connect_live.ex:374
 #, elixir-autogen, elixir-format
 msgid "the module can't be loaded, or has no console_items/0"
 msgstr "moodulit ei saa laadida või sellel pole funktsiooni console_items/0"
 
-#: lib/phoenix_kit_console/web/connect_live.ex:384
+#: lib/phoenix_kit_console/web/connect_live.ex:376
 #, elixir-autogen, elixir-format
 msgid "the setting isn't a module"
 msgstr "seade pole moodul"

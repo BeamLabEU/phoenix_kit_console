@@ -51,8 +51,8 @@ All pages are in the admin area, behind the `console` permission:
   - **A tab per module that shares something**, e.g. **Web Analytics**: the module's own
     report, asked from the site for the period you pick. When this console doesn't have
     that module installed, a plain view with a note to install it.
-  - **Custom**, only when the site's own application shares items (`config :phoenix_kit,
-    console_items: MyApp.ConsoleItems` on the site, keys `app.*`): its cards, what needs
+  - **Custom**, only when the site's own application shares items
+    (`config :phoenix_kit_console, console_items: MyApp.ConsoleItems` on the site, keys `app.*`): its cards, what needs
     attention first.
   - **Notices**, once the site sent one or says it can: what the site reported itself
     (below), with each person's mute and channels and the owners' controls.
