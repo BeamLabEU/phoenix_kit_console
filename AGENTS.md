@@ -14,9 +14,9 @@ module's `enabled?/0` (`console_enabled`, **off by default**): with it off a sit
 the site side works. Monitoring only: a console sees what each site chooses to share and
 can't change anything on a site.
 
-- **Depends on:** `phoenix_kit` `>= 3.13.0 and < 4.0.0` (Hex; mix.lock pins it). The
-  floor moves to the core release that drops core's own `PhoenixKit.ConsoleAgent`
-  when that release is cut: on core 3.13 both site sides would run side by side. Plus
+- **Depends on:** `phoenix_kit` `>= 3.14.1 and < 4.0.0` (Hex; mix.lock pins the
+  floor). 3.14 is the first core without its own `PhoenixKit.ConsoleAgent`: on core
+  3.13 both site sides would run side by side, so the floor never goes below it. Plus
   `phoenix_live_view`, `websock_adapter`, `mint` (the wake-up call), `req` and
   `websockex` (the site's check-ins and live client) and `gettext` (the module's own
   backend). No sibling `phoenix_kit_*` deps.
@@ -188,8 +188,8 @@ Strings: after adding or changing one,
   restore resets it to 0 (`Live.connected/2`, `CheckIns`). Making the fence strictly
   increasing again leaves a restored site refused (`4001`, which it never retries) for
   hours.
-- **The floor must exclude a core with its own `PhoenixKit.ConsoleAgent`** (3.13.x) once
-  that core is released: both site sides would start, work the same link row and race
+- **The floor must exclude a core with its own `PhoenixKit.ConsoleAgent`** (3.13.x):
+  both site sides would start, work the same link row and race
   its chain token, which a console reads as a copied database. `test/core_pin_conformance_test.exs` fails when mix.lock is off the
   floor, so re-pin with `PHOENIX_KIT_FLOOR=1 mix deps.update --all`, never a plain update.
 - **The site side is safe inside the host's transactions.** `notify/2` / `resolve/2`

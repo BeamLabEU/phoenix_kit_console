@@ -282,7 +282,7 @@ action: revoking the site, or Delete what this site shared once it unlinked itse
 ## Installation
 
 ```elixir
-{:phoenix_kit_console, "~> 0.1"}
+{:phoenix_kit_console, "~> 0.2"}
 ```
 
 Run `mix phoenix_kit.update` in the host, apply the generated migration with
@@ -294,8 +294,7 @@ a site permanently, revoke its link in the site's Settings tab.
 
 ## Development
 
-Needs a core without its own `PhoenixKit.ConsoleAgent` (the release after 3.13, which
-hands the site side to this package). With PostgreSQL running:
+Needs core 3.14.1 or later (3.14 is the first without its own `PhoenixKit.ConsoleAgent`). With PostgreSQL running:
 
 ```sh
 mix deps.get

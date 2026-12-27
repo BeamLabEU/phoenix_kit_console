@@ -137,11 +137,8 @@ defmodule PhoenixKitConsole do
   console link (`phoenix_kit_console_agent_links`, the site side), the console's own
   signing key, and snapshot bodies (personal data always, everything with
   `encrypt_snapshots: true`).
-
-  Core calls this when it knows the callback (the release after 3.13.0); until then it is
-  a plain function nothing calls, so it is no `@impl`.
   """
-  @spec encrypted_columns() :: [{String.t(), String.t(), String.t()}]
+  @impl PhoenixKit.Module
   def encrypted_columns do
     [
       {"phoenix_kit_console_agent_links", "uuid", "private_key"},

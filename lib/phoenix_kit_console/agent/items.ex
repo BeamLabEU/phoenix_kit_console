@@ -96,6 +96,7 @@ defmodule PhoenixKitConsole.Agent.Items do
   """
 
   alias PhoenixKit.ModuleRegistry
+  alias PhoenixKit.Utils.Json
   alias PhoenixKitConsole.Agent, as: ConsoleAgent
   alias PhoenixKitConsole.Agent.{CoreItems, Link}
   alias PhoenixKitConsole.Crypto
@@ -587,7 +588,7 @@ defmodule PhoenixKitConsole.Agent.Items do
   # A value JSON can't carry (a collector's binary that isn't UTF-8) would fail the whole
   # check-in, heartbeat and all, when it is encoded: it goes as that item's error instead.
   defp encodable(value, key) do
-    case encode_json(%{key => value}) do
+    case Json.encode(%{key => value}) do
       {:ok, _} ->
         value
 
@@ -634,7 +635,7 @@ defmodule PhoenixKitConsole.Agent.Items do
   end
 
   defp json_size(term) do
-    case encode_json(term) do
+    case Json.encode(term) do
       {:ok, json} -> byte_size(json)
       _ -> 0
     end
@@ -890,7 +891,7 @@ defmodule PhoenixKitConsole.Agent.Items do
   end
 
   defp check_size(data) do
-    case encode_json(data) do
+    case Json.encode(data) do
       {:ok, json} when byte_size(json) <= @max_answer_bytes -> {:ok, data}
       {:ok, _} -> {:error, :too_large}
       _ -> {:error, :invalid}
@@ -1117,14 +1118,5 @@ defmodule PhoenixKitConsole.Agent.Items do
   @spec preview(Link.t()) :: map()
   def preview(%Link{} = link) do
     %{"items" => collect_for(link, force: true), "manifest" => manifest(link)}
-  end
-
-  # `{:ok, json}` or `{:error, exception}` for a term with no JSON encoding (a tuple, a
-  # pid, a struct without `JSON.Encoder`). Here rather than core's `Utils.Json.encode/1`,
-  # which core 3.13.0 doesn't have.
-  defp encode_json(term) do
-    {:ok, JSON.encode!(term)}
-  rescue
-    error in [ErlangError, Protocol.UndefinedError] -> {:error, error}
   end
 end

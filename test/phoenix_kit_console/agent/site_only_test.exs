@@ -131,9 +131,8 @@ defmodule PhoenixKitConsole.Agent.SiteOnlyTest do
     assert conn.status == 503
   end
 
-  # On core 3.13 core's own site side is there too, and both would work the same link row.
-  # The floor moves past it with the core release that drops it; see test_helper.exs.
-  @tag :needs_unreleased_core
+  # On core 3.13 core's own site side was there too, and both would work the same link
+  # row; the floor (3.14.1) excludes it.
   test "core runs no site side of its own" do
     refute Code.ensure_loaded?(PhoenixKit.ConsoleAgent)
     refute Code.ensure_loaded?(PhoenixKitWeb.Live.Settings.Console)

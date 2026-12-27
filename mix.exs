@@ -1,7 +1,7 @@
 defmodule PhoenixKitConsole.MixProject do
   use Mix.Project
 
-  @version "0.1.0"
+  @version "0.2.0"
   @source_url "https://github.com/BeamLabEU/phoenix_kit_console"
 
   def project do
@@ -98,11 +98,10 @@ defmodule PhoenixKitConsole.MixProject do
     [
       # PhoenixKit provides the Module behaviour and the Settings API. Both halves
       # of the console protocol (the site side, `PhoenixKitConsole.Agent`, and
-      # `PhoenixKitConsole.Crypto` / `Envelope`) live in this package. The floor
-      # moves to the core release that drops core's own `PhoenixKit.ConsoleAgent`
-      # when that release is cut; until then tests that need it are tagged
-      # `:needs_unreleased_core` (test/test_helper.exs).
-      pk_dep(:phoenix_kit, ">= 3.13.0 and < 4.0.0"),
+      # `PhoenixKitConsole.Crypto` / `Envelope`) live in this package. Floor
+      # 3.14.1. 3.14 is the first core without its own `PhoenixKit.ConsoleAgent`: on an
+      # older one both site sides would run and race for the same link row.
+      pk_dep(:phoenix_kit, ">= 3.14.1 and < 4.0.0"),
       # Build MDEx's Rust NIF from source on OTP versions it ships no
       # compatible precompiled NIF for — same escape hatch core's mix.exs
       # carries: MDEx's force_build requires rustler itself, not just
