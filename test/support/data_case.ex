@@ -45,10 +45,17 @@ defmodule PhoenixKitConsole.DataCase do
   end
 
   @doc false
-  def enable_console do
+  # Long ago: the alert sweep waits out the time since hosting was switched on.
+  def enable_console(at \\ ~U[2020-01-01 00:00:00Z]) do
     TestRepo.insert!(
-      %PhoenixKit.Settings.Setting{key: "console_enabled", value: "true", module: "console"},
-      on_conflict: {:replace, [:value]},
+      %PhoenixKit.Settings.Setting{
+        key: "console_enabled",
+        value: "true",
+        module: "console",
+        date_added: at,
+        date_updated: at
+      },
+      on_conflict: {:replace, [:value, :date_added, :date_updated]},
       conflict_target: :key
     )
 

@@ -125,12 +125,41 @@ defmodule PhoenixKitConsole.Web.ReportPageTest do
     send(pid, {:phoenix_kit_console_answer, id, {:ok, %{"v" => 1, "boom" => true}}})
     assert render(view) =~ "can&#39;t read"
 
-    view |> element("#report-waiting") |> render()
     send(view.pid, {:phoenix_kit_console_answer, "x", {:error, "timeout"}})
-    render_click(view, "retry_report", %{})
+    view |> element("#report-retry") |> render_click()
     assert_receive {:query, id2, ^pid, _key, _params}, 1_000
     send(pid, {:phoenix_kit_console_answer, id2, {:error, "timeout"}})
     assert render(view) =~ "didn&#39;t answer in time"
+  end
+
+  test "a report that can't be renewed says so, and from when it is", %{conn: conn} do
+    s = site_with_report()
+    {:ok, view, _html} = page(conn, s)
+    assert_receive {:query, id, pid, _key, _params}, 1_000
+    send(pid, {:phoenix_kit_console_answer, id, {:ok, %{"v" => 1, "views" => 7}}})
+    assert render(view) =~ "views=7"
+
+    # The page's own refresh, with the site live, answered with an error twice.
+    quiet_refresh = fn ->
+      :sys.replace_state(view.pid, fn state ->
+        socket = Phoenix.Component.assign(state.socket, :live_state, :live)
+        %{state | socket: socket}
+      end)
+
+      {_timer, tag} = :sys.get_state(view.pid).socket.assigns.report_timer
+      send(view.pid, {:refresh_report, tag})
+      assert_receive {:query, id, ^pid, _key, _params}, 1_000
+      id
+    end
+
+    for _ <- 1..2 do
+      id = quiet_refresh.()
+      send(pid, {:phoenix_kit_console_answer, id, {:error, "too_large"}})
+      status = view |> element("#report-status") |> render()
+      assert status =~ "too large"
+      assert status =~ "Report from"
+      assert render(view) =~ "views=7"
+    end
   end
 
   test "without the module that draws it, the report is drawn plainly from its shape",

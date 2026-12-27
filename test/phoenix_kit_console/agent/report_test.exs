@@ -93,6 +93,7 @@ defmodule PhoenixKitConsole.Agent.ReportTest do
           last_sent: 0,
           ticking?: false,
           reconnects: 0,
+          connected_at: nil,
           queries: 0,
           pending: %{}
         },

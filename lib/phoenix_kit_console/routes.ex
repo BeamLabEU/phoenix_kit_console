@@ -14,7 +14,7 @@ defmodule PhoenixKitConsole.Routes do
   One route belongs to the **site side** and is mounted under the host's PhoenixKit URL
   prefix instead: `POST <prefix>/console/wake`, the linked console's signed wake-up call
   (`PhoenixKitConsole.Web.WakeController`). The site tells its console that path in each
-  check-in (`PhoenixKitConsole.Agent.CheckIn.wake_path/0`). It answers whether hosting is
+  check-in (`Agent.CheckIn.wake_path/0`). It answers whether hosting is
   on or not.
   """
 

@@ -97,6 +97,20 @@ defmodule PhoenixKitConsole.AlertsTest do
     end
   end
 
+  test "a site silent while hosting was off gets its quiet time from the switch-on" do
+    s = linked_site()
+    {s, _} = check(s, %{})
+    age(s, 3_600)
+    now = DateTime.truncate(DateTime.utc_now(), :second)
+    enable_console(DateTime.add(now, -60))
+
+    :ok = Alerts.sweep(uptime: 100_000)
+    assert alert(s, Alerts.stale_key()) == nil
+
+    :ok = Alerts.sweep(uptime: 100_000, now: DateTime.add(now, 700))
+    assert %Alert{state: "firing"} = alert(s, Alerts.stale_key())
+  end
+
   describe "who is told" do
     test "owners and operators, not viewers nor people who muted the alert, with no actor" do
       s = linked_site()

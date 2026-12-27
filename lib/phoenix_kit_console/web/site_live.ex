@@ -372,7 +372,13 @@ defmodule PhoenixKitConsole.Web.SiteLive do
     end
   end
 
-  defp ask(%{assigns: %{report: %{key: key}, site: site}} = socket) do
+  # `quiet: true` is the page's own refresh: the report shown stays, and so does what went
+  # wrong last time, until an answer that can be read.
+  defp ask(socket, opts \\ [])
+
+  defp ask(%{assigns: %{report: %{key: key}, site: site}} = socket, opts) do
+    quiet? = Keyword.get(opts, :quiet, false)
+
     if connected?(socket) do
       case Live.query(site, socket.assigns.user, key, socket.assigns.report_params) do
         {:ok, id} ->
@@ -382,19 +388,19 @@ defmodule PhoenixKitConsole.Web.SiteLive do
             report_query: id,
             report_fence:
               if(socket.assigns.live_state == :live, do: socket.assigns.link.live_fence),
-            report_error: nil,
-            report_quiet: false
+            report_error: if(quiet?, do: socket.assigns.report_error),
+            report_quiet: quiet?
           )
 
         {:error, _} ->
-          assign(socket, report_query: nil, report_error: :unavailable)
+          socket |> assign(report_query: nil, report_error: :unavailable) |> schedule_refresh()
       end
     else
       socket
     end
   end
 
-  defp ask(socket), do: socket
+  defp ask(socket, _opts), do: socket
 
   # A pending question belongs to one socket. A fast reconnect can replace it
   # without an intervening refresh ever seeing the site offline.
@@ -421,19 +427,13 @@ defmodule PhoenixKitConsole.Web.SiteLive do
         )
         |> schedule_refresh()
 
-      _ when socket.assigns.report_quiet ->
-        # A background refresh the console can't read keeps the report shown.
-        socket |> assign(report_query: nil) |> schedule_refresh()
-
       _ ->
-        assign(socket, report_query: nil, report_error: :version)
+        socket |> assign(report_query: nil, report_error: :version) |> schedule_refresh()
     end
   end
 
-  # A background refresh that fails keeps the report shown and tries again later.
-  defp answer(%{assigns: %{report_quiet: true}} = socket, {:error, _reason}),
-    do: socket |> assign(report_query: nil) |> schedule_refresh()
-
+  # The report shown before stays, with what went wrong and when it is from: an old report
+  # must not pass for a live one.
   defp answer(socket, {:error, reason}),
     do: socket |> assign(report_query: nil, report_error: reason) |> schedule_refresh()
 
@@ -507,7 +507,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
     case socket.assigns do
       %{live_action: :source, report: %{}, report_query: nil, live_state: :live} ->
-        {:noreply, socket |> ask() |> assign(:report_quiet, true)}
+        {:noreply, ask(socket, quiet: true)}
 
       %{live_action: :source, report: %{}} ->
         {:noreply, schedule_refresh(socket)}
@@ -516,12 +516,6 @@ defmodule PhoenixKitConsole.Web.SiteLive do
         {:noreply, socket}
     end
   end
-
-  def handle_info(
-        {:answer_timeout, id},
-        %{assigns: %{report_query: id, report_quiet: true}} = socket
-      ),
-      do: {:noreply, socket |> assign(:report_query, nil) |> schedule_refresh()}
 
   # Live but no answer: say so, and try again later. Not live: the question stays open
   # and is asked again when the site connects (`reask/1`).
@@ -714,6 +708,9 @@ defmodule PhoenixKitConsole.Web.SiteLive do
 
       {:error, :forbidden} ->
         {:noreply, put_flash(socket, :error, gettext("Only an owner can delete notices."))}
+
+      {:error, :not_found} ->
+        {:noreply, load(socket)}
     end
   end
 
@@ -848,7 +845,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
         can_manage={Context.can?(assigns, :manage_sites)}
       />
       <.alert_strip alerts={@alerts} now={@now} zone={@zone} />
-      <.stale_banner :if={@state == :stale} site={@site} now={@now} zone={@zone} />
+      <.stale_banner :if={@state == :stale and @live_state != :live} site={@site} now={@now} zone={@zone} />
 
       <%= cond do %>
         <% @report && @report_view -> %>
@@ -885,6 +882,15 @@ defmodule PhoenixKitConsole.Web.SiteLive do
           >
             <span :if={is_nil(@report_error) or @report_error == :waiting} class="loading loading-spinner loading-md mb-2"></span>
             <p>{waiting_text(@live_state, @report_error)}</p>
+            <button
+              :if={@report_error not in [nil, :waiting]}
+              type="button"
+              phx-click="retry_report"
+              class="btn btn-sm btn-outline mt-3"
+              id="report-retry"
+            >
+              {gettext("Try again")}
+            </button>
           </div>
         <% true -> %>
           <.history_chart
@@ -899,7 +905,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
             now={@now}
             zone={@zone}
             headings={false}
-            stale={@state == :stale}
+            stale={@state == :stale and @live_state != :live}
           />
       <% end %>
     </div>
@@ -920,7 +926,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
       />
 
       <.alert_strip alerts={@alerts} now={@now} zone={@zone} />
-      <.stale_banner :if={@state == :stale} site={@site} now={@now} zone={@zone} />
+      <.stale_banner :if={@state == :stale and @live_state != :live} site={@site} now={@now} zone={@zone} />
 
       <p :if={@live_state == :unreachable} class="text-sm text-base-content/70" id="live-unreachable">
         {gettext(
@@ -1031,7 +1037,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   # owners' switch.
   defp alerts_panel(assigns) do
     ~H"""
-    <details class="collapse collapse-arrow rounded-xl border border-base-300 bg-base-100" id="alerts-panel">
+    <details class="collapse collapse-arrow rounded-xl border border-base-300 bg-base-100" id="alerts-panel" phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}>
       <summary class="collapse-title font-semibold flex items-center gap-2">
         <.icon name="hero-bell" class="w-5 h-5" /> {gettext("Alerts")}
         <span :if={not @site.alerts_enabled} class="badge badge-ghost badge-sm">{gettext("off")}</span>
@@ -1362,7 +1368,7 @@ defmodule PhoenixKitConsole.Web.SiteLive do
   defp report_status(assigns) do
     ~H"""
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/60" id="report-status">
-      <span :if={@at && @live_state != :live} class="[&_time]:pointer-events-none">
+      <span :if={@at && (@live_state != :live or @error)} class="[&_time]:pointer-events-none">
         {gettext("Report from")} <.ago datetime={@at} now={@now} zone={@zone} />
       </span>
       <span :if={@asking and @at} class="flex items-center gap-1">

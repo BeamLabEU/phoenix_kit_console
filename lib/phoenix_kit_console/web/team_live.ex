@@ -595,6 +595,7 @@ defmodule PhoenixKitConsole.Web.TeamLive do
                   :for={r <- Enum.reverse(@levels)}
                   class={[
                     "flex cursor-pointer flex-col gap-1 rounded-lg border p-3 transition-colors",
+                    "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary",
                     if(r == @add_role,
                       do: "border-primary bg-primary/5",
                       else: "border-base-300 hover:border-base-content/30"

@@ -25,7 +25,7 @@ defmodule PhoenixKitConsole.Web.ApiController do
   alias PhoenixKit.Utils.IpAddress
   alias PhoenixKitConsole.{CheckIns, Linking}
 
-  @max_body 256 * 1024
+  @max_body PhoenixKitConsole.Limits.body()
 
   @doc false
   def hello(conn, _params) do

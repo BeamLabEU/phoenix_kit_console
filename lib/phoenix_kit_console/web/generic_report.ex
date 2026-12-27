@@ -120,7 +120,7 @@ defmodule PhoenixKitConsole.Web.GenericReport do
                   <td colspan={length(columns)} class="text-base-content/50">{gettext("Nothing in this period")}</td>
                 </tr>
                 <tr :for={row <- rows}>
-                  <td :for={c <- columns} class="break-all">{cell(row[c])}</td>
+                  <td :for={value <- row} class="break-all">{cell(value)}</td>
                 </tr>
               </tbody>
             </table>
@@ -187,7 +187,8 @@ defmodule PhoenixKitConsole.Web.GenericReport do
 
     rows =
       for row <- Enum.take(rows, @max_rows), is_list(row) do
-        columns |> Enum.zip(row) |> Map.new()
+        # By position: two columns may have the same title.
+        Enum.take(row ++ List.duplicate(nil, length(columns)), length(columns))
       end
 
     push(acc, :tables, {title(s), columns, rows})
@@ -257,7 +258,7 @@ defmodule PhoenixKitConsole.Web.GenericReport do
       |> Enum.sort_by(&column_rank/1)
       |> Enum.take(@max_columns)
 
-    {title, columns, rows}
+    {title, columns, Enum.map(rows, fn row -> Enum.map(columns, &row[&1]) end)}
   end
 
   # The text and number fields of a row, keyed by their names for people.

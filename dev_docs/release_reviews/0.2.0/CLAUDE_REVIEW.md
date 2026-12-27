@@ -1,5 +1,7 @@
 # 0.2.0 release preparation
 
+The full reading of the features is the second section, below.
+
 - **Date:** 2026-12-27
 - **Range:** `v0.1.0..99763a9`, plus the preparation commit that adds this file
 - **State:** prepared, not published and not tagged; waiting for a second reviewer
@@ -39,3 +41,72 @@ were reviewed in PR #1 to #3 (`dev_docs/pull_requests/2026/`).
   check-ins. V12 adopts core's link table.
 - An existing 0.1.0 console runs V8 to V12.
 - Not checked here: a real 3.13 site and a real 0.1.0 console upgraded in a browser.
+
+# 0.2.0: full reading of the release
+
+- **Date:** 2026-12-27
+- **Range:** `v0.1.0..a95bdc1`, every file under `lib/`, by three reviewers (site side; protocol
+  and storage; organisations and pages), plus migrations and packaging. The fixes are in the
+  commit that adds this section.
+- **State:** ready, not published and not tagged; waiting for the maintainer.
+- **Pull requests:** none open here (#1 to #3 are merged), no open issues, no other branches.
+
+## Fixed
+
+### BUG - HIGH
+- **A moment's database trouble on a site could delete a module's history on the console.**
+  `enabled?/0` answers `false` when it can't tell, and a module that raised declared nothing;
+  the next check-in told the console those items were gone, and it deleted their history. An
+  item that is on is now held back for 15 minutes, and for as long as its module raises
+  (`Agent.Items.held/3`).
+
+### BUG - MEDIUM
+- **A database error while taking the lease ended a site's check-ins** until the watchdog ran,
+  long enough for a false "stopped checking in". The job now snoozes.
+- **A check-in that raised ran again every second, with no back-off** (a NUL in a console's
+  reply was enough). It now counts as a failure, and a console's texts are cleaned.
+- **`notify/2` in a long host transaction could stall all of the host's scheduled jobs**: it
+  locked a row Oban's stager updates. It no longer touches `oban_jobs` there, so such a notice
+  goes with the next ordinary check-in.
+- **Switching hosting off and on raised false "stopped checking in" alerts** for every site.
+- **One failing clean-up step stopped the alerts and held-back notices.**
+- **A report that could not be renewed looked current.** It says what went wrong and from when
+  it is; a report that never loaded has a "Try again" button.
+- **A hold's end read "until just now"** for the whole hour.
+- **"First report" and the Alerts panel closed by themselves** when the page updated.
+- **HexDocs source links would all be 404**: `source_ref` had no `v`, the tags do.
+
+### IMPROVEMENT
+- History reads go down the index instead of over all of a site's points. On 300,000 points,
+  one of the site page's queries took 208 ms; the whole read now takes 45 ms.
+- A notice that gets worse while its site is held is told when the hold ends, not never.
+- Chart axes read as the cards do (`1 234 567`, not `1234567.00`), and bars of numbers below 1
+  use the whole height.
+- A live connection that is accepted and dropped over and over is given up; a live view that
+  can't start gives its lease back and says why in the log.
+- Smaller: an invalid notice id, a forged organisation name or an odd `/console/link` query no
+  longer raises; keyboard focus on the level picker; equal column titles in a plain report; no
+  "stopped checking in" banner beside "Live"; two untranslated texts; one body limit; three
+  broken references in the docs.
+
+## Not fixed
+
+- **IMPROVEMENT - MEDIUM: compaction can leave points behind a delete** that runs at the same
+  moment. Only with compaction switched on (off by default), in a small window, not reproduced.
+  A lock would make check-ins wait for compaction.
+- **NITPICK:** a replayed check-in uses one of the link's 6 a minute; "Connected" shows on a site
+  while its live client is retrying; inviting an account that an organisation manages shows its
+  placeholder login; an item left on by a removed module takes one of the 200 places; a removed
+  link can leave a harmless fragment (`:8080/a`) in a notification.
+
+## Checks
+
+| Check | Result |
+|---|---|
+| `mix test` with PostgreSQL (four partitions), core 3.14.1 | 568 tests, 0 failures |
+| `mix precommit` | passes |
+| A V7 (0.1.0) database with rows to V12, back to V7 and up again | links, tokens and roles kept |
+| `mix docs` | no warnings |
+
+Not checked: two real servers, and the pages in a browser (the panels that closed by themselves
+are fixed the way the unlinked list was, but were not seen in one).

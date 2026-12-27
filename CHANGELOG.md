@@ -48,9 +48,15 @@ check-ins, the live view) moved here from core.
   unlink the real site.
 - JSON is handled by Elixir's built-in `JSON` module.
 
+- The clean-up job runs every step even when one fails, alerts and notices first.
+- An item whose module goes missing on a site is kept for 15 minutes before the console is
+  told to delete it. Switching an item off still deletes it at once.
+
 ### Fixed
 
 - An unlink notice from a forked or quarantined link no longer unlinks the site.
+- The access-level picker shows where the keyboard focus is, and `GET /console/link`
+  no longer fails on an odd query string.
 
 ## 0.1.0 - 2026-12-20
 

@@ -228,7 +228,8 @@ defmodule PhoenixKitConsole.Web.ItemCards do
   def bars([]), do: []
 
   def bars(points) do
-    max = points |> Enum.map(&List.last/1) |> Enum.max() |> max(1)
+    # Above 0 whenever a bar is drawn at all (`v > 0`).
+    max = points |> Enum.map(&List.last/1) |> Enum.max()
 
     Enum.map(points, fn [_, v] ->
       if v > 0, do: max(round(v / max * 38), 2), else: 0
@@ -261,6 +262,22 @@ defmodule PhoenixKitConsole.Web.ItemCards do
     |> String.reverse()
     |> String.replace(~r/(\d{3})(?=\d)/, "\\1 ")
     |> String.reverse()
+  end
+
+  # A whole float reads as the integer it is: history keeps every number as a float, and a
+  # chart's axis should read as the card does.
+  def format(v) when is_float(v) and trunc(v) == v, do: v |> trunc() |> format()
+
+  # Two decimals would show 0.004 as 0.00: a small one keeps its two leading digits.
+  def format(v) when is_float(v) and abs(v) < 0.01 do
+    {sign, v} = if v < 0, do: {"-", -v}, else: {"", v}
+    decimals = min(1 - floor(:math.log10(v)), 12)
+    sign <> :erlang.float_to_binary(v, decimals: decimals)
+  end
+
+  def format(v) when is_float(v) and abs(v) >= 1000 do
+    [whole, decimals] = v |> :erlang.float_to_binary(decimals: 2) |> String.split(".")
+    format(String.to_integer(whole)) <> "." <> decimals
   end
 
   def format(v) when is_float(v), do: :erlang.float_to_binary(v, decimals: 2)

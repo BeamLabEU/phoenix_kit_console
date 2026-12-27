@@ -122,15 +122,51 @@ defmodule PhoenixKitConsole.History do
   defp latest(site_uuid, keys, now, width) do
     since = DateTime.add(now, -(@keep_alive + width))
 
-    from(h in HistoryPoint,
-      where: h.site_uuid == ^site_uuid and h.item_key in ^keys,
-      where: h.resolution == @raw and h.bucket >= ^since,
-      distinct: h.item_key,
-      order_by: [h.item_key, desc: h.bucket],
-      select: {h.item_key, h.last, h.bucket}
+    site_uuid
+    |> newest(keys, [@raw], dynamic([h], h.bucket >= ^since))
+    |> Map.new(fn {key, last, at} -> {key, {last, at}} end)
+  end
+
+  # The newest point of each key at each resolution, among those `where` admits:
+  # `[{key, last, bucket}]`. One step down the unique index `(site_uuid, item_key,
+  # resolution, bucket)` for each, however much history lies behind it; a DISTINCT ON
+  # reads all of it, and by default history is never thinned.
+  defp newest(site_uuid, keys, resolutions, where) do
+    point =
+      from(h in HistoryPoint,
+        where: h.site_uuid == ^site_uuid,
+        where: h.item_key == parent_as(:slot).key,
+        where: h.resolution == parent_as(:slot).resolution,
+        where: ^where,
+        order_by: [desc: h.bucket],
+        limit: 1,
+        select: %{last: h.last, bucket: h.bucket}
+      )
+
+    from(
+      s in fragment(
+        "SELECT k AS key, r AS resolution FROM unnest(?::text[]) k CROSS JOIN unnest(?::int[]) r",
+        ^keys,
+        ^resolutions
+      ),
+      as: :slot,
+      inner_lateral_join: p in subquery(point),
+      on: true,
+      select: {s.key, p.last, p.bucket}
     )
     |> repo().all()
-    |> Map.new(fn {key, last, at} -> {key, {last, at}} end)
+  end
+
+  # The value of each key in force at `since`: its latest point before it, at any
+  # resolution (the finest of those at the same time).
+  defp in_force(site_uuid, keys, since) do
+    site_uuid
+    |> newest(keys, [@raw, @hour, @day], dynamic([h], h.bucket < ^since))
+    |> Enum.group_by(&elem(&1, 0))
+    |> Map.new(fn {key, points} ->
+      {_key, last, _at} = Enum.max_by(points, &elem(&1, 2), DateTime)
+      {key, last}
+    end)
   end
 
   # Keys that may be written: those with history already, then new ones up to the cap.
@@ -143,15 +179,7 @@ defmodule PhoenixKitConsole.History do
     if wanted -- recent == [] do
       MapSet.new(wanted)
     else
-      existing =
-        from(h in HistoryPoint,
-          where: h.site_uuid == ^site_uuid,
-          distinct: true,
-          select: h.item_key
-        )
-        |> repo().all()
-        |> MapSet.new()
-        |> MapSet.union(MapSet.new(recent))
+      existing = site_uuid |> keys() |> MapSet.new() |> MapSet.union(MapSet.new(recent))
 
       room = max(max - MapSet.size(existing), 0)
       new = wanted |> Enum.reject(&MapSet.member?(existing, &1)) |> Enum.take(room)
@@ -188,14 +216,7 @@ defmodule PhoenixKitConsole.History do
 
     # The value in force when the window opens: the latest point before it, at any
     # resolution, so a number that hasn't changed for weeks still draws a line.
-    before =
-      from(h in HistoryPoint,
-        where: h.site_uuid == ^site_uuid and h.item_key == ^item_key and h.bucket < ^since,
-        order_by: [desc: h.bucket],
-        limit: 1,
-        select: h.last
-      )
-      |> repo().one()
+    before = in_force(site_uuid, [item_key], since)[item_key]
 
     # Every resolution: with a short hourly age part of the window is daily
     # rows already. Finer rows are folded to the chart's bucket, a coarser one is one point.
@@ -247,15 +268,7 @@ defmodule PhoenixKitConsole.History do
   def recent(site_uuid, keys) do
     since = DateTime.utc_now() |> DateTime.add(-86_400) |> DateTime.truncate(:second)
 
-    before =
-      from(h in HistoryPoint,
-        where: h.site_uuid == ^site_uuid and h.item_key in ^keys and h.bucket < ^since,
-        distinct: h.item_key,
-        order_by: [h.item_key, desc: h.bucket],
-        select: {h.item_key, h.last}
-      )
-      |> repo().all()
-      |> Map.new()
+    before = in_force(site_uuid, keys, since)
 
     day =
       from(h in HistoryPoint,
@@ -447,9 +460,23 @@ defmodule PhoenixKitConsole.History do
 
   @doc "The keys of `site_uuid` that have history."
   @spec keys(String.t()) :: [String.t()]
+  # From key to key down the index: a DISTINCT reads every point, and a site that declares
+  # more numbers than may have history asks at every check-in.
   def keys(site_uuid) do
-    from(h in HistoryPoint, where: h.site_uuid == ^site_uuid, distinct: true, select: h.item_key)
-    |> repo().all()
+    table = table()
+
+    sql = """
+    WITH RECURSIVE k AS (
+      SELECT min(item_key) AS key FROM #{table} WHERE site_uuid = $1
+      UNION ALL
+      SELECT (SELECT min(item_key) FROM #{table} WHERE site_uuid = $1 AND item_key > k.key)
+      FROM k WHERE k.key IS NOT NULL
+    )
+    SELECT key FROM k WHERE key IS NOT NULL
+    """
+
+    %{rows: rows} = repo().query!(sql, [Ecto.UUID.dump!(site_uuid)])
+    List.flatten(rows)
   end
 
   defp bucket_of(%DateTime{} = at, seconds) do

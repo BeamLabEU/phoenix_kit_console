@@ -868,6 +868,8 @@ defmodule PhoenixKitConsole.Agent.FlowTest do
         settings
         |> Map.put("items", %{"gone_module.visitors" => true})
         |> Map.put("sent", %{"gone_module.visitors" => 1})
+        # Missing for longer than an item is held back.
+        |> Map.put("missing", %{"gone_module.visitors" => 1})
       end)
 
       body = CheckIn.body(repo().get!(Link, link.uuid))

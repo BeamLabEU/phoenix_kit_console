@@ -484,6 +484,9 @@ defmodule PhoenixKitConsole.Notices do
     end
   end
 
+  # One that waits out its cooldown keeps waiting, at its new level: the sweep tells it once
+  # the hold is over, as it does one that didn't get worse.
+  defp held(%Notice{delivery: "cooldown"} = notice), do: notice
   defp held(%Notice{notified_level: nil} = notice), do: set_delivery(notice, "held")
   defp held(notice), do: notice
 
@@ -592,6 +595,9 @@ defmodule PhoenixKitConsole.Notices do
     due =
       repo().all(
         from(n in Notice,
+          join: s in Site,
+          on: s.uuid == n.site_uuid,
+          where: s.notices_mode == "allow" and s.status != "unlinked",
           where: n.state == "open" and n.delivery == "cooldown",
           where: not is_nil(n.notify_after) and n.notify_after <= ^now,
           select: {n.uuid, n.site_uuid}
@@ -755,6 +761,18 @@ defmodule PhoenixKitConsole.Notices do
   @doc "Dismisses an open notice (owners and operators). A later notice of its key opens a new one."
   @spec dismiss(Site.t(), String.t(), map()) :: :ok | {:error, :forbidden | :not_found}
   def dismiss(%Site{} = site, notice_uuid, actor) do
+    with_id(notice_uuid, &dismiss_one(site, &1, actor))
+  end
+
+  # The id comes from the page: one that isn't a uuid is no notice, not a crash.
+  defp with_id(notice_uuid, fun) do
+    case Ecto.UUID.cast(notice_uuid) do
+      {:ok, uuid} -> fun.(uuid)
+      :error -> {:error, :not_found}
+    end
+  end
+
+  defp dismiss_one(site, notice_uuid, actor) do
     allowed_to(site, actor, :receive_alerts, fn ->
       {count, _} =
         repo().update_all(
@@ -783,8 +801,12 @@ defmodule PhoenixKitConsole.Notices do
   end
 
   @doc "Deletes one notice with its events (owners only)."
-  @spec delete(Site.t(), String.t(), map()) :: :ok | {:error, :forbidden}
+  @spec delete(Site.t(), String.t(), map()) :: :ok | {:error, :forbidden | :not_found}
   def delete(%Site{} = site, notice_uuid, actor) do
+    with_id(notice_uuid, &delete_one(site, &1, actor))
+  end
+
+  defp delete_one(site, notice_uuid, actor) do
     allowed_to(site, actor, :manage_alerts, fn ->
       repo().delete_all(
         from(n in Notice, where: n.uuid == ^notice_uuid and n.site_uuid == ^site.uuid)

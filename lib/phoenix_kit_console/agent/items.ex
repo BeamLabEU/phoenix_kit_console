@@ -78,6 +78,13 @@ defmodule PhoenixKitConsole.Agent.Items do
   console hasn't acknowledged that hash yet. An item switched off is sent once as a
   tombstone (`%{"tombstone" => true}`): the console drops its data.
 
+  An item that is on but suddenly not declared is **held back** first, not withdrawn: its
+  module may only look switched off (`enabled?/0` answers false when the database can't be
+  read) or have raised, and a console told that an item is gone deletes its history. It
+  stays in the manifest with the entry the console last acknowledged, without a value, for
+  15 minutes, and for as long as its module raises; then it is tombstoned. Switching an
+  item off withdraws it at once.
+
   Turning items on or off never needs the console: the site decides.
 
   ## Limits
@@ -99,7 +106,7 @@ defmodule PhoenixKitConsole.Agent.Items do
   alias PhoenixKit.Utils.Json
   alias PhoenixKitConsole.Agent, as: ConsoleAgent
   alias PhoenixKitConsole.Agent.{CoreItems, Link}
-  alias PhoenixKitConsole.Crypto
+  alias PhoenixKitConsole.{Crypto, Snapshots}
 
   require Logger
 
@@ -118,6 +125,9 @@ defmodule PhoenixKitConsole.Agent.Items do
   @default_limits %{"items" => 100, "body" => 256 * 1024, "manifest" => 200}
   @body_margin 4 * 1024
   @max_tombstones 200
+  # How long an item that is on may be missing from what is declared before the console is
+  # told it is gone.
+  @held_seconds 15 * 60
   @priorities %{high: 0, normal: 1, low: 2}
 
   @type item :: %{
@@ -158,19 +168,25 @@ defmodule PhoenixKitConsole.Agent.Items do
   end
 
   @doc false
-  # `{items, :ok | :failed}`. `:failed` when the host application's callback raised or
-  # can't be loaded, or declaring failed as a whole: the items are then not the whole set,
-  # and a check-in built from them would tombstone what is missing (and the console delete
-  # its data). `add_to_body/3` sends the heartbeat alone instead.
+  # `{items, :ok | :partial | :failed}`. `:partial` when a module raised declaring its
+  # items: the others go, and what is missing is held back (`held/3`). `:failed` when the
+  # host application's callback raised or can't be loaded, or declaring failed as a whole:
+  # the items are then not the whole set, and a check-in built from them would tombstone
+  # what is missing (and the console delete its data). `add_to_body/3` sends the heartbeat
+  # alone instead.
   def declare do
     core = CoreItems.items() |> Enum.flat_map(&normalize(&1, "core"))
     {host, status} = host_items()
 
-    modules =
-      ModuleRegistry.enabled_modules()
-      |> Enum.flat_map(&module_items/1)
+    modules = Enum.map(ModuleRegistry.enabled_modules(), &module_items/1)
+    items = core ++ host ++ Enum.flat_map(modules, &elem(&1, 0))
 
-    {Enum.uniq_by(core ++ host ++ modules, & &1.key), status}
+    status =
+      if status == :ok and Enum.any?(modules, &match?({_, :failed}, &1)),
+        do: :partial,
+        else: status
+
+    {Enum.uniq_by(items, & &1.key), status}
   rescue
     e ->
       Logger.warning("[Console agent] Items: declaring failed: #{inspect(e.__struct__)}")
@@ -288,18 +304,22 @@ defmodule PhoenixKitConsole.Agent.Items do
   @spec host_status() :: :ok | {:error, term()}
   def host_status, do: :persistent_term.get({__MODULE__, :host_status}, :ok)
 
-  # One module's items; a module that raises, or has no usable key, declares nothing (the
-  # others and core are unaffected). The key "app" is the host application's.
+  # One module's `{items, :ok | :failed}`; a module that raises, or has no usable key,
+  # declares nothing (the others and core are unaffected). The key "app" is the host
+  # application's.
   defp module_items(mod) do
     with true <- function_exported?(mod, :console_items, 0),
          source when is_binary(source) and source != "" <- safe_key(mod),
          true <- reserved_ok?(mod, source) do
-      mod.console_items()
-      |> List.wrap()
-      |> Enum.flat_map(&normalize(&1, source))
-      |> Enum.filter(&String.starts_with?(&1.key, source <> "."))
+      items =
+        mod.console_items()
+        |> List.wrap()
+        |> Enum.flat_map(&normalize(&1, source))
+        |> Enum.filter(&String.starts_with?(&1.key, source <> "."))
+
+      {items, if(source == "unknown", do: :failed, else: :ok)}
     else
-      _ -> []
+      _ -> {[], :ok}
     end
   rescue
     e ->
@@ -307,14 +327,14 @@ defmodule PhoenixKitConsole.Agent.Items do
         "[Console agent] Items: #{inspect(mod)} failed declaring its items: #{inspect(e.__struct__)}"
       )
 
-      []
+      {[], :failed}
   catch
     kind, _reason ->
       Logger.warning(
         "[Console agent] Items: #{inspect(mod)} failed declaring its items: #{inspect(kind)}"
       )
 
-      []
+      {[], :failed}
   end
 
   defp reserved_ok?(mod, @host_source) do
@@ -469,6 +489,8 @@ defmodule PhoenixKitConsole.Agent.Items do
     |> Map.put("off", Enum.uniq([key | Map.get(settings, "off", [])]))
   end
 
+  # Everything that is on counts, declared now or not: a module missing for a moment comes
+  # back with its items, and the manifest must still fit.
   defp room!(items, key) do
     if items[key] != true and Enum.count(items, &match?({_, true}, &1)) >= @max_enabled,
       do: ConsoleAgent.repo().rollback(:too_many_items)
@@ -524,12 +546,14 @@ defmodule PhoenixKitConsole.Agent.Items do
     collected = due |> collect_all() |> Map.new()
 
     off = Map.get(settings, "off", [])
+    held = Keyword.get(opts, :held, [])
 
     # Off, or no longer declared (its module was switched off or removed): the console
     # deletes what it holds. A switch left on resumes if the module comes back.
     tombstones =
       for key <- Enum.uniq(Map.keys(sent) ++ off),
-          key not in enabled or not Map.has_key?(declared, key) do
+          key not in enabled or not Map.has_key?(declared, key),
+          key not in held do
         {key, %{"tombstone" => true}}
       end
       |> Enum.sort()
@@ -942,14 +966,21 @@ defmodule PhoenixKitConsole.Agent.Items do
 
   @doc """
   Adds `items`, `manifest_hash` and (when the console lacks it) `manifest` to a check-in
-  body, keeping it within the limits the console last gave (see "Limits"). The keys left
-  for next time are under `"__left"`, which `CheckIn` takes off before sending.
+  body, keeping it within the limits the console last gave (see "Limits"). What `after_ack/3`
+  needs to know (the keys left for next time, those missing, the manifest) is under keys
+  that start with `"__"`, which `CheckIn` takes off before sending (`outgoing/1`).
   """
   @spec add_to_body(map(), Link.t(), keyword()) :: map()
   def add_to_body(body, %Link{} = link, opts \\ []) do
     case declare() do
-      {declared, :ok} ->
-        add_items(body, link, declared, opts)
+      {declared, status} when status in [:ok, :partial] ->
+        {held, missing} = held(link, declared, status)
+        body = Map.put(body, "__missing", missing)
+
+        # Something to hold back whose manifest entry isn't known: as for `:failed`.
+        if held == :unknown,
+          do: Map.drop(body, ["manifest", "manifest_hash"]),
+          else: add_items(body, link, declared, held, opts)
 
       {_partial, :failed} ->
         # Not the whole set: sending it would tombstone what is missing. The heartbeat goes
@@ -959,8 +990,36 @@ defmodule PhoenixKitConsole.Agent.Items do
     end
   end
 
-  defp add_items(body, link, declared, opts) do
-    manifest = manifest(link, declared)
+  # The items that are on and not declared now, `{entries, missing}`: `missing` is since when
+  # each has been (`%{key => unix}`, kept in the settings by `after_ack/3`), `entries` the
+  # manifest entries of those the console isn't told are gone yet, as it acknowledged them.
+  # `{:unknown, missing}` when one was sent whose entry isn't known (acknowledged before
+  # entries were kept).
+  defp held(link, declared, status) do
+    settings = link.settings || %{}
+    declared = MapSet.new(declared, & &1.key)
+    since = Map.get(settings, "missing", %{})
+    sent = Map.get(settings, "sent", %{})
+    entries = Map.new(Map.get(settings, "manifest", []), &{&1["key"], &1})
+    now = System.system_time(:second)
+
+    missing =
+      for key <- enabled_keys(link),
+          not MapSet.member?(declared, key),
+          into: %{},
+          do: {key, since[key] || now}
+
+    held =
+      for {key, at} <- missing,
+          status == :partial or now - at < @held_seconds,
+          Map.has_key?(entries, key) or Map.has_key?(sent, key),
+          do: entries[key]
+
+    {if(Enum.any?(held, &is_nil/1), do: :unknown, else: held), missing}
+  end
+
+  defp add_items(body, link, declared, held, opts) do
+    manifest = Enum.sort_by(manifest(link, declared) ++ held, & &1["key"])
     hash = manifest_hash(manifest)
     acked = get_in(link.settings || %{}, ["manifest_ack"])
 
@@ -992,12 +1051,16 @@ defmodule PhoenixKitConsole.Agent.Items do
     else
       {items, left} =
         link
-        |> collect_for(Keyword.put(opts, :declared, declared))
+        |> collect_for(Keyword.merge(opts, declared: declared, held: Enum.map(held, & &1["key"])))
         |> fit(link, max(budget, 0), max(whole, 0), declared)
 
-      body |> Map.put("items", items) |> Map.put("__left", left)
+      Map.merge(body, %{"items" => items, "__left" => left, "__manifest" => manifest})
     end
   end
+
+  @doc false
+  # A check-in body as it is sent: without the site's own notes for `after_ack/3` (`"__…"`).
+  def outgoing(body), do: Map.reject(body, fn {key, _} -> String.starts_with?(key, "__") end)
 
   @doc """
   After an acknowledged check-in: remembers when each item was sent (for `every`), forgets
@@ -1041,13 +1104,21 @@ defmodule PhoenixKitConsole.Agent.Items do
 
         settings = settings |> Map.put("sent", sent) |> Map.put("off", off)
 
+        settings =
+          case body do
+            %{"__missing" => missing} -> Map.put(settings, "missing", missing)
+            _ -> settings
+          end
+
         case reply do
           # Refused (or the console no longer holds it, after a restore): send it again.
           %{"refused" => %{"manifest" => _}} ->
             Map.delete(settings, "manifest_ack")
 
           %{"manifest_ack" => hash} when is_binary(hash) ->
-            Map.put(settings, "manifest_ack", hash)
+            settings
+            |> Map.put("manifest_ack", Snapshots.clean(hash, 128))
+            |> keep_manifest(hash, body)
 
           _ ->
             settings
@@ -1057,8 +1128,17 @@ defmodule PhoenixKitConsole.Agent.Items do
     :ok
   end
 
+  # The entries the console acknowledged, for `held/3`.
+  defp keep_manifest(settings, hash, %{"manifest_hash" => hash, "__manifest" => manifest}),
+    do: Map.put(settings, "manifest", manifest)
+
+  defp keep_manifest(settings, _hash, _body), do: settings
+
+  # A NUL can't be stored in the settings (jsonb), and is in no key of this site's.
+  defp storable?(text), do: is_binary(text) and not String.contains?(text, <<0>>)
+
   defp reply_keys(keys) when is_list(keys),
-    do: keys |> Enum.filter(&is_binary/1) |> Enum.take(1_000)
+    do: keys |> Enum.filter(&storable?/1) |> Enum.take(1_000)
 
   defp reply_keys(_), do: []
 
@@ -1085,7 +1165,7 @@ defmodule PhoenixKitConsole.Agent.Items do
   defp put_capabilities(settings, %{} = given) do
     caps =
       given
-      |> Enum.filter(fn {k, v} -> is_binary(k) and byte_size(k) <= 40 and is_integer(v) end)
+      |> Enum.filter(fn {k, v} -> storable?(k) and byte_size(k) <= 40 and is_integer(v) end)
       |> Enum.take(20)
       |> Map.new()
 
@@ -1117,6 +1197,19 @@ defmodule PhoenixKitConsole.Agent.Items do
   """
   @spec preview(Link.t()) :: map()
   def preview(%Link{} = link) do
-    %{"items" => collect_for(link, force: true), "manifest" => manifest(link)}
+    {declared, status} = declare()
+
+    held =
+      case held(link, declared, status) do
+        {:unknown, _missing} -> []
+        {held, _missing} -> held
+      end
+
+    keys = Enum.map(held, & &1["key"])
+
+    %{
+      "items" => collect_for(link, force: true, declared: declared, held: keys),
+      "manifest" => Enum.sort_by(manifest(link, declared) ++ held, & &1["key"])
+    }
   end
 end

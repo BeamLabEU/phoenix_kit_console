@@ -17,7 +17,7 @@ defmodule PhoenixKitConsole.Web.LiveSocketController do
   alias PhoenixKitConsole.Schemas.SiteLink
   alias PhoenixKitConsole.Web.ApiController
 
-  @max_frame 256 * 1024
+  @max_frame PhoenixKitConsole.Limits.body()
 
   def connect(conn, params) do
     ip = client_ip(conn)

@@ -59,8 +59,31 @@ defmodule PhoenixKitConsole.Agent.LiveClient do
     %Link{} = link = Keyword.fetch!(opts, :link)
     owner = "#{node()}/#{System.unique_integer([:positive])}"
 
-    with {:ok, fence} <- Live.take_lease(link.uuid, owner),
-         {:ok, private} <- private_key(link),
+    case Live.take_lease(link.uuid, owner) do
+      {:ok, fence} -> start_leased(link, owner, fence, opts)
+      :taken -> :ignore
+    end
+  end
+
+  # Whatever goes wrong before the socket's process holds the lease gives it back.
+  defp start_leased(link, owner, fence, opts) do
+    case connect(link, owner, fence, opts) do
+      {:ok, pid} -> {:ok, pid}
+      {:error, reason} -> not_started(link, owner, fence, reason)
+    end
+  rescue
+    # No CA certificates on this machine, for one (`:public_key.cacerts_get/0`).
+    e -> not_started(link, owner, fence, e.__struct__)
+  end
+
+  defp not_started(link, owner, fence, reason) do
+    Logger.warning("[Console agent] the live view could not start: #{inspect(reason)}")
+    Live.release_lease(link.uuid, owner, fence)
+    {:error, reason}
+  end
+
+  defp connect(link, owner, fence, opts) do
+    with {:ok, private} <- private_key(link),
          {:ok, public} <- Crypto.decode(link.public_key) do
       state = %{
         link_uuid: link.uuid,
@@ -74,28 +97,20 @@ defmodule PhoenixKitConsole.Agent.LiveClient do
         last_sent: System.monotonic_time(:millisecond),
         ticking?: false,
         reconnects: 0,
+        connected_at: nil,
         queries: 0,
         pending: %{}
       }
 
       {url, conn_opts} = conn_options(link, fence, public, private)
 
-      case WebSockex.start_link(
-             url,
-             __MODULE__,
-             state,
-             [name: Live.via(link.uuid), async: true, handle_initial_conn_failure: true] ++
-               conn_opts
-           ) do
-        {:ok, pid} ->
-          {:ok, pid}
-
-        {:error, reason} ->
-          Live.release_lease(link.uuid, owner, fence)
-          {:error, reason}
-      end
+      WebSockex.start_link(
+        url,
+        __MODULE__,
+        state,
+        [name: Live.via(link.uuid), async: true, handle_initial_conn_failure: true] ++ conn_opts
+      )
     else
-      :taken -> :ignore
       {:error, reason} -> {:error, reason}
       :error -> {:error, :bad_key}
     end
@@ -175,7 +190,7 @@ defmodule PhoenixKitConsole.Agent.LiveClient do
   @impl true
   def handle_connect(_conn, state) do
     unless state.ticking?, do: schedule_tick()
-    {:ok, %{state | reconnects: 0, ticking?: true}}
+    {:ok, %{state | connected_at: System.monotonic_time(:millisecond), ticking?: true}}
   end
 
   @impl true
@@ -269,11 +284,12 @@ defmodule PhoenixKitConsole.Agent.LiveClient do
 
   @impl true
   def handle_disconnect(%{reason: reason}, state) do
-    attempts = state.reconnects + 1
+    attempts = if held?(state), do: 1, else: state.reconnects + 1
+    state = %{state | connected_at: nil}
 
     cond do
       remote_refused?(reason) ->
-        {:ok, state}
+        give_up(state)
 
       (state.always? or streaming?(state)) and attempts <= 5 ->
         # Short enough that the 20 s lease survives the wait (the reconnect renews it).
@@ -281,8 +297,20 @@ defmodule PhoenixKitConsole.Agent.LiveClient do
         reconnect(%{state | reconnects: attempts})
 
       true ->
-        {:ok, state}
+        give_up(state)
     end
+  end
+
+  # Only a connection that lasted starts the count again: one accepted and dropped at once,
+  # over and over, would otherwise be retried every second for ever.
+  @steady_ms 30_000
+  defp held?(%{connected_at: nil}), do: false
+  defp held?(%{connected_at: at}), do: System.monotonic_time(:millisecond) - at >= @steady_ms
+
+  # The process ends. When it never connected, `terminate/2` isn't called.
+  defp give_up(state) do
+    Live.release_lease(state.link_uuid, state.owner, state.fence)
+    {:ok, state}
   end
 
   @impl true
@@ -295,7 +323,7 @@ defmodule PhoenixKitConsole.Agent.LiveClient do
   defp reconnect(state) do
     case fresh_conn(state) do
       {:ok, conn, state} -> {:reconnect, conn, state}
-      :error -> {:ok, state}
+      :error -> give_up(state)
     end
   end
 

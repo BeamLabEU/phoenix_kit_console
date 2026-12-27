@@ -66,7 +66,7 @@ defmodule PhoenixKitConsole.Agent.Notices do
 
   alias PhoenixKitConsole.Agent, as: ConsoleAgent
   alias PhoenixKitConsole.Agent.{CheckInWorker, Items, Link}
-  alias PhoenixKitConsole.Crypto
+  alias PhoenixKitConsole.{Crypto, Snapshots}
 
   require Logger
 
@@ -687,7 +687,7 @@ defmodule PhoenixKitConsole.Agent.Notices do
   defp ids(list) when is_list(list), do: list |> Enum.filter(&is_binary/1) |> Enum.take(200)
   defp ids(_), do: []
 
-  defp reason(r) when is_binary(r), do: String.slice(r, 0, 40)
+  defp reason(r) when is_binary(r), do: Snapshots.clean(r, 40)
   defp reason(_), do: "refused"
 
   # ── an early check-in ─────────────────────────────────────────────────
@@ -700,6 +700,9 @@ defmodule PhoenixKitConsole.Agent.Notices do
   #
   # Never raises. Inside a host's transaction (`notify/2`) it runs under a savepoint of its
   # own: failing here undoes only this, and the notice goes with the next ordinary check-in.
+  # Only the row is moved there, not the waiting job: its row in `oban_jobs` would stay
+  # locked until the host commits, and Oban stages all due jobs, of every queue, in one
+  # UPDATE that waits for it. The job runs at its own time (within the console's delay).
   def hurry(link_uuid) do
     repo = ConsoleAgent.repo()
 
@@ -768,12 +771,10 @@ defmodule PhoenixKitConsole.Agent.Notices do
     if count == 1, do: reschedule(%{link | next_due_at: soon})
   end
 
-  # `Oban.insert/1` opens a nested transaction: inside the host's, a failure in it would
-  # mark the host's as failed, savepoint or not.
+  # Not inside a host's transaction (`hurry/1`); `Oban.insert/1` would also open a nested
+  # one, whose failure marks the host's as failed, savepoint or not.
   defp reschedule(link) do
-    if ConsoleAgent.repo().in_transaction?(),
-      do: CheckInWorker.move_waiting(link),
-      else: CheckInWorker.schedule(link)
+    unless ConsoleAgent.repo().in_transaction?(), do: CheckInWorker.schedule(link)
   end
 
   @doc false

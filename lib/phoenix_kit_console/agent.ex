@@ -38,7 +38,7 @@ defmodule PhoenixKitConsole.Agent do
   alias PhoenixKit.Settings
   alias PhoenixKit.Utils.Routes
   alias PhoenixKitConsole.Agent.{CheckIn, CheckInWorker, Client, Link, Live, Notices}
-  alias PhoenixKitConsole.Crypto
+  alias PhoenixKitConsole.{Crypto, Snapshots}
 
   require Logger
 
@@ -399,14 +399,14 @@ defmodule PhoenixKitConsole.Agent do
   end
 
   defp exchange_fields(%{"status" => "error", "reason" => reason}) when is_binary(reason),
-    do: {:error, {:console_refused, String.slice(reason, 0, 64)}}
+    do: {:error, {:console_refused, Snapshots.clean(reason, 64)}}
 
   defp exchange_fields(_), do: {:error, :bad_reply}
 
   defp id_token?(id), do: Regex.match?(~r/\A[A-Za-z0-9_-]{1,64}\z/, id)
 
-  defp text(value) when is_binary(value), do: String.slice(value, 0, 200)
-  defp text(_), do: nil
+  # Stored: `clean/2` also takes out a NUL, which PostgreSQL refuses.
+  defp text(value), do: Snapshots.clean(value, 200)
 
   @doc """
   The admin confirmed the console, organization and fingerprint: runs the first check-in,

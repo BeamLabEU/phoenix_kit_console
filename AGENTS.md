@@ -149,6 +149,11 @@ Strings: after adding or changing one,
   `console_snapshot_prune_enabled`, all default off; charts fold in SQL;
   `config` gives ages only); a site's own unlink notice keeps its data (an owner deletes
   it, `Sites.delete_shared/2`). Never add a default that deletes.
+- **The site holds back before it withdraws.** An item that is on but no longer declared
+  stays in the manifest, with the entry the console last acknowledged
+  (`settings["manifest"]`), for 15 minutes, and for as long as its module raises
+  (`Agent.Items.held/3`). `enabled?/0` answers `false` when it can't tell, and a console told
+  a key is gone deletes its history. Never tombstone on the first miss.
 - **Site notices are untrusted text from a third party** (`Notices`). Validated and
   cleaned on arrival (`Notices.validate/1`: plain text, controls/bidi/zero-width stripped,
   over-long refused, never cut), shown escaped with links never clickable under "From
@@ -194,7 +199,9 @@ Strings: after adding or changing one,
   floor, so re-pin with `PHOENIX_KIT_FLOOR=1 mix deps.update --all`, never a plain update.
 - **The site side is safe inside the host's transactions.** `notify/2` / `resolve/2`
   never raise, exit, throw or roll back (`Notices.enqueue/2` returns values under its row
-  lock): a rollback of a nested transaction marks the host's outer one failed.
+  lock): a rollback of a nested transaction marks the host's outer one failed. Inside one they
+  don't touch `oban_jobs` either: a locked job row stalls Oban's stager, for every queue,
+  until the host commits.
 - **`varchar(n)` counts code points, not graphemes.** Cut a site- or user-supplied
   string with `Snapshots.clean/2` (code points, NUL removed), never a grapheme slice:
   a NUL reaches PostgreSQL and the insert raises — a 500 on an unrelated page.

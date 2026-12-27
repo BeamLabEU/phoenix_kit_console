@@ -56,7 +56,9 @@ defmodule PhoenixKitConsole.Agent.NoticeTransactionTest do
     assert_host_commits(link)
   end
 
-  test "the waiting job moves with the row, inside the host's transaction", %{link: link} do
+  # Moved there, its row would stay locked until the host commits, and Oban's stager, which
+  # updates every due job at once, would wait for it.
+  test "the waiting job isn't touched inside the host's transaction", %{link: link} do
     {:ok, job} = CheckInWorker.schedule(link)
 
     assert {:ok, :ok} =
@@ -66,8 +68,40 @@ defmodule PhoenixKitConsole.Agent.NoticeTransactionTest do
 
     due = repo().get!(Link, link.uuid).next_due_at
     assert DateTime.diff(due, DateTime.utc_now()) < 60
-    assert DateTime.compare(repo().get!(Oban.Job, job.id).scheduled_at, due) == :eq
+    assert repo().get!(Oban.Job, job.id).scheduled_at == job.scheduled_at
   end
+
+  test "a check-in that raises is a failure with its back-off, not a loop", %{link: link} do
+    due_now(link)
+
+    repo().query!("""
+    CREATE TRIGGER refuse BEFORE UPDATE OF chain_next ON phoenix_kit_console_agent_links
+    FOR EACH ROW EXECUTE FUNCTION pg_temp.refuse()
+    """)
+
+    capture_log(fn -> assert :ok = perform(link) end)
+
+    link = repo().get!(Link, link.uuid)
+    assert %{failures: 1, last_error: "crashed", lease_until: nil} = link
+    assert DateTime.diff(link.next_due_at, DateTime.utc_now()) >= 28
+    assert [%{state: "scheduled"}] = repo().all(Oban.Job)
+  end
+
+  test "a lease that can't be taken snoozes the job past the lease", %{link: link} do
+    due_now(link)
+
+    repo().query!("""
+    CREATE TRIGGER refuse BEFORE UPDATE OF lease_until ON phoenix_kit_console_agent_links
+    FOR EACH ROW EXECUTE FUNCTION pg_temp.refuse()
+    """)
+
+    capture_log(fn -> assert {:snooze, 65} = perform(link) end)
+  end
+
+  defp perform(link), do: CheckInWorker.perform(%Oban.Job{args: %{"link_uuid" => link.uuid}})
+
+  defp due_now(link),
+    do: repo().update!(Ecto.Changeset.change(link, next_due_at: ConsoleAgent.now()))
 
   # The notice itself is kept: it goes with the next ordinary check-in.
   defp assert_host_commits(link) do

@@ -259,7 +259,7 @@ defmodule PhoenixKitConsole.Agent.ReviewFindingsTest do
 
       log =
         capture_log(fn ->
-          assert {items, :ok} = Items.declare()
+          assert {items, :partial} = Items.declare()
           assert Enum.any?(items, &String.starts_with?(&1.key, "core."))
           refute Enum.any?(items, &String.starts_with?(&1.key, "exiting_items."))
         end)
@@ -273,9 +273,97 @@ defmodule PhoenixKitConsole.Agent.ReviewFindingsTest do
       # As for a module_key/0 that raises: its items are declared under "unknown", and
       # declaring goes on.
       capture_log(fn ->
-        assert {items, :ok} = Items.declare()
+        assert {items, :partial} = Items.declare()
         assert Enum.any?(items, &String.starts_with?(&1.key, "core."))
       end)
+    end
+  end
+
+  describe "an item that is on but no longer declared" do
+    @key "exiting_items.visitors"
+    @entry %{"key" => @key, "kind" => "stat", "title" => "Visitors", "source" => "exiting_items"}
+
+    setup %{link: link} do
+      on_exit(fn -> ModuleRegistry.unregister(ExitingItems) end)
+
+      set_settings(link, fn settings ->
+        Map.merge(settings, %{
+          "items" => %{@key => true, "core.failed_jobs" => true},
+          "sent" => %{@key => 1},
+          "manifest" => [@entry]
+        })
+      end)
+
+      %{link: reload(link)}
+    end
+
+    defp body(link), do: Items.add_to_body(%{}, link)
+    defp missing_since(link, at), do: set_settings(link, &Map.put(&1, "missing", %{@key => at}))
+
+    test "is held back at first: still in the manifest, no tombstone, the rest goes", %{
+      link: link
+    } do
+      body = body(link)
+      assert @entry in body["manifest"]
+      assert Map.keys(body["items"]) == ["core.failed_jobs"]
+      refute Enum.any?(Map.keys(Items.outgoing(body)), &String.starts_with?(&1, "__"))
+    end
+
+    test "is withdrawn once it has been missing for 15 minutes, and stays withdrawn", %{
+      link: link
+    } do
+      missing_since(link, System.system_time(:second) - 901)
+      body = link |> reload() |> body()
+      assert body["items"][@key] == %{"tombstone" => true}
+      refute Enum.any?(body["manifest"], &(&1["key"] == @key))
+
+      :ok = Items.after_ack(link, body, %{"manifest_ack" => body["manifest_hash"]})
+      again = link |> reload() |> body()
+      refute Map.has_key?(again, "manifest")
+      refute Map.has_key?(again["items"], @key)
+    end
+
+    test "is held back for as long as its module raises", %{link: link} do
+      ModuleRegistry.register(ExitingItems)
+      missing_since(link, 1)
+
+      capture_log(fn ->
+        body = link |> reload() |> body()
+        assert @entry in body["manifest"]
+        refute Map.has_key?(body["items"], @key)
+      end)
+    end
+
+    test "switched off by the admin, it is withdrawn at once", %{link: link} do
+      {:ok, link} = Items.set_enabled(link, @key, false)
+      assert body(link)["items"][@key] == %{"tombstone" => true}
+    end
+
+    test "with no entry known (sent before entries were kept), only the heartbeat goes", %{
+      link: link
+    } do
+      set_settings(link, &Map.delete(&1, "manifest"))
+      body = link |> reload() |> body()
+      assert Items.outgoing(body) == %{}
+
+      # The time it went missing is kept, so this ends.
+      :ok = Items.after_ack(link, body, %{})
+      assert is_integer(reload(link).settings["missing"][@key])
+    end
+  end
+
+  describe "what a console says is stored without a NUL" do
+    test "in the settings: capabilities, deferred keys, the manifest's hash", %{link: link} do
+      reply = %{
+        "manifest_ack" => "a\0b",
+        "deferred" => ["x\0y", "core.users"],
+        "capabilities" => %{"n\0" => 1, "items" => 1}
+      }
+
+      assert :ok = Items.after_ack(link, %{"items" => %{}}, reply)
+      settings = reload(link).settings
+      assert settings["deferred"] == ["core.users"]
+      assert settings["capabilities"] == %{"items" => 1}
     end
   end
 

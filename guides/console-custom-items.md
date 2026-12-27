@@ -55,6 +55,10 @@ For the host application:
 - if `console_items/0` raises, or the module can't be loaded, the check-in carries **the
   heartbeat alone** (no values and nothing removed), and the settings page says so
 
+An item that disappears from the list is not withdrawn at once: the console keeps it for 15
+minutes first, in case it is only missing for a moment. Switching it off on Settings →
+Console deletes what the console holds at once.
+
 `sensitivity: :business` keeps an item from people who see operations only;
 `personal_data: true` stores it encrypted on the console and shows a warning on the switch.
 
@@ -87,6 +91,9 @@ PhoenixKitConsole.resolve("shelly.signed_out", message: "Signed in again.")
   `:not_linked` (no console), `:not_shared` (notices are off for the link),
   `:console_unsupported` (the console is too old to take them), `:outbox_full` (50
   notices wait already).
+- Called inside a database transaction of yours, it doesn't bring the check-in forward: the
+  notice goes with the next ordinary one, usually within a minute. For something urgent,
+  call it after the transaction.
 
 Notices go out **inside the next check-in**, which `notify/2` brings forward to about 15
 seconds after the last one, so they share its signature and its protection against a

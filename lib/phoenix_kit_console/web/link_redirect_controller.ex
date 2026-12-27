@@ -9,10 +9,13 @@ defmodule PhoenixKitConsole.Web.LinkRedirectController do
   plug(PhoenixKitConsole.Web.RequireEnabled, as: :text)
 
   alias PhoenixKit.Utils.Routes
+  alias Plug.Conn.Query
 
   def show(conn, _params) do
     target = Routes.path("/admin/console/link")
-    target = if conn.query_string == "", do: target, else: target <> "?" <> conn.query_string
+    # Encoded again: `redirect/2` raises on a raw backslash or an encoded tab after a slash.
+    query = conn |> Plug.Conn.fetch_query_params() |> Map.fetch!(:query_params)
+    target = if query == %{}, do: target, else: target <> "?" <> Query.encode(query)
     redirect(conn, to: target)
   end
 end

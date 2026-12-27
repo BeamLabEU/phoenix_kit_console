@@ -83,7 +83,7 @@ defmodule PhoenixKitConsole.Items do
     |> Enum.map_join(" ", &String.capitalize/1)
   end
 
-  def source_label(_), do: "Other"
+  def source_label(_), do: gettext("Other")
 
   @doc """
   Whether `site` needs attention (`"warning"` or `"error"`), for the site list: from all its

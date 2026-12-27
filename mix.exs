@@ -147,10 +147,10 @@ defmodule PhoenixKitConsole.MixProject do
   defp docs do
     [
       main: "PhoenixKitConsole",
-      # Tags in this repo are bare version numbers, not v-prefixed — a "v" ref
-      # points at a tag that does not exist and 404s every HexDocs source link.
-      source_ref: @version,
-      extras: ["README.md", "guides/console-custom-items.md"]
+      # Tags in this repo are v-prefixed (`v0.1.0`); a bare ref points at a tag
+      # that does not exist and 404s every HexDocs source link.
+      source_ref: "v#{@version}",
+      extras: ["README.md", "guides/console-custom-items.md", "CHANGELOG.md", "LICENSE"]
     ]
   end
 end

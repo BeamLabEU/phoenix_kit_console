@@ -362,6 +362,33 @@ defmodule PhoenixKitConsole.NoticesTest do
       assert length(jobs()) == before + 1
     end
 
+    test "one that gets worse while the site is held still goes when the hold ends" do
+      s = linked_site()
+      {s, _} = send_notices(s, [event("k.a", level: "warning")])
+      run_jobs()
+      {s, _} = send_notices(s, [resolved("k.a")])
+      {s, _} = send_notices(s, [event("k.a", level: "warning")])
+      held_until = DateTime.add(DateTime.utc_now(), 7_200) |> DateTime.truncate(:second)
+      Repo.update!(change(site(s), notices_held_until: held_until))
+      before = length(jobs())
+
+      {_s, _} = send_notices(s, [event("k.a", level: "critical")])
+      :ok = Notices.sweep(DateTime.add(DateTime.utc_now(), 3_600))
+      assert length(jobs()) == before
+
+      :ok = Notices.sweep(DateTime.add(held_until, 1))
+      assert length(jobs()) == before + 1
+
+      assert %Notice{delivery: "sent", notified_level: "critical"} =
+               Repo.get_by!(Notice, event_key: "k.a", state: "open")
+    end
+
+    test "an id that isn't a uuid is no notice" do
+      s = linked_site()
+      assert {:error, :not_found} = Notices.dismiss(site(s), "x", s.user)
+      assert {:error, :not_found} = Notices.delete(site(s), "x", s.user)
+    end
+
     test "a resolve of nothing open is kept as an event and changes nothing" do
       s = linked_site()
       {_s, reply} = send_notices(s, [resolved("k.never")])

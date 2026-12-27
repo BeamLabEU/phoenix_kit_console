@@ -346,7 +346,8 @@ defmodule PhoenixKitConsole.Agent.LiveTest do
           last_collect: nil,
           last_sent: System.monotonic_time(:millisecond),
           ticking?: true,
-          reconnects: 0
+          reconnects: 0,
+          connected_at: nil
         },
         extra
       )
@@ -411,6 +412,21 @@ defmodule PhoenixKitConsole.Agent.LiveTest do
                LiveClient.handle_info({:values, self(), %{"k" => %{"v" => 1}}}, streaming)
 
       assert state.collecting?
+    end
+
+    test "a connection dropped again and again is given up; one that lasted starts afresh" do
+      lost = %{reason: {:remote, :closed}}
+      just_now = System.monotonic_time(:millisecond)
+
+      # Given up without a wait: five in a row already, and this one lasted no time.
+      state = client_state(%{always?: true, reconnects: 5, connected_at: just_now})
+      assert {:ok, _} = LiveClient.handle_disconnect(lost, state)
+
+      # A wait of 1 s, not of the sixth attempt (this link doesn't exist, so no reconnect).
+      steady = %{state | connected_at: just_now - 31_000}
+      {us, {:ok, state}} = :timer.tc(fn -> LiveClient.handle_disconnect(lost, steady) end)
+      assert us in 900_000..5_000_000
+      assert state.reconnects == 1
     end
 
     test "a refusal by the console (4000-4099) is not retried, even when always connected" do

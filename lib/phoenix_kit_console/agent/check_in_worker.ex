@@ -14,6 +14,10 @@ defmodule PhoenixKitConsole.Agent.CheckInWorker do
   * `max_attempts: 1`: a failed check-in is not an Oban retry; the check-in records the
     failure and its back-off, and the successor runs then.
 
+  * **It never dies silently.** A check-in that raises is recorded as a failure, with its
+    back-off. A database error around it (the row locked by a long transaction, a pool
+    timeout) snoozes the job past the lease, so the chain goes on without the watchdog.
+
   A job lost anyway (a node killed between the check-in and the insert, a pruned table)
   is re-inserted by `PhoenixKitConsole.Agent.WatchdogWorker`.
   """
@@ -53,41 +57,49 @@ defmodule PhoenixKitConsole.Agent.CheckInWorker do
       {:error, :not_scheduled}
   end
 
-  @doc false
-  # Moves the job waiting for the link to its `next_due_at` in one UPDATE, for a caller
-  # inside a transaction of the host's (`schedule/1` opens a nested one). Raises on a
-  # database error. With no job waiting it does nothing: a running check-in schedules its
-  # successor from the row, and the watchdog schedules a due link that has no job.
-  def move_waiting(%Link{uuid: uuid, next_due_at: %DateTime{} = due}) do
-    query =
-      from(j in Oban.Job,
-        where: j.worker == ^inspect(__MODULE__) and j.state == "scheduled",
-        where: fragment("?->>'link_uuid'", j.args) == ^uuid
-      )
-
-    at = %{due | microsecond: {0, 6}}
-    {count, _} = Oban.Repo.update_all(Oban.config(), query, set: [scheduled_at: at])
-    count
-  end
-
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"link_uuid" => uuid}}) do
     case take_lease(uuid) do
-      %Link{} = link ->
-        try do
-          _ = CheckIn.run(link)
-        after
-          release_and_reschedule(link)
-        end
-
-      nil ->
-        follow_schedule(uuid)
+      %Link{} = link -> run_leased(link, [])
+      nil -> follow_schedule(uuid)
     end
 
     :ok
+  rescue
+    e -> snooze(e.__struct__)
+  catch
+    kind, _reason -> snooze(kind)
   end
 
   def perform(_job), do: :ok
+
+  # Past the lease, which this job may still hold: woken before it ends, the job would take
+  # it for another node's and leave the schedule to that one.
+  defp snooze(what) do
+    Logger.warning("[Console agent] a check-in could not run, trying again: #{inspect(what)}")
+    {:snooze, @lease_seconds + 5}
+  end
+
+  # Runs a check-in under `link`'s lease, then releases it and schedules the next.
+  defp run_leased(link, opts) do
+    result = run_safely(link, opts)
+    release_and_reschedule(link)
+    result
+  end
+
+  defp run_safely(link, opts) do
+    CheckIn.run(link, opts)
+  rescue
+    e -> crashed(link, e.__struct__)
+  catch
+    kind, _reason -> crashed(link, kind)
+  end
+
+  defp crashed(link, what) do
+    Logger.warning("[Console agent] a check-in raised: #{inspect(what)}")
+    CheckIn.record_crash(link.uuid)
+    {:error, :crashed}
+  end
 
   @doc """
   A check-in now, out of schedule (the settings page's button): takes the lease like the job
@@ -98,11 +110,7 @@ defmodule PhoenixKitConsole.Agent.CheckInWorker do
   def run_now(%Link{uuid: uuid}) do
     case take_lease(uuid, due: false) do
       %Link{} = link ->
-        try do
-          CheckIn.run(link, force: true)
-        after
-          release_and_reschedule(link)
-        end
+        run_leased(link, force: true)
 
       nil ->
         case ConsoleAgent.repo().get(Link, uuid) do

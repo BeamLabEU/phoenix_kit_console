@@ -20,7 +20,8 @@ defmodule PhoenixKitConsole.Web.NewOrgLive do
   end
 
   @impl true
-  def handle_event("create", %{"name" => name}, %{assigns: %{user: %{uuid: _} = user}} = socket) do
+  def handle_event("create", %{"name" => name}, %{assigns: %{user: %{uuid: _} = user}} = socket)
+      when is_binary(name) do
     case Orgs.create_team_org(user, name) do
       {:ok, org} ->
         {:noreply,

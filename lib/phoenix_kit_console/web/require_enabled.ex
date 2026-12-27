@@ -1,6 +1,7 @@
 defmodule PhoenixKitConsole.Web.RequireEnabled do
   @moduledoc false
   @behaviour Plug
+  use Gettext, backend: PhoenixKitConsole.Gettext
 
   import Plug.Conn
 
@@ -22,7 +23,7 @@ defmodule PhoenixKitConsole.Web.RequireEnabled do
   defp refuse(conn, :text) do
     conn
     |> put_resp_content_type("text/plain")
-    |> send_resp(503, "Console is switched off on this site. Try again later.")
+    |> send_resp(503, gettext("Console is switched off on this site. Try again later."))
   end
 
   defp refuse(conn, :json) do

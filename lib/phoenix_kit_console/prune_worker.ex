@@ -12,6 +12,10 @@ defmodule PhoenixKitConsole.PruneWorker do
   in) and sends the notices held back by their cooldown (`Notices.sweep/1`); neither deletes
   anything.
 
+  The alert and the notices go first, and every step runs on its own: a clean-up that fails
+  (a timeout, a deadlock with a check-in) stops neither them nor the other steps. The job
+  still fails with the first error, so Oban records it.
+
   While hosting is off (`PhoenixKitConsole.enabled?/0`, "site only") it returns at once:
   a watched site has no console data to tend.
   """
@@ -24,11 +28,29 @@ defmodule PhoenixKitConsole.PruneWorker do
   end
 
   defp run do
-    PhoenixKitConsole.Nonces.prune()
-    PhoenixKitConsole.Linking.expire_pending()
-    PhoenixKitConsole.Snapshots.prune()
-    PhoenixKitConsole.History.compact()
-    PhoenixKitConsole.Alerts.sweep()
-    PhoenixKitConsole.Notices.sweep()
+    run_steps([
+      &PhoenixKitConsole.Alerts.sweep/0,
+      &PhoenixKitConsole.Notices.sweep/0,
+      &PhoenixKitConsole.Nonces.prune/0,
+      &PhoenixKitConsole.Linking.expire_pending/0,
+      &PhoenixKitConsole.Snapshots.prune/0,
+      &PhoenixKitConsole.History.compact/0
+    ])
+  end
+
+  @doc false
+  # Every step runs, whatever the ones before it did; the first failure is raised at the end.
+  def run_steps(steps) do
+    case Enum.flat_map(steps, &failure/1) do
+      [] -> :ok
+      [{kind, reason, stacktrace} | _] -> :erlang.raise(kind, reason, stacktrace)
+    end
+  end
+
+  defp failure(step) do
+    step.()
+    []
+  catch
+    kind, reason -> [{kind, reason, __STACKTRACE__}]
   end
 end

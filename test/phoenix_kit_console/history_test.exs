@@ -52,6 +52,38 @@ defmodule PhoenixKitConsole.HistoryTest do
     %{"manifest" => manifest, "manifest_hash" => Enum.join(keys, ",")}
   end
 
+  test "the value in force before the window is the newest at any resolution; keys/1 lists each once" do
+    site = linked_site().site_id
+    now = DateTime.truncate(DateTime.utc_now(), :second)
+
+    for {key, resolution, days, v} <- [
+          {"core.a", 0, 5, 1.0},
+          {"core.a", 1, 3, 2.0},
+          {"core.a", 2, 4, 3.0},
+          {"core.b", 2, 9, 4.0},
+          {"core.b", 2, 8, 5.0}
+        ] do
+      Repo.insert!(%HistoryPoint{
+        site_uuid: site,
+        item_key: key,
+        resolution: resolution,
+        bucket: DateTime.add(now, -days, :day),
+        last: v,
+        min: v,
+        max: v,
+        sum: v,
+        count: 1,
+        updated_at: now
+      })
+    end
+
+    assert History.recent(site, ["core.a", "core.b", "core.none"]) ==
+             %{"core.a" => [2.0, 2.0], "core.b" => [5.0, 5.0]}
+
+    assert [{_, 2.0} | _] = History.series(site, "core.a", "24h")
+    assert History.keys(site) == ["core.a", "core.b"]
+  end
+
   test "a constant value is one point a day; a change is written at once" do
     site = linked_site().site_id
 

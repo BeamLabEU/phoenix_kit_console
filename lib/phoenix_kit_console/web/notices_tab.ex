@@ -11,7 +11,7 @@ defmodule PhoenixKitConsole.Web.NoticesTab do
   use Phoenix.Component
   use Gettext, backend: PhoenixKitConsole.Gettext
 
-  import PhoenixKitConsole.Web.Components, only: [ago: 1]
+  import PhoenixKitConsole.Web.Components, only: [ago: 1, exact_time: 3]
   import PhoenixKitWeb.Components.Core.Icon, only: [icon: 1]
 
   alias PhoenixKitConsole.{AlertNotifyWorker, Notices}
@@ -78,7 +78,7 @@ defmodule PhoenixKitConsole.Web.NoticesTab do
           {gettext(
             "This site sent more notices than its limit. They are kept here, and nobody is told about new ones until"
           )}
-          <.ago datetime={@site.notices_held_until} now={@now} zone={@zone} />.
+          {exact_time(@site.notices_held_until, @zone, seconds: false)}.
         </span>
         <button
           :if={@can_manage}
@@ -201,7 +201,13 @@ PhoenixKitConsole.Agent.resolve("shelly.signed_out")|
       >
         {@notice.resolution_message}
       </p>
-      <details :if={@notice.first_title != @notice.title or @notice.first_message != @notice.message} class="text-xs">
+      <%!-- Open or not is the browser's: the clock redraws the card every second. --%>
+      <details
+        :if={@notice.first_title != @notice.title or @notice.first_message != @notice.message}
+        class="text-xs"
+        id={"notice-first-" <> @notice.uuid}
+        phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}
+      >
         <summary class="cursor-pointer text-base-content/60">{gettext("First report")}</summary>
         <p class="font-semibold mt-1 break-words">{@notice.first_title}</p>
         <p :if={@notice.first_message} class="whitespace-pre-line break-words">{@notice.first_message}</p>

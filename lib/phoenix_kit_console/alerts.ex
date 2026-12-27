@@ -7,7 +7,8 @@ defmodule PhoenixKitConsole.Alerts do
   `sweep/1` (every 5 minutes from `PhoenixKitConsole.PruneWorker`) fires it when an active
   site has not checked in for max(3 delays, 10 minutes); the site's next accepted
   check-in (`checked_in/1`) ends it. Nothing fires until the console itself has been up for
-  that long, or a deploy would mark every site stale.
+  that long, or a deploy would mark every site stale. Switching hosting on counts as
+  coming up: while it was off, every site was answered 503.
 
   ## Notices
 
@@ -35,6 +36,7 @@ defmodule PhoenixKitConsole.Alerts do
 
   require Logger
 
+  alias PhoenixKit.Settings.Setting
   alias PhoenixKitConsole.{AlertNotifyWorker, Limits, Snapshots}
   alias PhoenixKitConsole.Schemas.{Alert, AlertMute, Site, SiteLink}
 
@@ -145,11 +147,11 @@ defmodule PhoenixKitConsole.Alerts do
     now = Keyword.get(opts, :now, now())
     uptime = Keyword.get_lazy(opts, :uptime, &uptime/0)
 
-    # A site that was silent while the console was down hasn't missed a check-in until
-    # its quiet time has passed since the console came back.
-    booted = DateTime.add(now, -uptime)
+    # A site that was silent while the console was down (or hosting was off) hasn't missed
+    # a check-in until its quiet time has passed since the console came back.
+    booted = now |> DateTime.add(-uptime) |> later(hosting_since())
 
-    if uptime >= quiet(PhoenixKitConsole.CheckIns.default_delay()) do
+    if DateTime.diff(now, booted) >= quiet(PhoenixKitConsole.CheckIns.default_delay()) do
       Enum.each(candidates(now), &sweep_link_safely(&1, now, booted))
     end
 
@@ -170,6 +172,16 @@ defmodule PhoenixKitConsole.Alerts do
       )
 
       :ok
+  end
+
+  # When the hosting switch was last saved, from its settings row; nil when it has none.
+  defp hosting_since do
+    repo().one(
+      from(s in Setting,
+        where: s.key == "console_enabled",
+        select: coalesce(s.date_updated, s.date_added)
+      )
+    )
   end
 
   defp uptime do
@@ -229,6 +241,7 @@ defmodule PhoenixKitConsole.Alerts do
     end
   end
 
+  defp later(a, nil), do: a
   defp later(a, b), do: if(DateTime.compare(a, b) == :lt, do: b, else: a)
 
   defp fire_console(link, key, now, since) do

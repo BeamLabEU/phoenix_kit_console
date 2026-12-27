@@ -2,7 +2,7 @@ defmodule PhoenixKitConsole.Schemas.Invite do
   @moduledoc """
   An invitation to an organisation's team (`phoenix_kit_console_invites`): an email and a
   level. It shows on the Team page as the email alone, and becomes a membership when the
-  account with that confirmed email opens the console (`PhoenixKitConsole.Orgs.join_invites/1`).
+  account with that confirmed email accepts it (`PhoenixKitConsole.Orgs.accept_invite/2`).
   The email is stored trimmed and lower-cased.
   """
   use Ecto.Schema

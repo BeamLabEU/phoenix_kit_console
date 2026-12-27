@@ -30,7 +30,7 @@ defmodule PhoenixKitConsole.Agent.CheckIn do
   alias PhoenixKit.Utils.Routes
   alias PhoenixKitConsole.Agent, as: ConsoleAgent
   alias PhoenixKitConsole.Agent.{Client, Items, Link, Live, Notices}
-  alias PhoenixKitConsole.Crypto
+  alias PhoenixKitConsole.{Crypto, Snapshots}
 
   @held_statuses Link.held_statuses()
   @min_delay 30
@@ -60,7 +60,7 @@ defmodule PhoenixKitConsole.Agent.CheckIn do
           link.console_url,
           "/console/api/v1/check-in",
           "check_in",
-          Map.delete(body, "__left"),
+          Items.outgoing(body),
           link_id: link.console_link_id,
           public_key: ConsoleAgent.decode!(link.public_key),
           private_key: private,
@@ -109,8 +109,8 @@ defmodule PhoenixKitConsole.Agent.CheckIn do
   end
 
   @doc false
-  # The check-in body; `"__left"` (keys over the console's limits, for `Items.after_ack/3`)
-  # is taken off before it is sent.
+  # The check-in body; the notes for `Items.after_ack/3` (`"__left"` and others) are taken
+  # off before it is sent.
   def body(link, opts \\ []) do
     %{
       "protocol_version" => ConsoleAgent.protocol_version(),
@@ -220,7 +220,9 @@ defmodule PhoenixKitConsole.Agent.CheckIn do
 
   defp handle(link, {:ok, %{"status" => status} = reply}, _body) when is_binary(status) do
     reason = if is_binary(reply["reason"]), do: reply["reason"], else: status
-    record_failure(link, String.slice(reason, 0, 64))
+    # The console's text, stored: a NUL in it would fail the write, and with it the back-off.
+    reason = Snapshots.clean(reason, 64)
+    record_failure(link, reason)
     {:error, {:refused, reason}}
   end
 
@@ -252,6 +254,22 @@ defmodule PhoenixKitConsole.Agent.CheckIn do
       last_reply_status: Link.local_status(link, "error"),
       next_due_at: DateTime.add(ConsoleAgent.now(), backoff(failures))
     )
+  end
+
+  @doc false
+  # A check-in that raised: counted like any failed one, so the next waits its back-off.
+  # One that had already recorded its outcome (it raised after that) keeps it.
+  def record_crash(uuid) do
+    now = ConsoleAgent.now()
+
+    case ConsoleAgent.get_link(uuid) do
+      %Link{status: "active", next_due_at: due} = link ->
+        if is_nil(due) or DateTime.compare(due, now) != :gt, do: record_failure(link, "crashed")
+        :ok
+
+      _ ->
+        :ok
+    end
   end
 
   @doc "The wait after `failures` failures in a row: 30 s doubling to 5 min, with jitter."
