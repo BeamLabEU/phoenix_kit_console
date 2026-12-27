@@ -37,7 +37,10 @@ defmodule PhoenixKitConsole.Web.SettingsLiveTest do
     assert Retention.bucket_seconds() == 1
 
     {:ok, view, html} =
-      live(sign_in(conn, user_fixture(), ["console", "settings"]), "/admin/settings/console")
+      live(
+        sign_in(conn, user_fixture(), ["console", "settings"]),
+        "/admin/settings/console/hosting"
+      )
 
     assert html =~ "By default every change is kept at full precision"
     assert html =~ "Off by default: nothing is deleted unless ticked."
@@ -50,7 +53,10 @@ defmodule PhoenixKitConsole.Web.SettingsLiveTest do
 
   test "an admin switches one on, with its age", %{conn: conn} do
     {:ok, view, _} =
-      live(sign_in(conn, user_fixture(), ["console", "settings"]), "/admin/settings/console")
+      live(
+        sign_in(conn, user_fixture(), ["console", "settings"]),
+        "/admin/settings/console/hosting"
+      )
 
     view
     |> form("#console-retention-form", %{
@@ -86,7 +92,7 @@ defmodule PhoenixKitConsole.Web.SettingsLiveTest do
 
   test "a console customer without the Settings permission is sent back", %{conn: conn} do
     assert {:error, {:live_redirect, %{to: "/admin/console"}}} =
-             live(sign_in(conn, user_fixture(), ["console"]), "/admin/settings/console")
+             live(sign_in(conn, user_fixture(), ["console"]), "/admin/settings/console/hosting")
 
     refute SettingsLive.allowed?(fake_scope(permissions: ["console"]))
   end

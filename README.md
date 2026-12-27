@@ -1,8 +1,30 @@
 # PhoenixKit Console
 
-Link your PhoenixKit sites to one place and watch them together. This package is the
-**console**: install it on the site people sign in to (phoenixkit.eu, or your own). The
-**site** side ships in core: on any PhoenixKit site, Settings → Console → Connect.
+Link your PhoenixKit sites to one place and watch them together. This package has both
+halves:
+
+- **The site side**, for every site you want to watch: Settings → Console → Connect,
+  signed check-ins on the site's own clock, the items and notices it shares, and the
+  wake-up call that starts the live view.
+- **The console**, for the site people sign in to (phoenixkit.eu, or your own): the
+  admin pages where linked sites are watched.
+
+Hosting a console is a switch, **off by default** (Admin → Modules → Console). With it
+off, a site is "site only": it can link to a console, and none of the console's admin
+pages, protocol routes, jobs or tables do anything.
+
+```elixir
+{:phoenix_kit_console, "~> 0.2"}
+```
+
+then `mix deps.get && mix phoenix_kit.update --yes`.
+
+**What a site-only install still carries.** The package's code and its dependencies
+(`mint`, `websock_adapter`, `req`, `websockex`, `gettext`; all but `websock_adapter`
+already come with core), the console's tables, empty (one migration chain builds both
+halves), and the 5-minute console cron job, which returns at once while hosting is off.
+The protocol routes under `/console/` answer `503 console_disabled`; only the site's own
+wake-up route (`POST /console/wake`) works, and only for a linked site.
 
 Monitoring only for now: a console sees what each site chooses to share and can't change
 anything on a site.
@@ -92,17 +114,17 @@ reserved prefix):
 
 Every request but `GET /console/api/v1/hello` (unsigned: "a console answers here", the
 protocols and the limits, asked by a site before it sends its admin to link) is signed
-with the site's Ed25519 key (`PhoenixKit.ConsoleAgent.Envelope`) and sent as `application/octet-stream`, so the host's `Plug.Parsers` passes the body
+with the site's Ed25519 key (`PhoenixKitConsole.Envelope`) and sent as `application/octet-stream`, so the host's `Plug.Parsers` passes the body
 through and the signature covers exactly the bytes received. The chain token in each
 check-in lets the console tell a copied database (staging made from production) or a
 restore from backup from the real site; only hashes of tokens are stored.
 
-**Unlink notices.** A core that advertises the `unlink_token` capability sends its chain
+**Unlink notices.** A site that advertises the `unlink_token` capability sends its chain
 tokens with an unlink notice (`"presented"`, `"next"`, as in a check-in), and the notice
 counts only when they continue the chain; otherwise the site stays linked and its owners
 are told the notice came from another copy of its database (once a day per site). Once a
 site has advertised the capability, a notice without tokens is refused for good; from an
-older core it is accepted as before (never while the link is forked or quarantined). An
+older site (core 3.13.0's site side) it is accepted as before (never while the link is forked or quarantined). An
 accepted notice unlinks the site but **keeps what it shared**: a fresh copy of the
 database holds the current token too, so the console can't tell it from the real site.
 The owners are told, and an owner deletes the data with **Delete what this site shared**
@@ -117,9 +139,9 @@ manifest and snapshots until a manifest within the limit arrives.
 An acknowledged check-in also carries the console's `limits` (as `hello` does), and
 `deferred`: the keys of values it did not store this time (over a limit, not declared in
 the manifest, or the payload could not be stored), with `deferred_truncated` when the list
-itself was cut. The heartbeat counts either way. A site's core must read `deferred` to
-send those values again before their next interval; core 3.13.0 does not, so there they
-wait for it. Requests over a rate limit are answered `429` (`"reason": "rate_limited"`):
+itself was cut. The heartbeat counts either way. The site side must read `deferred` to
+send those values again before their next interval; this package's does, core 3.13.0's
+does not, so there they wait for it. Requests over a rate limit are answered `429` (`"reason": "rate_limited"`):
 a link checks in at most 6 times a minute, a link code is exchanged at most 10 times a
 minute, and an address is stopped after 600 requests a minute or 60 that fail (a bad
 signature, an unknown link, a replay). The last one counts per address, so sites sharing
@@ -144,9 +166,9 @@ numbers: `encrypt_snapshots` does not cover it. It goes when an owner revokes th
 deletes what an unlinked site shared.
 
 **Notices.** A site's own code tells the console that something happened, in its own
-words: `PhoenixKit.ConsoleAgent.notify("shelly.signed_out", level: :critical, title:
-"Shelly signed out all accounts", message: …)` and later `resolve/2` (core's guide
-`console-custom-items.md`). They travel inside signed check-ins (the site brings the next
+words: `PhoenixKitConsole.notify("shelly.signed_out", level: :critical, title:
+"Shelly signed out all accounts", message: …)` and later `resolve/2` (the guide
+[`guides/console-custom-items.md`](guides/console-custom-items.md)). They travel inside signed check-ins (the site brings the next
 one forward), so a copy of a site's database can't send any; this console says it takes
 them with `capabilities.notices` and answers which it took (`notices_ack`) and which it
 refuses for good (`notices_refused`). Each key is an incident: opened, updated (the first
@@ -272,8 +294,8 @@ a site permanently, revoke its link in the site's Settings tab.
 
 ## Development
 
-Needs core 3.13.0 or later (the first release with the site side of the protocol), from
-Hex. With PostgreSQL running:
+Needs a core without its own `PhoenixKit.ConsoleAgent` (the release after 3.13, which
+hands the site side to this package). With PostgreSQL running:
 
 ```sh
 mix deps.get

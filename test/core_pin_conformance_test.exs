@@ -15,7 +15,7 @@ defmodule PhoenixKitConsole.CorePinConformanceTest do
   The requirement keeps the compound form `>= <floor> and < 4.0.0`:
   patch-precise at the bottom, open through every later 3.x minor at the top.
   The floor is the first core release that carries the console's site side
-  (`PhoenixKit.ConsoleAgent`); the versions checked below are worked out from
+  (`PhoenixKitConsole.Agent`); the versions checked below are worked out from
   it, so raising the floor needs no change here.
 
   Modelled on `phoenix_kit_hello_world`'s test of the same name.

@@ -1,0 +1,347 @@
+defmodule PhoenixKitConsole.Agent.ReviewFindingsTest do
+  @moduledoc """
+  The site side's answers to the #1118 review (M1, M2, M10, L1), each a test that fails on
+  the code as it was in core.
+  """
+  use PhoenixKitConsole.DataCase, async: false
+
+  import ExUnit.CaptureLog
+
+  alias PhoenixKit.ModuleRegistry
+  alias PhoenixKitConsole.Agent, as: ConsoleAgent
+  alias PhoenixKitConsole.Agent.{CheckIn, Items, Link, Notices}
+  alias PhoenixKitConsole.Crypto
+
+  # A module whose console callbacks exit, the way a GenServer call that timed out does.
+  defmodule ExitingItems do
+    def module_key, do: "exiting_items"
+    def enabled?, do: true
+    def console_items, do: exit(:timeout)
+  end
+
+  defmodule ExitingKey do
+    def module_key, do: exit(:noproc)
+    def enabled?, do: true
+
+    def console_items,
+      do: [%{key: "unknown.x", kind: :stat, title: "X", collect: {__MODULE__, :x}}]
+
+    def x, do: 1
+  end
+
+  # A repo whose every call exits, as one with a dead pool does.
+  defmodule NoRepo do
+    for {name, arity} <- [
+          one: 1,
+          one: 2,
+          all: 1,
+          all: 2,
+          get: 2,
+          get: 3,
+          get_by: 2,
+          get_by: 3,
+          transaction: 1,
+          transaction: 2,
+          update: 1,
+          update: 2,
+          insert: 1,
+          insert: 2,
+          update_all: 2,
+          update_all: 3,
+          query: 2,
+          query: 3
+        ] do
+      args = Macro.generate_arguments(arity, __MODULE__)
+      def unquote(name)(unquote_splicing(args)), do: exit({:noproc, unquote(name)})
+    end
+  end
+
+  setup do
+    {pub, priv} = Crypto.generate_key_pair()
+    {:ok, refused} = Agent.start_link(fn -> %{} end)
+
+    plug = fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      decoded = JSON.decode!(body)
+      refuse = Agent.get(refused, & &1)
+      ids = Enum.map(decoded["notices"] || [], & &1["id"])
+
+      reply = %{
+        "status" => "ok",
+        "ack" => Crypto.hash(decoded["next"]),
+        "next_delay" => 60,
+        "capabilities" => %{"items" => 1, "notices" => 1},
+        "notices_ack" => Enum.reject(ids, &Map.has_key?(refuse, &1)),
+        "notices_refused" => Map.take(refuse, ids)
+      }
+
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.send_resp(200, JSON.encode!(reply))
+    end
+
+    Application.put_env(:phoenix_kit_console, :console_agent_req_options, plug: plug)
+    on_exit(fn -> Application.delete_env(:phoenix_kit_console, :console_agent_req_options) end)
+
+    link =
+      repo().insert!(%Link{
+        console_url: "https://console.example",
+        status: "active",
+        console_link_id: "l-#{System.unique_integer([:positive])}",
+        public_key: Crypto.encode(pub),
+        key_id: Crypto.key_id(pub),
+        private_key: Crypto.encode(priv),
+        bound_url: "https://site.example",
+        chain_current: "t0",
+        settings: %{"notices" => true, "capabilities" => %{"items" => 1, "notices" => 1}}
+      })
+
+    %{link: link, refused: refused}
+  end
+
+  defp repo, do: PhoenixKit.RepoHelper.repo()
+  defp reload(link), do: repo().get!(Link, link.uuid)
+  defp outbox(link), do: Notices.waiting(reload(link))
+
+  defp notice(message \\ "Boilers can't be controlled.") do
+    ConsoleAgent.notify("shelly.signed_out",
+      level: :critical,
+      title: "Shelly signed out all accounts",
+      message: message
+    )
+  end
+
+  defp set_settings(link, fun) do
+    link = reload(link)
+    link |> Ecto.Changeset.change(settings: fun.(link.settings)) |> repo().update!()
+  end
+
+  # A row the host writes in its own transaction, so a test can see whether it committed.
+  defp host_write(tag) do
+    repo().query!("CREATE TEMP TABLE IF NOT EXISTS m1_host (tag text)")
+    repo().query!("INSERT INTO m1_host (tag) VALUES ($1)", [tag])
+  end
+
+  defp host_row?(tag) do
+    %{rows: [[n]]} = repo().query!("SELECT count(*) FROM m1_host WHERE tag = $1", [tag])
+    n == 1
+  end
+
+  describe "M1: notify/2 inside the host's own transaction" do
+    test "a notice that isn't sent leaves the host's transaction to commit", %{link: link} do
+      :ok = notice()
+
+      # Unchanged (the same notice again), then not shared (notices switched off), then an
+      # outbox with no room: each answered inside the host's transaction.
+      assert {:ok, :unchanged} =
+               repo().transaction(fn ->
+                 host_write("m1.unchanged")
+                 :ok = notice()
+                 :unchanged
+               end)
+
+      assert host_row?("m1.unchanged")
+
+      set_settings(link, &Map.put(&1, "notices", false))
+
+      assert {:ok, {:error, :not_shared}} =
+               repo().transaction(fn ->
+                 host_write("m1.not_shared")
+                 notice("Something else")
+               end)
+
+      assert host_row?("m1.not_shared")
+
+      set_settings(link, &Map.put(&1, "notices", true))
+
+      for i <- 1..60, do: ConsoleAgent.notify("k.#{i}", title: "Notice #{i}")
+
+      assert {:ok, {:error, :outbox_full}} =
+               repo().transaction(fn ->
+                 host_write("m1.full")
+                 ConsoleAgent.notify("k.extra", title: "One too many")
+               end)
+
+      assert host_row?("m1.full")
+    end
+
+    test "a database error inside the host's transaction is rolled back to a savepoint" do
+      # Every write to the link fails, as a lock timeout or a full disk does.
+      repo().query!("""
+      CREATE FUNCTION pkc_test_refuse() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'refused'; END $$
+      """)
+
+      repo().query!("""
+      CREATE TRIGGER pkc_test_refuse BEFORE UPDATE ON phoenix_kit_console_agent_links
+      FOR EACH ROW EXECUTE FUNCTION pkc_test_refuse()
+      """)
+
+      log =
+        capture_log(fn ->
+          assert {:ok, :committed} =
+                   repo().transaction(fn ->
+                     host_write("m1.db_error")
+                     assert {:error, :unavailable} = notice()
+                     # The host's transaction is still usable.
+                     assert host_row?("m1.db_error")
+                     :committed
+                   end)
+        end)
+
+      assert log =~ "not queued"
+      assert host_row?("m1.db_error")
+    end
+
+    test "a database that can't be read answers :unavailable, and never raises" do
+      # A repo that isn't running: what a dead pool or a lost connection looks like.
+      previous = Application.get_env(:phoenix_kit, :repo)
+      Application.put_env(:phoenix_kit, :repo, NoRepo)
+      on_exit(fn -> Application.put_env(:phoenix_kit, :repo, previous) end)
+
+      log =
+        capture_log(fn ->
+          assert {:error, :unavailable} = notice()
+          assert {:error, :unavailable} = ConsoleAgent.resolve("shelly.signed_out")
+        end)
+
+      assert log =~ "not queued"
+    end
+  end
+
+  describe "M2: a refused notice is not re-sent for ever" do
+    test "the same text waits out the back-off; new text goes at once", %{
+      link: link,
+      refused: refused
+    } do
+      :ok = notice()
+      [a] = outbox(link)
+      Agent.update(refused, &Map.put(&1, a["id"], "blocked"))
+      {:ok, _} = CheckIn.run(reload(link))
+      assert outbox(link) == []
+
+      # The health check calls again with the same words: nothing queued, no early check-in.
+      assert :ok = notice()
+      assert outbox(link) == []
+
+      # Something new to say goes at once.
+      assert :ok = notice("Now the heating is off too.")
+      assert [_] = outbox(link)
+    end
+
+    test "after the back-off, the same text is tried again", %{link: link, refused: refused} do
+      :ok = notice()
+      [a] = outbox(link)
+      Agent.update(refused, &Map.put(&1, a["id"], "blocked"))
+      {:ok, _} = CheckIn.run(reload(link))
+
+      set_settings(link, fn settings ->
+        update_in(settings, ["notice_keys", "shelly.signed_out", "until"], fn _ ->
+          System.os_time(:second) - 1
+        end)
+      end)
+
+      assert :ok = notice()
+      assert [_] = outbox(link)
+    end
+  end
+
+  describe "M10: an exit while declaring items" do
+    setup do
+      on_exit(fn ->
+        ModuleRegistry.unregister(ExitingItems)
+        ModuleRegistry.unregister(ExitingKey)
+      end)
+    end
+
+    test "a module whose console_items/0 exits declares nothing; the others still do" do
+      ModuleRegistry.register(ExitingItems)
+
+      log =
+        capture_log(fn ->
+          assert {items, :ok} = Items.declare()
+          assert Enum.any?(items, &String.starts_with?(&1.key, "core."))
+          refute Enum.any?(items, &String.starts_with?(&1.key, "exiting_items."))
+        end)
+
+      assert log =~ "ExitingItems"
+    end
+
+    test "a module whose module_key/0 exits fails nothing" do
+      ModuleRegistry.register(ExitingKey)
+
+      # As for a module_key/0 that raises: its items are declared under "unknown", and
+      # declaring goes on.
+      capture_log(fn ->
+        assert {items, :ok} = Items.declare()
+        assert Enum.any?(items, &String.starts_with?(&1.key, "core."))
+      end)
+    end
+  end
+
+  describe "L1: the cache of what each key last said is capped" do
+    test "past 200 keys the oldest open ones go too, and a resolve of one still goes", %{
+      link: link
+    } do
+      known = Map.new(1..200, fn i -> {"k.#{i}", %{"s" => "open", "h" => "h#{i}", "q" => i}} end)
+      set_settings(link, &Map.merge(&1, %{"notice_keys" => known, "notice_seq" => 200}))
+
+      :ok = ConsoleAgent.notify("k.new", title: "New")
+
+      keys = reload(link).settings["notice_keys"]
+      assert map_size(keys) == 200
+      refute Map.has_key?(keys, "k.1")
+      assert Map.has_key?(keys, "k.new")
+
+      # "k.1" was open when it was forgotten: closing it still reaches the console.
+      assert :ok = ConsoleAgent.resolve("k.1")
+      assert Enum.any?(outbox(link), &(&1["key"] == "k.1" and &1["state"] == "resolved"))
+    end
+
+    test "closed keys are forgotten before open ones" do
+      known =
+        Map.new(1..201, fn i ->
+          {"k.#{i}", %{"s" => if(i == 150, do: "resolved", else: "open"), "q" => i}}
+        end)
+
+      assert {capped, false} = Notices.cap_known(known)
+      assert map_size(capped) == 200
+      refute Map.has_key?(capped, "k.150")
+      assert Map.has_key?(capped, "k.1")
+    end
+
+    test "with every other key open, the same resolve goes once, not on every call", %{
+      link: link
+    } do
+      known = Map.new(1..200, fn i -> {"k.#{i}", %{"s" => "open", "h" => "h#{i}", "q" => i}} end)
+
+      set_settings(
+        link,
+        &Map.merge(&1, %{
+          "notice_keys" => known,
+          "notice_seq" => 200,
+          "notice_keys_overflow" => true
+        })
+      )
+
+      assert :ok = ConsoleAgent.resolve("gone.1")
+      assert :ok = ConsoleAgent.resolve("gone.1")
+      assert Enum.count(outbox(link), &(&1["key"] == "gone.1")) == 1
+      assert map_size(reload(link).settings["notice_keys"]) == 200
+    end
+
+    test "discarding the outbox keeps the cap, and an unknown key it forgets still resolves",
+         %{link: link} do
+      known = Map.new(1..199, fn i -> {"k.#{i}", %{"s" => "open", "h" => "h#{i}", "q" => i}} end)
+      set_settings(link, &Map.merge(&1, %{"notice_keys" => known, "notice_seq" => 199}))
+
+      :ok = ConsoleAgent.notify("k.200", title: "Two hundred")
+      :ok = ConsoleAgent.notify("k.201", title: "One more")
+      {:ok, _} = Notices.discard(reload(link))
+
+      settings = reload(link).settings
+      assert map_size(settings["notice_keys"]) <= 200
+      assert settings["notice_keys_overflow"] == true
+    end
+  end
+end

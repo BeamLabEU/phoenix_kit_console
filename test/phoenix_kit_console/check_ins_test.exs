@@ -3,7 +3,7 @@ defmodule PhoenixKitConsole.CheckInsTest do
 
   import PhoenixKitConsole.ProtocolHelpers
 
-  alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
+  alias PhoenixKitConsole.{Crypto, Envelope}
   alias PhoenixKitConsole.Schemas.{Site, SiteLink}
   alias PhoenixKitConsole.Sites
   alias PhoenixKitConsole.Test.Endpoint

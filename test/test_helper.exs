@@ -125,9 +125,9 @@ exclude = if repo_available, do: [], else: [:integration]
 #
 #     PHOENIX_KIT_PATH=../phoenix_kit mix test --include needs_unreleased_core
 #
-# Currently: the console probe before Connect
-# (`PhoenixKit.ConsoleAgent.probe_console/2`, core > 3.13.0). Delete each from
-# the tests and this line once the pin catches up.
+# Currently: core without its own site side (`PhoenixKit.ConsoleAgent`, removed
+# after 3.13.0; site_only_test.exs). Delete each from the tests and this line
+# once the floor is raised to that release.
 exclude = exclude ++ [:needs_unreleased_core]
 
 # Force PhoenixKit's URL prefix cache to an empty string for tests so

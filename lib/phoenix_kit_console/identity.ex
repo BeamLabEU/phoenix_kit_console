@@ -10,8 +10,8 @@ defmodule PhoenixKitConsole.Identity do
 
   import Ecto.Query
 
-  alias PhoenixKit.ConsoleAgent.Crypto
   alias PhoenixKit.Integrations.Encryption
+  alias PhoenixKitConsole.Crypto
   alias PhoenixKitConsole.Schemas.Key
 
   @lock_key 7_341_220_017

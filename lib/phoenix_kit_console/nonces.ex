@@ -8,7 +8,7 @@ defmodule PhoenixKitConsole.Nonces do
 
   import Ecto.Query
 
-  alias PhoenixKit.ConsoleAgent.Envelope
+  alias PhoenixKitConsole.Envelope
 
   # A nonce is stamped with the claiming node's clock and pruned by another's: the margin
   # keeps a replay window from opening when the console's nodes disagree by a few minutes.

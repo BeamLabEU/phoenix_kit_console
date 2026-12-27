@@ -7,9 +7,8 @@ defmodule PhoenixKitConsole.ProtocolHelpers do
   import Phoenix.ConnTest
   import Plug.Conn
 
-  alias PhoenixKit.ConsoleAgent.{Crypto, Envelope}
   alias PhoenixKit.Users.Auth.User
-  alias PhoenixKitConsole.{Linking, Orgs}
+  alias PhoenixKitConsole.{Crypto, Envelope, Linking, Orgs}
 
   @endpoint PhoenixKitConsole.Test.Endpoint
   @host "http://www.example.com"

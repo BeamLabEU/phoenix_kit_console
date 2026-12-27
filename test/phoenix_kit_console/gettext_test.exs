@@ -40,7 +40,8 @@ defmodule PhoenixKitConsole.GettextTest do
 
     declared =
       [PhoenixKitConsole.permission_metadata().label] ++
-        Enum.map(PhoenixKitConsole.admin_tabs(), & &1.label) ++ types
+        Enum.map(PhoenixKitConsole.admin_tabs(), & &1.label) ++
+        Enum.map(PhoenixKitConsole.settings_tabs(), & &1.label) ++ types
 
     assert Enum.sort(Enum.uniq(declared)) == Enum.sort(PhoenixKitConsole.translatable_labels())
   end

@@ -145,13 +145,13 @@ defmodule PhoenixKitConsole.Web.NoticesTab do
   end
 
   defp example do
-    ~s|PhoenixKit.ConsoleAgent.notify("shelly.signed_out",
+    ~s|PhoenixKitConsole.Agent.notify("shelly.signed_out",
   level: :critical,
   title: "Shelly signed out all accounts",
   message: "Boilers can't be controlled until someone signs in again."
 )
 
-PhoenixKit.ConsoleAgent.resolve("shelly.signed_out")|
+PhoenixKitConsole.Agent.resolve("shelly.signed_out")|
   end
 
   attr(:notice, :map, required: true)
