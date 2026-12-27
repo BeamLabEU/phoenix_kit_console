@@ -67,6 +67,13 @@ defmodule PhoenixKitConsole.ModuleTest do
     assert Sites.display_name(%{name: "", url: "http://localhost:4001"}) ==
              "localhost:4001"
 
+    # Only the scheme's own default port is hidden.
+    assert Sites.display_name(%{name: "PhoenixKit", url: "http://a.example:443"}) ==
+             "a.example:443"
+
+    assert Sites.display_name(%{name: "PhoenixKit", url: "https://a.example:80"}) ==
+             "a.example:80"
+
     assert Sites.display_name(%{name: "Shop", url: "https://a.example"}) ==
              "Shop"
   end

@@ -172,7 +172,8 @@ defmodule PhoenixKitConsole.Sites do
   defp short_url(url) when is_binary(url) do
     case URI.parse(url) do
       %URI{host: host, port: port, scheme: scheme} when is_binary(host) ->
-        if port in [nil, 80, 443] or URI.default_port(scheme) == port,
+        # Only the scheme's own default port is hidden: http://host:443 is not https.
+        if is_nil(port) or URI.default_port(scheme) == port,
           do: host,
           else: "#{host}:#{port}"
 

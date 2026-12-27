@@ -402,6 +402,7 @@ defmodule PhoenixKitConsole.Agent.FlowTest do
     end
 
     test "back-off grows to 5 minutes; a proposed delay is clamped" do
+      assert CheckIn.backoff(0) in 31..36
       assert CheckIn.backoff(1) in 31..36
       assert CheckIn.backoff(20) in 301..360
       assert CheckIn.clamp(1) == 30

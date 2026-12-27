@@ -83,7 +83,11 @@ defmodule PhoenixKitConsole.Agent.Items do
   read) or have raised, and a console told that an item is gone deletes its history. It
   stays in the manifest with the entry the console last acknowledged, without a value, for
   15 minutes, and for as long as its module raises; then it is tombstoned. Switching an
-  item off withdraws it at once.
+  item off withdraws it at once. When the entry isn't known — the item was sent before
+  entries were kept (a site upgraded from core 3.13), or the manifest that listed it was
+  sent but its reply lost — no manifest goes at all (the console keeps the one it holds,
+  which still lists the item), but the other items keep flowing and the key is not
+  tombstoned.
 
   Turning items on or off never needs the console: the site decides.
 
@@ -974,13 +978,12 @@ defmodule PhoenixKitConsole.Agent.Items do
   def add_to_body(body, %Link{} = link, opts \\ []) do
     case declare() do
       {declared, status} when status in [:ok, :partial] ->
-        {held, missing} = held(link, declared, status)
+        {held, unknown, missing} = held(link, declared, status)
         body = Map.put(body, "__missing", missing)
 
-        # Something to hold back whose manifest entry isn't known: as for `:failed`.
-        if held == :unknown,
-          do: Map.drop(body, ["manifest", "manifest_hash"]),
-          else: add_items(body, link, declared, held, opts)
+        if unknown == [],
+          do: add_items(body, link, declared, held, opts),
+          else: add_items_without_manifest(body, link, declared, held, unknown, opts)
 
       {_partial, :failed} ->
         # Not the whole set: sending it would tombstone what is missing. The heartbeat goes
@@ -990,16 +993,19 @@ defmodule PhoenixKitConsole.Agent.Items do
     end
   end
 
-  # The items that are on and not declared now, `{entries, missing}`: `missing` is since when
-  # each has been (`%{key => unix}`, kept in the settings by `after_ack/3`), `entries` the
-  # manifest entries of those the console isn't told are gone yet, as it acknowledged them.
-  # `{:unknown, missing}` when one was sent whose entry isn't known (acknowledged before
-  # entries were kept).
+  # The items that are on and not declared now, `{entries, unknown, missing}`: `missing` is
+  # since when each has been (`%{key => unix}`, kept in the settings by `after_ack/3`),
+  # `entries` the manifest entries of those the console isn't told are gone yet, as it
+  # acknowledged them, and `unknown` the keys of those whose entry isn't known: sent before
+  # entries were kept (a site upgraded from core 3.13), or in a manifest sent whose reply
+  # was lost (`settings["manifest_sent"]`). An unknown key can't stay in a manifest, so
+  # while there is one no manifest goes (`add_to_body/3`).
   defp held(link, declared, status) do
     settings = link.settings || %{}
     declared = MapSet.new(declared, & &1.key)
     since = Map.get(settings, "missing", %{})
     sent = Map.get(settings, "sent", %{})
+    sent_manifest = MapSet.new(Map.get(settings, "manifest_sent", []))
     entries = Map.new(Map.get(settings, "manifest", []), &{&1["key"], &1})
     now = System.system_time(:second)
 
@@ -1012,10 +1018,17 @@ defmodule PhoenixKitConsole.Agent.Items do
     held =
       for {key, at} <- missing,
           status == :partial or now - at < @held_seconds,
-          Map.has_key?(entries, key) or Map.has_key?(sent, key),
+          Map.has_key?(entries, key),
           do: entries[key]
 
-    {if(Enum.any?(held, &is_nil/1), do: :unknown, else: held), missing}
+    unknown =
+      for {key, at} <- missing,
+          status == :partial or now - at < @held_seconds,
+          not Map.has_key?(entries, key),
+          Map.has_key?(sent, key) or MapSet.member?(sent_manifest, key),
+          do: key
+
+    {held, unknown, missing}
   end
 
   defp add_items(body, link, declared, held, opts) do
@@ -1058,9 +1071,51 @@ defmodule PhoenixKitConsole.Agent.Items do
     end
   end
 
+  # A held key whose manifest entry isn't known (sent before entries were kept, as on a site
+  # upgraded from core 3.13): no manifest goes — storing one would drop the key and delete
+  # its data — but the heartbeat is not alone. The other items flow, classified by the
+  # manifest the console holds, and every held key, known or not, stays out of the
+  # tombstones. (Before, the heartbeat went alone and the silence never ended while the
+  # module raised: no manifest was sent, so no entry was ever kept.) When the module
+  # declares again, the manifest goes out as usual and its acknowledgment keeps the entries.
+  defp add_items_without_manifest(body, link, declared, held, unknown, opts) do
+    body = Map.drop(body, ["manifest", "manifest_hash"])
+    held_keys = Enum.map(held, & &1["key"]) ++ unknown
+    size = json_size(Map.put(body, "items", %{}))
+    budget = limits(link)["body"] - @body_margin - size
+
+    if size > limits(link)["body"] do
+      # Even an empty items map is over the limit: the heartbeat goes alone.
+      body
+    else
+      {items, left} =
+        link
+        |> collect_for(Keyword.merge(opts, declared: declared, held: held_keys))
+        |> fit(link, max(budget, 0), nil, declared)
+
+      Map.merge(body, %{"items" => items, "__left" => left})
+    end
+  end
+
   @doc false
   # A check-in body as it is sent: without the site's own notes for `after_ack/3` (`"__…"`).
   def outgoing(body), do: Map.reject(body, fn {key, _} -> String.starts_with?(key, "__") end)
+
+  @doc false
+  # The keys of a manifest actually sent, recorded before the post: the console stores the
+  # payload before it answers, so a lost reply leaves it holding keys the site has no
+  # acknowledgment for. `held/3` protects those (`settings["manifest_sent"]`); without this
+  # record, a module blip in that window withdrew the key and the console deleted its data.
+  @spec record_sent_manifest(Link.t(), map()) :: :ok
+  def record_sent_manifest(%Link{uuid: uuid}, %{"manifest" => manifest}) when is_list(manifest) do
+    keys =
+      for entry <- manifest, is_map(entry), is_binary(entry["key"]), do: entry["key"]
+
+    _ = update_settings(uuid, &Map.put(&1, "manifest_sent", Enum.take(keys, 1_000)))
+    :ok
+  end
+
+  def record_sent_manifest(_link, _body), do: :ok
 
   @doc """
   After an acknowledged check-in: remembers when each item was sent (for `every`), forgets
@@ -1198,18 +1253,19 @@ defmodule PhoenixKitConsole.Agent.Items do
   @spec preview(Link.t()) :: map()
   def preview(%Link{} = link) do
     {declared, status} = declare()
+    {held, unknown, _missing} = held(link, declared, status)
 
-    held =
-      case held(link, declared, status) do
-        {:unknown, _missing} -> []
-        {held, _missing} -> held
+    # As in `add_to_body/3`: while a held key's entry is unknown, no manifest goes.
+    {manifest, held_keys} =
+      if unknown == [] do
+        {Enum.sort_by(manifest(link, declared) ++ held, & &1["key"]), Enum.map(held, & &1["key"])}
+      else
+        {[], Enum.map(held, & &1["key"]) ++ unknown}
       end
 
-    keys = Enum.map(held, & &1["key"])
-
     %{
-      "items" => collect_for(link, force: true, declared: declared, held: keys),
-      "manifest" => Enum.sort_by(manifest(link, declared) ++ held, & &1["key"])
+      "items" => collect_for(link, force: true, declared: declared, held: held_keys),
+      "manifest" => manifest
     }
   end
 end

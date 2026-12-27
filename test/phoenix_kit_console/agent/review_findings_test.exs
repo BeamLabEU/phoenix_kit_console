@@ -339,16 +339,92 @@ defmodule PhoenixKitConsole.Agent.ReviewFindingsTest do
       assert body(link)["items"][@key] == %{"tombstone" => true}
     end
 
-    test "with no entry known (sent before entries were kept), only the heartbeat goes", %{
-      link: link
-    } do
+    test "with no entry known (sent before entries were kept), no manifest goes but the rest flows",
+         %{
+           link: link
+         } do
       set_settings(link, &Map.delete(&1, "manifest"))
       body = link |> reload() |> body()
-      assert Items.outgoing(body) == %{}
+      outgoing = Items.outgoing(body)
 
-      # The time it went missing is kept, so this ends.
+      # No manifest (storing one would drop the key), but the heartbeat is not alone.
+      refute Map.has_key?(outgoing, "manifest")
+      refute Map.has_key?(outgoing, "manifest_hash")
+      refute Map.has_key?(outgoing["items"] || %{}, @key)
+      assert Map.has_key?(outgoing["items"] || %{}, "core.failed_jobs")
+
+      # The time it went missing is kept, so the hold ends after 15 minutes.
       :ok = Items.after_ack(link, body, %{})
       assert is_integer(reload(link).settings["missing"][@key])
+    end
+
+    test "with no entry known and its module raising, the other items still flow", %{
+      link: link
+    } do
+      # An upgraded site: core 3.13 kept "sent" but no manifest entries were kept, and
+      # the module now raises. Before the fix the heartbeat went alone and nothing ever
+      # changed: no manifest is sent, so no entry is ever kept, so the silence never ends.
+      set_settings(link, &Map.delete(&1, "manifest"))
+      ModuleRegistry.register(ExitingItems)
+      missing_since(link, 1)
+
+      capture_log(fn ->
+        body = link |> reload() |> body()
+        outgoing = Items.outgoing(body)
+
+        # No manifest goes (storing one would drop the key and delete its data), but the
+        # heartbeat is not alone: the other items flow, classified by the manifest the
+        # console holds, and the key is held back, not tombstoned.
+        refute Map.has_key?(outgoing, "manifest")
+        refute Map.has_key?(outgoing, "manifest_hash")
+        refute Map.has_key?(outgoing["items"] || %{}, @key)
+        assert Map.has_key?(outgoing["items"] || %{}, "core.failed_jobs")
+
+        # An acknowledged round does not lock the silence in.
+        :ok = Items.after_ack(link, body, %{"manifest_ack" => "held-by-the-console"})
+
+        again = link |> reload() |> body() |> Items.outgoing()
+        assert Map.has_key?(again["items"] || %{}, "core.failed_jobs")
+        refute Map.has_key?(again["items"] || %{}, @key)
+      end)
+    end
+
+    test "with no entry known but a manifest sent whose reply was lost, the key is held", %{
+      link: link
+    } do
+      # The console stored the payload, the reply was lost: the site has no acknowledgment
+      # (no "sent" mark, no entries), but it recorded the manifest it sent.
+      set_settings(link, fn settings ->
+        settings
+        |> Map.delete("manifest")
+        |> Map.delete("sent")
+        |> Map.put("manifest_sent", [@key])
+      end)
+
+      outgoing = link |> reload() |> body() |> Items.outgoing()
+
+      refute Map.has_key?(outgoing, "manifest")
+      refute Map.has_key?(outgoing["items"] || %{}, @key)
+      assert Map.has_key?(outgoing["items"] || %{}, "core.failed_jobs")
+
+      # After the hold window, withdrawal resumes.
+      missing_since(link, System.system_time(:second) - 901)
+      again = link |> reload() |> body() |> Items.outgoing()
+      assert Map.has_key?(again, "manifest")
+    end
+
+    test "a key never sent and in no sent manifest does not hold the manifest back", %{
+      link: link
+    } do
+      # Never acknowledged and never in a manifest sent: the console can't hold it, so its
+      # miss must not freeze the manifest.
+      set_settings(link, fn settings ->
+        settings |> Map.delete("manifest") |> Map.delete("sent")
+      end)
+
+      outgoing = link |> reload() |> body() |> Items.outgoing()
+      assert Map.has_key?(outgoing, "manifest")
+      refute Map.has_key?(outgoing["items"] || %{}, @key)
     end
   end
 

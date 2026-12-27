@@ -52,6 +52,7 @@ defmodule PhoenixKitConsole.CheckIns do
   @penalty_delay 300
   @min_recent_seconds 900
   @per_link_per_minute 6
+  @per_link_unlinks_per_minute 30
 
   @doc "The delay the console asks for between check-ins, in seconds."
   @spec default_delay() :: pos_integer()
@@ -124,6 +125,19 @@ defmodule PhoenixKitConsole.CheckIns do
     limit = Application.get_env(:phoenix_kit_console, :check_ins_per_minute, @per_link_per_minute)
 
     case Backend.hit("console_check_in:#{link.uuid}", 60_000, limit) do
+      {:allow, _} -> :ok
+      {:deny, _} -> {:error, :rate_limited}
+    end
+  end
+
+  # The same for an unlink notice: each takes the organisation's row lock, so a key holder
+  # hammering it is bounded per link, not only per address. Generous: a lost reply is
+  # retried, and a 429 backs the site off rather than losing the unlink.
+  defp allow_unlink(link) do
+    limit =
+      Application.get_env(:phoenix_kit_console, :unlinks_per_minute, @per_link_unlinks_per_minute)
+
+    case Backend.hit("console_unlink:#{link.uuid}", 60_000, limit) do
       {:allow, _} -> :ok
       {:deny, _} -> {:error, :rate_limited}
     end
@@ -292,7 +306,12 @@ defmodule PhoenixKitConsole.CheckIns do
     no_token = SiteLink.no_token()
 
     cond do
-      hp != nil and eq?(hp, link.accepted_presented_hash) ->
+      # The accepted pair, resent whole: the presented token *and* the next it came back
+      # with. A copy holding the presented token but another next (its own chain_next was
+      # never committed) stays held out; a held site resends the same pair, so the accepted
+      # installation is unaffected.
+      hp != nil and eq?(hp, link.accepted_presented_hash) and
+          eq?(hn, link.candidate_next_hash) ->
         :adopt
 
       # Restored from before its first acknowledged check-in: it has only its next token.
@@ -618,6 +637,7 @@ defmodule PhoenixKitConsole.CheckIns do
          {:ok, env} <- verify_type(conn, raw, key, "unlink"),
          {:ok, body} <- decode_body(raw),
          {:ok, proof} <- unlink_proof(body),
+         :ok <- allow_unlink(link),
          :ok <- claim(link, env.nonce) do
       # A revoked link's key (an old installation, a key since replaced) unlinks nothing, and
       # neither does a forked or quarantined one, whose notice may come from a copy of the

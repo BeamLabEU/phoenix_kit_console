@@ -751,11 +751,13 @@ defmodule PhoenixKitConsole.Orgs do
 
   # Returns the membership as it was, so the notice can tell what changed.
   defp update_role(%Membership{} = m, role) do
-    repo().update_all(from(x in Membership, where: x.uuid == ^m.uuid),
-      set: [role: role, updated_at: now()]
-    )
-
-    {:done, m}
+    case repo().update_all(from(x in Membership, where: x.uuid == ^m.uuid),
+           set: [role: role, updated_at: now()]
+         ) do
+      {1, _} -> {:done, m}
+      # Gone meanwhile (an account deletion cascades it): not a change to announce.
+      _ -> {:error, :not_found}
+    end
   end
 
   @doc "Removes a member. The last owner can't be removed."
@@ -909,15 +911,16 @@ defmodule PhoenixKitConsole.Orgs do
   anything that checks a member's right and then acts on it (`Sites.revoke/2`): a role
   changed meanwhile is seen.
   """
-  @spec with_lock(String.t(), (-> result)) :: result when result: term()
+  @spec with_lock(String.t(), (-> result)) :: result | {:error, term()} when result: term()
   def with_lock(org_uuid, fun) do
-    {:ok, result} =
-      repo().transaction(fn ->
-        lock_org(org_uuid)
-        fun.()
-      end)
-
-    result
+    case repo().transaction(fn ->
+           lock_org(org_uuid)
+           fun.()
+         end) do
+      {:ok, result} -> result
+      # A rollback inside `fun` is its answer, not a MatchError.
+      {:error, reason} -> {:error, reason}
+    end
   end
 
   defp lock_org(org_uuid) do

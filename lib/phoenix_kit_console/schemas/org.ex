@@ -32,7 +32,8 @@ defmodule PhoenixKitConsole.Schemas.Org do
     org
     |> cast(attrs, [:slug, :name, :type, :status, :billing_email])
     |> validate_required([:slug, :name, :type, :status])
-    |> validate_length(:name, min: 1, max: 200)
+    # `varchar(200)` counts code points, not graphemes (invite.ex does the same).
+    |> validate_length(:name, min: 1, max: 200, count: :codepoints)
     |> validate_format(:slug, ~r/^[a-z0-9][a-z0-9-]{0,78}[a-z0-9]?$/)
     |> validate_inclusion(:type, ~w(personal team))
     |> validate_inclusion(:status, ~w(active suspended))

@@ -40,8 +40,11 @@ can't change anything on a site.
   reaches a site stays the site admin's, not the console's.
 - **One signing implementation.** Every signature, on both halves, is made and verified
   with `PhoenixKitConsole.Crypto` / `Envelope`; never add a second.
-- **No token or code values in the database.** Chain tokens and link codes are stored
-  as hashes only, so a database read leaks nothing that can be replayed.
+- **No token or code values in the console's database.** On the console half, chain tokens
+  and link codes are stored as hashes only, so a database read leaks nothing that can be
+  replayed. The site half is different by protocol: its own link row (`agent_links`,
+  adopted from core's V240) holds the chain tokens in plaintext (redacted in logs) — a
+  site must *present* its token, and only the console can store hashes.
 - **No console work in site-only mode.** Everything on the console half checks
   `enabled?/0` (pages by the `console` permission's feature check, the protocol by
   `ApiController`'s 503, `PruneWorker` by returning at once). The site half never checks
@@ -179,10 +182,13 @@ Strings: after adding or changing one,
   notice (`AlertNotifyWorker`). Mutes are per kind: muting notices never mutes this.
 - **Only declared keys are stored.** A value whose key the stored manifest doesn't list
   is deferred, and a manifest drops the snapshots and history of keys it no longer lists.
-- **Rate limits** (core's `RateLimiter.Backend`): per address 600 protocol requests a
+- **Rate limits** (core's `RateLimiter.Backend`, an ETS backend — **per node**, so on a
+  multi-node console the limits multiply by the node count; nonces, by contrast, are
+  cross-node via the database): per address 600 protocol requests a
   minute (`requests_per_minute`), and 60 *failed* ones (`failed_requests_per_minute`), after which even good
   requests from it wait; per link 6 check-ins a minute (`check_ins_per_minute`, counted
-  after the signature verifies); the live route 120 upgrades a minute per address and 20
+  after the signature verifies) and 30 unlink notices a minute (`unlinks_per_minute`, each
+  takes the organisation's row lock); the live route 120 upgrades a minute per address and 20
   per link. The test config raises the per-link check-in limit and both per-address ones,
   because every test request comes from one address.
 

@@ -82,6 +82,10 @@ defmodule PhoenixKitConsole.NoticesTest do
     on_exit(fn -> Application.delete_env(:phoenix_kit_console, key) end)
   end
 
+  # A `now` for the sweep, past the given seconds: truncated, as `:utc_datetime` demands.
+  defp future(seconds),
+    do: DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.add(seconds)
+
   describe "on the wire" do
     test "the reply says the console takes notices, and acks what it stored" do
       s = linked_site()
@@ -541,16 +545,61 @@ defmodule PhoenixKitConsole.NoticesTest do
       assert Repo.get_by!(Notice, event_key: "k.a").notified_level == "critical"
     end
 
-    test "a rise while held keeps what people were told" do
+    test "a rise while held is told when the hold ends, not never" do
       set_limit(:notices_notified_per_site_hour, 1)
       s = linked_site()
       {s, _} = send_notices(s, [event("k.a", level: "warning"), event("k.b")])
       assert Notices.held?(site(s), DateTime.utc_now())
+      held_until = site(s).notices_held_until
+      run_jobs()
 
       {_s, _} = send_notices(s, [event("k.a", level: "critical")])
 
-      assert %Notice{delivery: "sent", notified_level: "warning"} =
+      # What people were told stays as it was; the rise is recorded to go at the hold's end.
+      assert %Notice{delivery: "cooldown", notified_level: "warning", notify_after: ^held_until} =
                Repo.get_by!(Notice, event_key: "k.a")
+
+      # The hold ends: the sweep tells the rise.
+      :ok = Notices.sweep(future(3_700))
+      run_jobs()
+
+      assert %Notice{delivery: "sent", notified_level: "critical", notify_after: nil} =
+               Repo.get_by!(Notice, event_key: "k.a")
+
+      assert [_] = entries("console.notice_warning")
+      assert [entry] = entries("console.notice_critical")
+      assert entry.target_uuid == s.user.uuid
+    end
+
+    test "a cooldown notice that rises while held is told when the hold ends" do
+      set_limit(:notices_notified_per_site_hour, 2)
+      s = linked_site()
+      {s, _} = send_notices(s, [event("k.a", level: "warning")])
+      run_jobs()
+      {s, _} = send_notices(s, [resolved("k.a")])
+      {s, _} = send_notices(s, [event("k.a", level: "warning")])
+
+      assert %Notice{delivery: "cooldown", notified_level: nil} =
+               Repo.get_by!(Notice, event_key: "k.a", state: "open")
+
+      # A flood holds the site now.
+      {s, _} = send_notices(s, [event("k.b"), event("k.c")])
+      assert Notices.held?(site(s), DateTime.utc_now())
+      held_until = site(s).notices_held_until
+
+      # The cooldown notice rises while held: the rise cleared its notify_after, and it is
+      # set to the hold's end instead of being lost.
+      {_s, _} = send_notices(s, [event("k.a", level: "critical")])
+
+      assert %Notice{delivery: "cooldown", notified_level: nil, notify_after: ^held_until} =
+               Repo.get_by!(Notice, event_key: "k.a", state: "open")
+
+      # The hold ends: the sweep tells it, as one that never got worse.
+      :ok = Notices.sweep(future(3_700))
+      run_jobs()
+
+      assert %Notice{delivery: "sent", notified_level: "critical"} =
+               Repo.get_by!(Notice, event_key: "k.a", state: "open")
     end
   end
 

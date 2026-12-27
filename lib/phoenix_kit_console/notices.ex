@@ -48,7 +48,10 @@ defmodule PhoenixKitConsole.Notices do
   (`sites.notices_min_level`, `warning` by default) is told to the owners and operators of
   the site's organisation, minus those who muted the site's notices
   (`PhoenixKitConsole.NoticeNotifyWorker`), through three notification types, one per
-  level. Its resolve is told to the people told it opened. An incident that is over before
+  level. Its resolve is told to the people told it opened. While the site is held (over its
+  notification limit, below), a rise of an incident already told and a notice waiting out
+  its cooldown go out when the hold ends; a new incident is marked `held`, shown on the
+  page, and nobody is told of it — the hold itself was announced once. An incident that is over before
   its notice went out (opened and resolved in one check-in, or before the job ran) tells
   nobody: it is on the page, and there is nothing left to do.
 
@@ -64,8 +67,9 @@ defmodule PhoenixKitConsole.Notices do
     * `notices_notified_per_site_hour` (10): incidents told about in an hour (an incident
       that rises counts once; since the last hold ended, at most an hour back). Past it the
       site is **held** for an hour (`sites.notices_held_until`): its notices are still
-      taken, stored and shown, marked `held`, and nobody is told; the owners and operators
-      get one notice that it is held. An owner may release it sooner.
+      taken, stored and shown; new ones are marked `held` and nobody is told of them, while
+      rises of incidents already told and cooldowns go out when the hold ends. The owners
+      and operators get one notice that it is held. An owner may release it sooner.
     * `notice_cooldown_seconds` (900): a key re-opened within that time of its last notice
       is `cooldown`, and its notice goes at the next sweep if it is still open.
 
@@ -426,7 +430,10 @@ defmodule PhoenixKitConsole.Notices do
         resolution_message: event.message,
         resolved_at: now,
         last_at: now,
-        notify_after: nil
+        notify_after: nil,
+        # A rise waiting for the hold's end is moot now it is resolved: what was told
+        # stands, and the resolve goes out at that level.
+        delivery: if(open.notified_level, do: "sent", else: open.delivery)
       )
       |> repo().update!()
 
@@ -466,13 +473,13 @@ defmodule PhoenixKitConsole.Notices do
       rank(notice.level) < rank(site.notices_min_level) ->
         set_delivery(notice, "below_level")
 
-      # A rise while held tells nobody; what people were told already stays as it was.
+      # While the site is held, telling waits for the hold to end (held/2).
       held?(site, now) ->
-        held(notice)
+        held(notice, site)
 
       flooding?(notice, site, now) ->
         hold(site, now)
-        held(notice)
+        held(notice, site)
 
       transition == :opened and cooling?(notice, now) != nil ->
         notice
@@ -484,11 +491,34 @@ defmodule PhoenixKitConsole.Notices do
     end
   end
 
-  # One that waits out its cooldown keeps waiting, at its new level: the sweep tells it once
-  # the hold is over, as it does one that didn't get worse.
-  defp held(%Notice{delivery: "cooldown"} = notice), do: notice
-  defp held(%Notice{notified_level: nil} = notice), do: set_delivery(notice, "held")
-  defp held(notice), do: notice
+  # While the site is held, telling waits for the hold to end:
+  # - a notice waiting out its cooldown keeps waiting, at its new level (a rise cleared its
+  #   notify_after: it goes at the hold's end, as one that didn't get worse does);
+  # - a rise of an incident already told is recorded to go at the hold's end, not never —
+  #   what people were told stays as it was until then;
+  # - a new incident is marked held: shown on the page, and nobody is told of it (the hold
+  #   itself was announced once).
+  defp held(%Notice{delivery: "cooldown"} = notice, site) do
+    if is_nil(notice.notify_after) do
+      notice
+      |> Ecto.Changeset.change(notify_after: site.notices_held_until)
+      |> repo().update!()
+    else
+      notice
+    end
+  end
+
+  defp held(%Notice{notified_level: nil} = notice, _site), do: set_delivery(notice, "held")
+
+  defp held(notice, site) do
+    if rank(notice.level) > rank(notice.notified_level) do
+      notice
+      |> Ecto.Changeset.change(delivery: "cooldown", notify_after: site.notices_held_until)
+      |> repo().update!()
+    else
+      notice
+    end
+  end
 
   defp set_delivery(notice, delivery),
     do: notice |> Ecto.Changeset.change(delivery: delivery) |> repo().update!()

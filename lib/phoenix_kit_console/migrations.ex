@@ -126,6 +126,7 @@ defmodule PhoenixKitConsole.Migrations do
 
   @doc false
   def up_v1_statements(prefix) do
+    Helpers.validate_prefix!(prefix)
     p = prefix <> "."
     id = Helpers.uuid_v7_call(prefix)
 

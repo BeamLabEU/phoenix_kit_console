@@ -54,6 +54,9 @@ defmodule PhoenixKitConsole.Agent.CheckIn do
     with {:ok, private} <- ConsoleAgent.private_key(link) |> key_error(link),
          {:ok, link} <- commit_next(link) do
       body = body(link, opts)
+      # Before the post: a lost reply must not leave the console holding keys the site
+      # has no record of (`Items.record_sent_manifest/2`).
+      Items.record_sent_manifest(link, body)
 
       reply =
         Client.post(
@@ -273,9 +276,9 @@ defmodule PhoenixKitConsole.Agent.CheckIn do
   end
 
   @doc "The wait after `failures` failures in a row: 30 s doubling to 5 min, with jitter."
-  @spec backoff(pos_integer()) :: pos_integer()
+  @spec backoff(non_neg_integer()) :: pos_integer()
   def backoff(failures) do
-    base = min(@min_delay * Integer.pow(2, min(failures - 1, 8)), @max_backoff)
+    base = min(@min_delay * Integer.pow(2, min(max(failures - 1, 0), 8)), @max_backoff)
     base + :rand.uniform(max(div(base, 5), 1))
   end
 

@@ -47,7 +47,6 @@ check-ins, the live view) moved here from core.
   An unlink notice must continue the site's chain of tokens, so a copy of the database can't
   unlink the real site.
 - JSON is handled by Elixir's built-in `JSON` module.
-
 - The clean-up job runs every step even when one fails, alerts and notices first.
 - An item whose module goes missing on a site is kept for 15 minutes before the console is
   told to delete it. Switching an item off still deletes it at once.
@@ -57,6 +56,13 @@ check-ins, the live view) moved here from core.
 - An unlink notice from a forked or quarantined link no longer unlinks the site.
 - The access-level picker shows where the keyboard focus is, and `GET /console/link`
   no longer fails on an odd query string.
+- On a site upgraded from core 3.13, an item whose module raises and whose manifest entry
+  was never kept silenced the whole check-in (only the heartbeat went, indefinitely). The
+  other items now keep flowing, without a manifest, until the module declares again.
+- A copy holding an accepted installation's presented token but another next token could
+  take the head of a quarantined link; only the accepted pair is adopted now.
+- A notice that rose while its site was held (over its notification limit) was never told
+  of the rise; it goes out when the hold ends now, as a cooldown notice does.
 
 ## 0.1.0 - 2026-12-20
 

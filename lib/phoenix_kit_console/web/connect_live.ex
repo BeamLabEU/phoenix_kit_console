@@ -3,8 +3,9 @@ defmodule PhoenixKitConsole.Web.ConnectLive do
   Settings → Console: links this site to a PhoenixKit Console (phoenixkit.eu by default,
   or any site running the console module) and shows how its check-ins are going.
 
-  Gated by `settings.security` (`SecurityGate`, on mount and every event): linking decides
-  what leaves the site. See `PhoenixKitConsole.Agent` for the flow.
+  Gated by `settings.security` (`SecurityGate`, on mount, every event and the linking
+  callback — `handle_params` has no hook of its own): linking decides what leaves the site.
+  See `PhoenixKitConsole.Agent` for the flow.
 
   `/admin/settings/console/callback` is where the console sends the admin back after
   approving; it finishes the exchange (connected render only, the code is single use) and
@@ -51,9 +52,18 @@ defmodule PhoenixKitConsole.Web.ConnectLive do
   end
 
   def handle_params(params, _url, %{assigns: %{live_action: :callback}} = socket) do
-    if connected?(socket),
-      do: {:noreply, finish_callback(socket, params)},
-      else: {:noreply, socket}
+    cond do
+      not connected?(socket) ->
+        {:noreply, socket}
+
+      # handle_params has no SecurityGate hook (it gates handle_event only): re-check, so
+      # a scope that lost the permission mid-session can't finish a linking by a patch.
+      not SecurityGate.allowed?(socket) ->
+        {:noreply, SecurityGate.refuse(socket)}
+
+      true ->
+        {:noreply, finish_callback(socket, params)}
+    end
   end
 
   def handle_params(_params, _url, socket), do: {:noreply, socket}

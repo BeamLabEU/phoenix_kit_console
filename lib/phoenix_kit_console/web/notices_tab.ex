@@ -224,7 +224,7 @@ PhoenixKitConsole.Agent.resolve("shelly.signed_out")|
         <span :if={@notice.dismissed_at}>
           {gettext("dismissed")} <.ago datetime={@notice.dismissed_at} now={@now} zone={@zone} />
         </span>
-        <span id={"notice-delivery-" <> @notice.uuid}>{delivery_label(@notice.delivery)}</span>
+        <span id={"notice-delivery-" <> @notice.uuid}>{delivery_label(@notice)}</span>
       </div>
 
       <div :if={(@can_receive and @notice.state == "open") or @can_manage} class="flex gap-2 justify-end">
@@ -257,6 +257,12 @@ PhoenixKitConsole.Agent.resolve("shelly.signed_out")|
   defp state_label("open"), do: gettext("Open")
   defp state_label("resolved"), do: gettext("Resolved")
   defp state_label(_), do: gettext("Dismissed")
+
+  # A cooldown notice already told once is a rise waiting for the site's hold to end.
+  defp delivery_label(%{delivery: "cooldown", notified_level: level}) when is_binary(level),
+    do: gettext("told already; the rise goes out when the site's hold ends")
+
+  defp delivery_label(%{delivery: delivery}), do: delivery_label(delivery)
 
   defp delivery_label("sent"), do: gettext("owners and operators were told")
   defp delivery_label("below_level"), do: gettext("nobody told: below the minimum level")

@@ -167,6 +167,33 @@ defmodule PhoenixKitConsole.CheckInsTest do
     assert {200, %{"status" => "ok"}} = check_in(s.link_id, s.keys, restored_next, token())
   end
 
+  test "an accepted installation is adopted only with the pair it presented" do
+    s = linked_site()
+    n2 = token()
+    {200, _} = check_in(s.link_id, s.keys, s.token, n2)
+    {200, _} = check_in(s.link_id, s.keys, n2, token())
+    age_last_check_in(s.link_id, 3600)
+
+    # A restore from a backup taken after the first check-in comes back and is accepted.
+    restored_next = token()
+
+    assert {200, %{"status" => "quarantined"}} =
+             check_in(s.link_id, s.keys, s.token, restored_next)
+
+    assert :ok = Sites.accept_installation(Repo.preload(site(s.site_id), :links), s.user)
+
+    # A second copy holding the same presented token but a different next (its chain_next
+    # was never committed, so it minted its own) must not take the head.
+    assert {200, %{"status" => "quarantined"}} =
+             check_in(s.link_id, s.keys, s.token, token())
+
+    assert link(s.link_id).status == "quarantined"
+
+    # The accepted installation resends its pair and is the head again.
+    assert {200, %{"status" => "ok"}} = check_in(s.link_id, s.keys, s.token, restored_next)
+    assert link(s.link_id).status == "active"
+  end
+
   test "a restore from before the first acknowledged check-in can be accepted too" do
     s = linked_site()
     n2 = token()
@@ -489,6 +516,19 @@ defmodule PhoenixKitConsole.CheckInsTest do
                check_in(s.link_id, s.keys, n3, token())
 
       assert is_integer(d)
+    end
+
+    test "an unlink notice is bounded per link, not only per address" do
+      steady_minute()
+      s = linked_site()
+      Application.put_env(:phoenix_kit_console, :unlinks_per_minute, 2)
+      on_exit(fn -> Application.put_env(:phoenix_kit_console, :unlinks_per_minute, 10_000) end)
+
+      body = %{"protocol_version" => 1, "presented" => s.token, "next" => nil}
+      assert {200, %{"status" => "ok"}} = unlink(s, body)
+      # Revoked now: answered ok again, but the allowance was spent all the same.
+      assert {200, %{"status" => "ok"}} = unlink(s, body)
+      assert {429, %{"reason" => "rate_limited"}} = unlink(s, body)
     end
 
     test "an address whose requests keep failing is stopped before the next is read" do

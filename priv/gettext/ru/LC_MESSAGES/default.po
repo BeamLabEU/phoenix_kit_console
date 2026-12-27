@@ -1547,7 +1547,7 @@ msgstr "Свои"
 msgid "Last collected %{at}"
 msgstr "Последний сбор %{at}"
 
-#: lib/phoenix_kit_console/web/notices_tab.ex:299
+#: lib/phoenix_kit_console/web/notices_tab.ex:305
 #: lib/phoenix_kit_console/web/site_live.ex:1068
 #, elixir-autogen, elixir-format
 msgid "Notification settings"
@@ -1631,13 +1631,13 @@ msgstr "Вы получаете эти оповещения:"
 msgid "a site"
 msgstr "сайт"
 
-#: lib/phoenix_kit_console/web/notices_tab.ex:285
+#: lib/phoenix_kit_console/web/notices_tab.ex:291
 #: lib/phoenix_kit_console/web/site_live.ex:1059
 #, elixir-autogen, elixir-format
 msgid "in the console"
 msgstr "в консоли"
 
-#: lib/phoenix_kit_console/web/notices_tab.ex:276
+#: lib/phoenix_kit_console/web/notices_tab.ex:282
 #: lib/phoenix_kit_console/web/site_live.ex:1044
 #, elixir-autogen, elixir-format
 msgid "muted"
@@ -1701,7 +1701,7 @@ msgstr "Сайт отправляет сообщение из своего ко�
 msgid "A site stopped checking in, or is back"
 msgstr "Сайт перестал выходить на связь или снова на связи"
 
-#: lib/phoenix_kit_console/web/notices_tab.ex:326
+#: lib/phoenix_kit_console/web/notices_tab.ex:332
 #, elixir-autogen, elixir-format
 msgid "Allowed"
 msgstr "Разрешены"
@@ -1711,12 +1711,12 @@ msgstr "Разрешены"
 msgid "An owner blocked this site's notices: new ones are refused, and nobody is told."
 msgstr "Владелец заблокировал сообщения этого сайта: новые не принимаются, и никому не сообщается."
 
-#: lib/phoenix_kit_console/web/notices_tab.ex:279
+#: lib/phoenix_kit_console/web/notices_tab.ex:285
 #, elixir-autogen, elixir-format
 msgid "As a viewer you aren't told about this site's notices."
 msgstr "Как наблюдателю вам не сообщается о сообщениях этого сайта."
 
-#: lib/phoenix_kit_console/web/notices_tab.ex:327
+#: lib/phoenix_kit_console/web/notices_tab.ex:333
 #, elixir-autogen, elixir-format
 msgid "Blocked"
 msgstr "Заблокированы"
@@ -1769,7 +1769,7 @@ msgstr "Отклонить"
 msgid "Dismissed"
 msgstr "Отклонено"
 
-#: lib/phoenix_kit_console/web/notices_tab.ex:295
+#: lib/phoenix_kit_console/web/notices_tab.ex:301
 #, elixir-autogen, elixir-format
 msgid "Each level is its own type under Console in your notification settings: turn email or Telegram on for critical notices only, for example."
 msgstr "Каждый уровень — отдельный тип в разделе «Консоль» ваших настроек уведомлений: например, включите почту или Telegram только для критических сообщений."
@@ -1784,7 +1784,7 @@ msgstr "Почта, Telegram и другие каналы отправляют �
 msgid "First report"
 msgstr "Первое сообщение"
 
-#: lib/phoenix_kit_console/web/notices_tab.ex:320
+#: lib/phoenix_kit_console/web/notices_tab.ex:326
 #, elixir-autogen, elixir-format
 msgid "For everyone (owners)"
 msgstr "Для всех (владельцы)"
@@ -1804,7 +1804,7 @@ msgstr "Информация"
 msgid "Mute this alert"
 msgstr "Отключить это оповещение"
 
-#: lib/phoenix_kit_console/web/notices_tab.ex:307
+#: lib/phoenix_kit_console/web/notices_tab.ex:313
 #, elixir-autogen, elixir-format
 msgid "Mute this site's notices"
 msgstr "Отключить сообщения этого сайта"
@@ -1831,12 +1831,12 @@ msgstr "Сообщение отклонено."
 msgid "Notices"
 msgstr "Сообщения"
 
-#: lib/phoenix_kit_console/web/notices_tab.ex:347
+#: lib/phoenix_kit_console/web/notices_tab.ex:353
 #, elixir-autogen, elixir-format
 msgid "Notices below that level are kept and shown here, but nobody is told. Blocked notices are refused and the site is told so."
 msgstr "Сообщения ниже этого уровня сохраняются и показываются здесь, но никому не сообщается. Заблокированные сообщения не принимаются, и сайту об этом говорится."
 
-#: lib/phoenix_kit_console/web/notices_tab.ex:323
+#: lib/phoenix_kit_console/web/notices_tab.ex:329
 #, elixir-autogen, elixir-format
 msgid "Notices from this site"
 msgstr "Сообщения этого сайта"
@@ -1917,7 +1917,7 @@ msgstr "Предупреждение сайта"
 msgid "Site warnings"
 msgstr "Предупреждения сайтов"
 
-#: lib/phoenix_kit_console/web/notices_tab.ex:332
+#: lib/phoenix_kit_console/web/notices_tab.ex:338
 #, elixir-autogen, elixir-format
 msgid "Tell people from"
 msgstr "Сообщать начиная с"
@@ -1942,7 +1942,7 @@ msgstr "Сообщения этого сайта для вас отключен�
 msgid "Unmute this alert"
 msgstr "Включить это оповещение"
 
-#: lib/phoenix_kit_console/web/notices_tab.ex:306
+#: lib/phoenix_kit_console/web/notices_tab.ex:312
 #, elixir-autogen, elixir-format
 msgid "Unmute this site's notices"
 msgstr "Включить сообщения этого сайта"
@@ -1967,12 +1967,12 @@ msgstr "Вам снова сообщается, когда этот сайт п�
 msgid "You get this site's notices again."
 msgstr "Вы снова получаете сообщения этого сайта."
 
-#: lib/phoenix_kit_console/web/notices_tab.ex:275
+#: lib/phoenix_kit_console/web/notices_tab.ex:281
 #, elixir-autogen, elixir-format
 msgid "Your notifications"
 msgstr "Ваши уведомления"
 
-#: lib/phoenix_kit_console/notices.ex:890
+#: lib/phoenix_kit_console/notices.ex:920
 #, elixir-autogen, elixir-format
 msgid "[link removed]"
 msgstr "[ссылка удалена]"
@@ -1987,12 +1987,12 @@ msgstr "отклонено"
 msgid "first"
 msgstr "впервые"
 
-#: lib/phoenix_kit_console/web/notices_tab.ex:262
+#: lib/phoenix_kit_console/web/notices_tab.ex:268
 #, elixir-autogen, elixir-format
 msgid "nobody told: below the minimum level"
 msgstr "никому не сообщено: ниже минимального уровня"
 
-#: lib/phoenix_kit_console/web/notices_tab.ex:263
+#: lib/phoenix_kit_console/web/notices_tab.ex:269
 #, elixir-autogen, elixir-format
 msgid "nobody told: the site was over its limit"
 msgstr "никому не сообщено: сайт превысил свой лимит"
@@ -2017,12 +2017,12 @@ msgstr "nordswitch.eu сообщает: Shelly вышел из всех акка
 msgid "nordswitch.eu stopped checking in (last seen 26 Dec 14:25 UTC)."
 msgstr "nordswitch.eu перестал выходить на связь (последний раз 26 дек 14:25 UTC)."
 
-#: lib/phoenix_kit_console/web/notices_tab.ex:265
+#: lib/phoenix_kit_console/web/notices_tab.ex:271
 #, elixir-autogen, elixir-format
 msgid "not told yet"
 msgstr "пока не сообщено"
 
-#: lib/phoenix_kit_console/web/notices_tab.ex:261
+#: lib/phoenix_kit_console/web/notices_tab.ex:267
 #, elixir-autogen, elixir-format
 msgid "owners and operators were told"
 msgstr "владельцам и операторам сообщено"
@@ -2037,7 +2037,7 @@ msgstr "сообщено сайтом"
 msgid "resolved"
 msgstr "решено"
 
-#: lib/phoenix_kit_console/web/notices_tab.ex:264
+#: lib/phoenix_kit_console/web/notices_tab.ex:270
 #, elixir-autogen, elixir-format
 msgid "told later: it came back soon after the last one"
 msgstr "сообщается позже: повторилось вскоре после предыдущего"
@@ -2711,3 +2711,8 @@ msgstr "Консоль на этом сайте отключена. Попроб
 #, elixir-autogen, elixir-format
 msgid "Other"
 msgstr "Другое"
+
+#: lib/phoenix_kit_console/web/notices_tab.ex:263
+#, elixir-autogen, elixir-format
+msgid "told already; the rise goes out when the site's hold ends"
+msgstr "уже сообщено: об ухудшении сообщат, когда закончится приостановка сайта"

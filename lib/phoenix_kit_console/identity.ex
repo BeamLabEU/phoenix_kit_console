@@ -28,13 +28,14 @@ defmodule PhoenixKitConsole.Identity do
   defp current_key, do: repo().one(from(k in Key, where: k.status == "active"))
 
   defp ensure_encrypted_key do
-    {:ok, result} =
-      repo().transaction(fn ->
-        repo().query!("SELECT pg_advisory_xact_lock($1)", [@lock_key])
-        protect(current_key())
-      end)
-
-    result
+    case repo().transaction(fn ->
+           repo().query!("SELECT pg_advisory_xact_lock($1)", [@lock_key])
+           protect(current_key())
+         end) do
+      {:ok, result} -> result
+      # A rollback inside (encryption unavailable) is the answer, not a MatchError.
+      {:error, reason} -> {:error, reason}
+    end
   end
 
   defp protect(nil) do

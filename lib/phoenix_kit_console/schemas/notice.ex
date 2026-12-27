@@ -9,8 +9,10 @@ defmodule PhoenixKitConsole.Schemas.Notice do
   to it is kept as a `PhoenixKitConsole.Schemas.NoticeEvent`.
 
   `delivery` says what became of its notification: `pending`, `sent`, `below_level` (under
-  the owners' minimum level), `held` (the site was over its limits), `cooldown` (re-opened
-  within 15 minutes of the key's last notice; the sweep sends it if still open), `muted`
+  the owners' minimum level), `held` (the site was over its limits; shown on the page, never
+  told), `cooldown` (telling deferred to a sweep: re-opened within 15 minutes of the key's
+  last notice, or a rise of an incident already told while the site was held — `notified_level`
+  says it was told once, and the rise goes out when the hold ends), `muted`
   (alerts of the site off). Times are the console's, never the site's.
 
   Kept until someone deletes it by hand or the site's data goes.
