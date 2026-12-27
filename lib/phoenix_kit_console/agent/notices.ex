@@ -157,7 +157,10 @@ defmodule PhoenixKitConsole.Agent.Notices do
 
     case guarded(key, fun) do
       {:error, :unavailable} = error ->
+        # ROLLBACK TO keeps the savepoint; release it so a host transaction that sends
+        # many failing notices doesn't collect one per call.
         _ = repo.query("ROLLBACK TO SAVEPOINT #{@savepoint}", [], log: false)
+        _ = repo.query("RELEASE SAVEPOINT #{@savepoint}", [], log: false)
         error
 
       result ->

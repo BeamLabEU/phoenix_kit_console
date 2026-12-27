@@ -69,14 +69,27 @@ defmodule PhoenixKitConsole.Agent.WatchdogWorker do
 
   @doc false
   # Waiting check-ins core 3.13 scheduled, renamed to this package's worker (same args,
-  # `%{"link_uuid" => uuid}`). Best effort: a failure leaves them to the overdue restart.
+  # `%{"link_uuid" => uuid}`). A link that already has one of this package's jobs (paused
+  # and resumed since the upgrade) keeps only that one: its core job is left, and Oban
+  # discards it because the worker is gone. Best effort: a failure leaves them to the
+  # overdue restart.
   def take_over_core_jobs do
     conf = Oban.config()
 
+    ours =
+      from(o in Oban.Job,
+        where: o.worker == ^inspect(CheckInWorker),
+        where: o.state in ["available", "scheduled", "executing", "retryable"],
+        where:
+          fragment("?->>'link_uuid'", o.args) == fragment("?->>'link_uuid'", parent_as(:job).args)
+      )
+
     query =
       from(j in Oban.Job,
+        as: :job,
         where: j.worker == @core_worker,
-        where: j.state in ["available", "scheduled", "retryable"]
+        where: j.state in ["available", "scheduled", "retryable"],
+        where: not exists(ours)
       )
 
     {count, _} =

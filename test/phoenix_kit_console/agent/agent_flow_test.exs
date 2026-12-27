@@ -500,6 +500,32 @@ defmodule PhoenixKitConsole.Agent.FlowTest do
       assert all_enqueued(worker: "PhoenixKit.ConsoleAgent.CheckInWorker") == []
     end
 
+    test "a link that already has this package's job keeps only that one" do
+      uuid = Ecto.UUID.generate()
+      core_at = DateTime.add(DateTime.utc_now(), 300)
+      ours_at = DateTime.add(DateTime.utc_now(), 60)
+
+      for {worker, at} <- [
+            {"PhoenixKit.ConsoleAgent.CheckInWorker", core_at},
+            {"PhoenixKitConsole.Agent.CheckInWorker", ours_at}
+          ] do
+        %Oban.Job{}
+        |> Ecto.Changeset.change(
+          worker: worker,
+          queue: "default",
+          args: %{"link_uuid" => uuid},
+          state: "scheduled",
+          scheduled_at: at,
+          max_attempts: 3
+        )
+        |> repo().insert!()
+      end
+
+      assert :ok = perform_job(WatchdogWorker, %{})
+
+      assert [%Oban.Job{scheduled_at: ^ours_at}] = all_enqueued(worker: CheckInWorker)
+    end
+
     test "the watchdog schedules a due link that has no check-in job at all", %{
       state: state,
       user: user
