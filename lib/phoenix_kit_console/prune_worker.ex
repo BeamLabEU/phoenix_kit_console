@@ -19,7 +19,15 @@ defmodule PhoenixKitConsole.PruneWorker do
   While hosting is off (`PhoenixKitConsole.enabled?/0`, "site only") it returns at once:
   a watched site has no console data to tend.
   """
-  use Oban.Worker, queue: :default, max_attempts: 1, unique: [period: 240]
+  # The states are written out, without `:suspended`: an Oban schema older than version 14
+  # has no such state, and every insert would fail there.
+  use Oban.Worker,
+    queue: :default,
+    max_attempts: 1,
+    unique: [
+      period: 240,
+      states: [:available, :scheduled, :executing, :retryable, :completed]
+    ]
 
   @impl Oban.Worker
   def perform(_job) do

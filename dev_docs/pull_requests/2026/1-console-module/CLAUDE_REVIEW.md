@@ -196,3 +196,13 @@ With the fixes, same setup:
 
 Not run, and it can't pass yet: the suite without `PHOENIX_KIT_PATH`. That is finding 5;
 the new lock check in `test/core_pin_conformance_test.exs` is what fails there.
+
+## Second look, against core 3.15.0 (2026-12-31)
+
+- **BUG - MEDIUM (fixed): `PruneWorker` never ran on a host with an Oban schema older than
+  14.** The same missing `states:` as the watchdog's (see the second look in
+  `../3-site-side/CLAUDE_REVIEW.md`): no clean-up of nonces and no "stopped checking in" alert.
+- **IMPROVEMENT - MEDIUM (fixed): whole errors in the log.** Three warnings in `TeamNotices`
+  and the sidebar's in `phoenix_kit_console.ex` inspected the exception, and a database error
+  can print the value it refused (an invited person's email). They log the exception's module
+  only, as the rest of the package and core 3.15.0 do.

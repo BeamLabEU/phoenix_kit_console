@@ -14,7 +14,15 @@ defmodule PhoenixKitConsole.Agent.WatchdogWorker do
   job at all (core's job ran and was discarded before the first watchdog) is scheduled now.
   So a linked site checks in again within 15 minutes of the upgrade.
   """
-  use Oban.Worker, queue: :default, max_attempts: 1, unique: [period: 600]
+  # The states are written out, without `:suspended`: an Oban schema older than version 14
+  # has no such state, and every insert would fail there.
+  use Oban.Worker,
+    queue: :default,
+    max_attempts: 1,
+    unique: [
+      period: 600,
+      states: [:available, :scheduled, :executing, :retryable, :completed]
+    ]
 
   import Ecto.Query
 

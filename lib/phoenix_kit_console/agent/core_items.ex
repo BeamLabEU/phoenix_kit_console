@@ -128,20 +128,33 @@ defmodule PhoenixKitConsole.Agent.CoreItems do
   def migrations do
     prefix = Application.get_env(:phoenix_kit, :prefix) || "public"
     installed = CoreMigrations.migrated_version_runtime(prefix: prefix)
-    target = CoreMigrations.current_version()
 
-    pending_modules =
+    migrations_status(
+      installed,
+      CoreMigrations.current_version(),
       ModuleMigrations.list(prefix: prefix)
-      |> ModuleMigrations.pending()
-      |> Enum.map(& &1.name)
+    )
+  end
+
+  # A module whose version couldn't be read is neither pending nor up to date, so it is
+  # named on its own: `ModuleMigrations.pending/1` leaves it out. Only its name goes to the
+  # console, never the error, which can carry the database's own words.
+  @doc false
+  def migrations_status(installed, target, modules) do
+    core = if installed < target, do: ["core V#{installed} → V#{target}"], else: []
+    pending = core ++ (modules |> ModuleMigrations.pending() |> Enum.map(& &1.name))
+    unreadable = modules |> ModuleMigrations.failed() |> Enum.map(& &1.name)
+
+    problems =
+      for {label, [_ | _] = names} <- [
+            {"Pending: ", pending},
+            {"Could not read the version of: ", unreadable}
+          ],
+          do: label <> Enum.join(names, ", ")
 
     cond do
-      installed < target or pending_modules != [] ->
-        parts =
-          if(installed < target, do: ["core V#{installed} → V#{target}"], else: []) ++
-            pending_modules
-
-        {:warning, "Pending: " <> Enum.join(parts, ", ")}
+      problems != [] ->
+        {:warning, Enum.join(problems, ". ")}
 
       installed > target ->
         {:warning, "The database (V#{installed}) is newer than the code (V#{target})"}

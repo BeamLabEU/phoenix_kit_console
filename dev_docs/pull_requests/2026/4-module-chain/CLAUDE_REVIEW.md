@@ -67,3 +67,25 @@ On scratch databases, in worktrees of `dc08023`:
 
 Not run: the old reader against the new tests (the PR's table; compared by reading), and a role
 without a privilege on the table (`ModuleChain` reads `pg_class`, which lists it regardless).
+
+# Second review: on core 3.15.0, at the merge (2026-12-31)
+
+The PR's head is unchanged (`dc08023`). Core 3.15.0 is on Hex with `ModuleChain`, so the
+PR is merged and everything under "Before merging" is done in the merge: the floor is
+`>= 3.15.0 and < 4.0.0`, the lock sits on it, and the `:needs_unreleased_core` tag and its
+exclusion are gone, so the version tests run by default.
+
+### BUG - MEDIUM: a module whose version can't be read was shared as "Up to date" (fixed)
+The first review said raising is safe for the callers. It missed one, on the site side:
+`Agent.CoreItems.migrations/0`, the `core.migrations` item a site shares with its console.
+A failed read used to answer 0, which core lists as `:not_installed`, so the item said
+"Pending". It now raises, core lists the module as `:error`, and `Modules.pending/1` leaves
+that out: the site would have told its console "Up to date". Every module that moves to
+`ModuleChain` has the same effect on this item. It now says "Could not read the version
+of: …", with the module's name only (the error can carry the database's own words, and this
+text leaves the site). Test: `test/phoenix_kit_console/agent/core_items_migrations_test.exs`.
+
+### NITPICK: `test_helper.exs` blamed the connection for a failed migration (fixed)
+It printed "Could not connect to test database" for any failure after the connection was
+proven. The text now says that preparing the database failed. The run still passes with the
+integration tests excluded; whether it should fail is still the maintainer's choice.

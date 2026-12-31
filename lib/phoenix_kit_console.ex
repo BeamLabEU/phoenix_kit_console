@@ -493,7 +493,7 @@ defmodule PhoenixKitConsole do
     end
   rescue
     e in [Ecto.QueryError, DBConnection.ConnectionError, Postgrex.Error] ->
-      Logger.warning("[Console] sidebar sites failed: #{inspect(e)}")
+      Logger.warning("[Console] sidebar sites failed: #{inspect(e.__struct__)}")
       []
   end
 

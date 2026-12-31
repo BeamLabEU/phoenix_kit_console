@@ -268,7 +268,7 @@ defmodule PhoenixKitConsole.TeamNotices do
     :ok
   rescue
     error ->
-      Logger.warning("[Console] activity #{action} failed: #{inspect(error)}")
+      Logger.warning("[Console] activity #{action} failed: #{inspect(error.__struct__)}")
       :ok
   end
 
@@ -285,7 +285,7 @@ defmodule PhoenixKitConsole.TeamNotices do
     :ok
   rescue
     error ->
-      Logger.warning("[Console] team notice #{action} failed: #{inspect(error)}")
+      Logger.warning("[Console] team notice #{action} failed: #{inspect(error.__struct__)}")
       :ok
   end
 
@@ -381,7 +381,7 @@ defmodule PhoenixKitConsole.TeamNotices do
     :ok
   rescue
     error ->
-      Logger.warning("[Console] team notice #{action} failed: #{inspect(error)}")
+      Logger.warning("[Console] team notice #{action} failed: #{inspect(error.__struct__)}")
       :ok
   end
 

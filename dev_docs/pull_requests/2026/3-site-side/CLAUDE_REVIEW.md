@@ -47,3 +47,12 @@ notice stays and goes with the next ordinary check-in. Tests:
   1 excluded (it needs the new core).
 - Compile with warnings as errors, unused dependencies, format, credo and dialyzer pass.
 - Not checked: two real servers, and the pages in a browser.
+
+## Second look, against core 3.15.0 (2026-12-31)
+
+### BUG - MEDIUM: the watchdog never ran on a host with an Oban schema older than 14 (fixed)
+`Agent.WatchdogWorker` was `unique: [period: 600]`. Oban's default states include
+`:suspended`, which that schema's `oban_job_state` doesn't have, so PostgreSQL refuses every
+insert and a site whose check-ins stopped is never restarted. Core fixed the same in its own
+workers (core #1153). The states are now written out. `CheckInWorker` already named its own.
+Test: `test/phoenix_kit_console/oban_unique_states_test.exs`, over every worker of the package.
