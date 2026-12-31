@@ -12,6 +12,7 @@ defmodule PhoenixKitConsole.Web.NoticesTab do
   use Gettext, backend: PhoenixKitConsole.Gettext
 
   import PhoenixKitConsole.Web.Components, only: [ago: 1, exact_time: 3]
+  import PhoenixKitWeb.Components.Core.EmptyState, only: [empty_state: 1]
   import PhoenixKitWeb.Components.Core.Icon, only: [icon: 1]
 
   alias PhoenixKitConsole.{AlertNotifyWorker, Notices}
@@ -100,18 +101,19 @@ defmodule PhoenixKitConsole.Web.NoticesTab do
         </span>
       </div>
 
-      <div
-        :if={@notices == []}
-        class="rounded-xl border border-dashed border-base-300 p-8 text-sm text-base-content/70 flex flex-col gap-3"
-        id="notices-empty"
-      >
-        <p class="font-semibold text-base-content">{gettext("No notices yet")}</p>
-        <p>
-          {gettext(
-            "A site sends a notice from its own code, once its admin switched notices on in the site's Settings → Console:"
-          )}
-        </p>
-        <pre class="text-xs bg-base-200 rounded-lg p-3 overflow-x-auto"><code>{example()}</code></pre>
+      <div :if={@notices == []} id="notices-empty">
+        <.empty_state
+          icon="hero-bell"
+          title={gettext("No notices yet")}
+          description={
+            gettext(
+              "A site sends a notice from its own code, once its admin switched notices on in the site's Settings → Console:"
+            )
+          }
+          class="rounded-xl border border-dashed border-base-300 p-8"
+        >
+          <pre class="text-left text-xs bg-base-200 rounded-lg p-3 overflow-x-auto"><code>{example()}</code></pre>
+        </.empty_state>
       </div>
 
       <div :if={@notices != []} class="flex flex-col gap-3" id="notices-list">
