@@ -295,7 +295,7 @@ a site permanently, revoke its link in the site's Settings tab.
 
 ## Development
 
-Needs core 3.14.1 or later (3.14 is the first without its own `PhoenixKit.ConsoleAgent`). With PostgreSQL running:
+Needs core 3.15.0 or later (the first with `PhoenixKit.Migrations.ModuleChain`). With PostgreSQL running:
 
 ```sh
 mix deps.get

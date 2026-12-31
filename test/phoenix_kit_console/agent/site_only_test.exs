@@ -132,7 +132,7 @@ defmodule PhoenixKitConsole.Agent.SiteOnlyTest do
   end
 
   # On core 3.13 core's own site side was there too, and both would work the same link
-  # row; the floor (3.14.1) excludes it.
+  # row; the floor (3.15.0) excludes it.
   test "core runs no site side of its own" do
     refute Code.ensure_loaded?(PhoenixKit.ConsoleAgent)
     refute Code.ensure_loaded?(PhoenixKitWeb.Live.Settings.Console)

@@ -89,8 +89,8 @@ repo_available =
     rescue
       e ->
         IO.puts("""
-        \n⚠  Could not connect to test database — integration tests will be excluded.
-           The reason is printed above.
+        \n⚠  The test database is reachable, but preparing it failed (a migration, most
+           likely) — integration tests will be excluded.
            Error: #{Exception.message(e)}
         """)
 
@@ -98,8 +98,8 @@ repo_available =
     catch
       :exit, reason ->
         IO.puts("""
-        \n⚠  Could not connect to test database — integration tests will be excluded.
-           The reason is printed above.
+        \n⚠  The test database is reachable, but preparing it failed (a migration, most
+           likely) — integration tests will be excluded.
            Error: #{inspect(reason)}
         """)
 

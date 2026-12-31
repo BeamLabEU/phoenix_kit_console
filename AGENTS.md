@@ -14,9 +14,10 @@ module's `enabled?/0` (`console_enabled`, **off by default**): with it off a sit
 the site side works. Monitoring only: a console sees what each site chooses to share and
 can't change anything on a site.
 
-- **Depends on:** `phoenix_kit` `>= 3.14.1 and < 4.0.0` (Hex; mix.lock pins the
-  floor). 3.14 is the first core without its own `PhoenixKit.ConsoleAgent`: on core
-  3.13 both site sides would run side by side, so the floor never goes below it. Plus
+- **Depends on:** `phoenix_kit` `>= 3.15.0 and < 4.0.0` (Hex; mix.lock pins the
+  floor). 3.15 is the first core with `PhoenixKit.Migrations.ModuleChain`, which reads
+  the chain's version. The floor never goes below 3.14, the first core without its own
+  `PhoenixKit.ConsoleAgent`: on core 3.13 both site sides would run side by side. Plus
   `phoenix_live_view`, `websock_adapter`, `mint` (the wake-up call), `req` and
   `websockex` (the site's check-ins and live client) and `gettext` (the module's own
   backend). No sibling `phoenix_kit_*` deps.
