@@ -60,9 +60,15 @@ defmodule PhoenixKitConsole.Web.NoticesLiveTest do
   test "an empty tab says how a site sends one", %{conn: conn} do
     user = user_fixture()
     s = linked_site(user)
-    {:ok, _view, html} = live(sign_in(conn, user), path(s, "/notices"))
-    assert html =~ "notices-empty"
-    assert html =~ "PhoenixKitConsole.Agent.notify(&quot;shelly.signed_out&quot;"
+    {:ok, view, _html} = live(sign_in(conn, user), path(s, "/notices"))
+    assert has_element?(view, "#notices-empty", "No notices yet")
+    assert has_element?(view, "#notices-empty", "A site sends a notice from its own code")
+
+    assert has_element?(
+             view,
+             "#notices-empty pre",
+             ~s|PhoenixKitConsole.Agent.notify("shelly.signed_out"|
+           )
   end
 
   test "open critical and warning notices show in the strip on every tab; info doesn't", %{
